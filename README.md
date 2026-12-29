@@ -1,0 +1,41 @@
+# scene-cli (experiment)
+
+Direct 3D scenes from JSON files, from the command line or through MCP. No window, no server.
+
+Copied from Ragatta `f666b62`, with the scene core and model reader of Il Teatrino `7444d85`. The crates keep Ragatta's names so that the copies are easy to compare.
+
+## Run
+
+```bash
+cargo run -p ragatta-cli -- mcp --library assets/test/test-library.json --scene assets/test/scene.json
+```
+
+```bash
+cargo run -p ragatta-cli -- status --library assets/test/test-library.json --scene assets/test/scene.json
+```
+
+`mcp` logs each change to stderr, and to a file with `--log`. `--software` draws on the CPU, for the same bytes on every machine. `photo`, `cuts`, `sequence`, `upgrade` and `notice` work as in Ragatta.
+
+## What is new
+
+- **Keyframes on top of a clip.** `upsert_pose` takes `keys`: a moment, fades in and out, joint angles and face weights. The model file is never changed. `status` lists keys that no longer fit a new export.
+- **`play_once`, `speed`, `start_sec`** on a pose. Keys and these also work on a clip shared between characters (`canonical:clip/<id>`).
+- **Plain scene files.** Nothing is saved until `save_scene`. It refuses if the file changed on disk. `reload_scene` reads the file again.
+- **Imports.** Constant (STEP) keys from Blender work. A model with Il Teatrino's skeleton tag becomes a character with its fingers and eyes.
+
+## Fixed on the way (all three come from code copied from Ragatta; not tried there)
+
+- The first picture on the software renderer could miss a point light.
+- An imported model lost its textures: a colour was put over each one, and texture files beside a `.glb` were not found.
+- An imported model was gone after a restart.
+
+## Limits
+
+- Imported models are remembered in `<blob-dir>/generated-library.json`. `photo`, `cuts` and `sequence` need that file as another `--library`.
+- A model with files beside it is used where it is. Do not move it.
+- A keyframe on the face needs the avatar's own file or a shared clip; animation from a separate face file is not read.
+- No blend between two poses, no USD, no window, no REST.
+
+## Licence
+
+MIT or Apache-2.0. Credits for code and models are in [NOTICE](NOTICE).

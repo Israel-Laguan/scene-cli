@@ -1,0 +1,26 @@
+[package]
+name = "ragatta-api"
+description = "Transport-agnostic service and its MCP adapter"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ragatta-core = { workspace = true, features = ["schemars"] }
+ragatta-bus.workspace = true
+ragatta-sysmon.workspace = true
+ragatta-capture.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+gltf.workspace = true
+image.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+base64 = "0.23"
+rmcp = { version = "3", features = ["server", "transport-io", "macros"] }
+schemars.workspace = true
+
+[dev-dependencies]
+ragatta-runtime.workspace = true

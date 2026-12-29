@@ -132,7 +132,7 @@ impl Service {
         let overlay = match &selection {
             Some((_, _, true, _, _)) if pass == RenderPassMode::Depth => return Err(ApiError::bad("overlay is not available for the depth pass")),
             Some((_, _, true, filter_ids, filter_kinds)) => {
-                let mut placements = self.observe_frame(&state, req.width, req.height, false).map_err(&with_warnings)?;
+                let mut placements = self.observe_frame(&state, req.width, req.height, false).map_err(with_warnings)?;
                 filter_overlay_placements(&mut placements, &state, filter_ids.as_deref(), filter_kinds.as_deref());
                 Some(placements)
             }
@@ -140,7 +140,7 @@ impl Service {
         };
         let mut result = self.engine.capture(state, req).map_err(|error| with_warnings(error.into()))?;
         if let Some(placements) = overlay {
-            result.sha256 = draw_overlay(&result.path, &placements).map_err(&with_warnings)?;
+            result.sha256 = draw_overlay(&result.path, &placements).map_err(with_warnings)?;
         }
         self.bus.log.push("info", "photo captured", json!({"path":result.path,"sha256":result.sha256}));
         let mut metadata = serde_json::to_value(&result).expect("serializable");

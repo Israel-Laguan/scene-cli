@@ -119,8 +119,8 @@ class FaceParts(unittest.TestCase):
         """The top of the head has hair on it, close to the skin, at both lengths and in every face shape."""
         for package, lod, mesh, name in self.each('hair/hair_*.glb'):
             with self.subTest(**name):
-                if mesh.parts['hair'][0][:, 1].max() < .19:
-                    # The crown of `semibald` is bare.
+                if 'semibald' in name['file']:
+                    # Its crown is bare.
                     continue
                 turned = lambda corners: corners[..., [0, 2, 1]]
                 head = self.heads[package, lod]

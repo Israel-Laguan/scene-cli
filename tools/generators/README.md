@@ -28,7 +28,16 @@ Every mesh uses the 17 joints of the [canonical rig](../../docs/canonical-rig.md
 
 ## Use one in a scene
 
-Import a body with `import_asset`, then dress it with `upsert_assembly`. Give each garment as a `skin` component with a file from the same body and package. The runtime rebinds it by joint name and refuses inverse binds that differ by more than 0.001. Tags do not hide regions by themselves. List the region meshes under `bodyRegions` and name them in `hideRegions` of the garment.
+Import a body with `import_asset`, then dress it with `upsert_assembly`. Give each garment as a `skin` component with a file from the same body and package. The runtime rebinds it by joint name and refuses inverse binds that differ by more than 0.001. Tags do not hide regions by themselves. Declare each region under `bodyRegions` and name it in `hideRegions` of the garment. A region is a list of `{mesh, primitive, vertices}`: the index of its mesh in the file, primitive 0, and every vertex number from 0 up to the `count` of its `POSITION` accessor.
+
+A high-poly body has two pairs of hands in the same place, `body_hands` and `body_hands_fingers`, and shows both at first. Pick one with a slot of `node` components, each with the `provenance` that garments also need:
+
+```json
+"hands": {"variants": {
+  "fingers": {"kind": "node", "node": "body_hands_fingers", "provenance": {"author": "…", "sourceUrl": "…", "version": "1", "license": "CC0-1.0"}},
+  "simple": {"kind": "node", "node": "body_hands", "provenance": {"author": "…", "sourceUrl": "…", "version": "1", "license": "CC0-1.0"}}
+}}
+```
 
 Limits:
 

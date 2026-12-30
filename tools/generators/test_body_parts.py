@@ -58,6 +58,13 @@ class BodyParts(unittest.TestCase):
     def setUpClass(cls):
         cls.out = made()
 
+    def builds(self, a, b, body):
+        """The builds that both regions must have. Only the adult has any here."""
+        expected = BUILDS-{'bust'} if body == 'adult' else set()
+        for region in (a, b):
+            self.assertEqual(region.moves.keys() & BUILDS, expected, region.name)
+        return expected
+
     def each(self):
         for package, short in (('highpoly', 'hp'), ('midground', 'mg')):
             for body in BODIES:
@@ -80,7 +87,7 @@ class BodyParts(unittest.TestCase):
                     self.assertLess(a.weights[one].max(), .8, name)
                     # The two middles of a cap look in opposite directions.
                     self.assertLess(np.median(np.linalg.norm(a.normals[one]-b.normals[two], axis=1)), .02, name)
-                    for build in a.moves.keys() & b.moves.keys() & BUILDS:
+                    for build in self.builds(a, b, which['body']):
                         self.assertLess(np.abs(a.moves[build][one]-b.moves[build][two]).max(), 1e-4, (name, build))
 
     def test_limbs_grow_out_of_the_body(self):
@@ -102,7 +109,7 @@ class BodyParts(unittest.TestCase):
                     # Hidden edges inside a limb can differ, so not every place counts.
                     most = lambda values: np.quantile(values, .9)
                     self.assertLess(most(np.abs(a.weights[one]-b.weights[two]).sum(1)), .35, name)
-                    for build in a.moves.keys() & b.moves.keys() & BUILDS:
+                    for build in self.builds(a, b, which['body']):
                         self.assertLess(most(np.linalg.norm(a.moves[build][one]-b.moves[build][two], axis=1)), .006, (name, build))
 
     def test_the_feet_stand_on_the_floor(self):

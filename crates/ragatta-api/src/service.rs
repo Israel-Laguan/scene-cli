@@ -77,6 +77,7 @@ mod groups;
 mod model;
 mod pose_sheet;
 mod poses;
+pub mod repair;
 pub mod rig;
 mod scene;
 mod score;
@@ -101,6 +102,7 @@ pub use groups::{RemoveGroupReq, RemovePlacementsReq, UpsertGroupReq};
 pub use model::InspectModelReq;
 pub use pose_sheet::PoseTestSheetReq;
 pub use poses::UpsertPoseReq;
+pub use repair::{FinishRepairReq, RepairAdapter, RunRepairReq, StartRepairReq};
 pub use rig::{ImportRig, PlanRigReq};
 pub use scene::InspectSceneReq;
 pub use score::{EditScoreReq, InspectScoreReq};
@@ -400,6 +402,7 @@ pub struct Service {
     take_numbers: Mutex<BTreeMap<(String, String), u32>>,
     /// Folders that a sequence is drawn into now, once for each call.
     drawing: Mutex<Vec<PathBuf>>,
+    repairs: repair::Repairs,
 }
 
 impl Service {
@@ -418,6 +421,7 @@ impl Service {
             statuses: Mutex::new(ragatta_core::OperationStatusMap::new()),
             take_numbers: Mutex::default(),
             drawing: Mutex::default(),
+            repairs: repair::Repairs::default(),
         })
     }
 
@@ -426,6 +430,7 @@ impl Service {
     }
 
     pub fn shutdown(&self) {
+        self.repairs.end_all();
         self.engine.shutdown();
     }
 

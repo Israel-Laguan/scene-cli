@@ -7,6 +7,7 @@ pub mod meshopt_view;
 pub mod modules;
 pub mod motion;
 pub mod optimize;
+pub mod repair;
 pub mod scene;
 
 pub type Result<T> = std::result::Result<T, String>;

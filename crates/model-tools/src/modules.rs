@@ -16,7 +16,7 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::path::Path;
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
 }
 
@@ -74,7 +74,7 @@ fn overrides(options: &Options) -> (Vec<(Bone, String)>, Vec<Stop>) {
 }
 
 /// What the pure part needs to know, and the way from the file to metres, Y up and facing +Z.
-fn look(source: &Source, options: &Options) -> Result<(Evidence, DMat4)> {
+pub(crate) fn look(source: &Source, options: &Options) -> Result<(Evidence, DMat4)> {
     let doc = &source.model.doc;
     let tree = Tree::new(doc)?;
     let count = list(doc, "nodes").len();

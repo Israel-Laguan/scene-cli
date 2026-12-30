@@ -28,7 +28,7 @@ cargo run --locked -p model-tools --bin inspect -- assets/test/CesiumMan.glb
 
 See [Model tools](crates/model-tools/README.md) for conversion and optimization, [Rocketbox](tools/import/README.md) for motion libraries and [CMU](docs/CMU.md) for FBX sampling. The same tools run [in a browser](browser/README.md), without uploading the model. [Generators](tools/generators/README.md) make bodies, fitted clothes, hair, faces and props without source models.
 
-[Parts of a rig](docs/rig-modules.md) finds hands, tails, wings and more in a model, and says what it lacks.
+[Parts of a rig](docs/rig-modules.md) finds hands, tails, wings and more in a model, and says what it lacks. [Repair a rig](docs/rig-repair.md) is for what no option can fix, with Blender or by hand.
 
 [Verification](docs/verification.md) says how the ten demo scenes are replayed, and which checks need a download.
 

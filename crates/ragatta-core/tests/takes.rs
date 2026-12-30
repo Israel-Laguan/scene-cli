@@ -303,9 +303,13 @@ fn a_take_comes_back_without_what_is_gone_or_taken() {
         let mut c = d.placements["b"].clone();
         c.id = "c".into();
         c.sockets = std::mem::take(&mut d.placements.get_mut("a").unwrap().sockets);
+        d.placements.get_mut("a").unwrap().look_at = None;
         d.placements.insert("c".into(), c);
     });
     let (back, problems) = load(&new, &take);
     assert_eq!(own(&back).camera.roll_deg, 4.0);
-    assert!(problems.iter().any(|p| p.contains("sockets, targets or prop")), "{problems:?}");
+    assert!(problems.iter().any(|p| p.starts_with("placement `a` cannot get all of its sockets back")), "{problems:?}");
+    let a = &own(&back).placements["a"];
+    assert!(a.sockets.is_none() && a.look_at.as_ref().is_some_and(Option::is_some), "what still goes comes back on its own: {a:?}");
+    assert!(!problems.iter().any(|p| p.contains("lookAt")), "{problems:?}");
 }

@@ -312,39 +312,40 @@ fn fit(state: &AppState, scene: &SceneDoc, cut: &mut CutDef, problems: &mut Vec<
         crate::rig::validate(&probe, &state.library).is_ok()
     };
     if !plays(cut) {
-        // Something else holds the prop by now, or a model lost a joint. Start from what the scene has, and put back what goes.
-        let rig = |o: &PlacementOverride| PlacementOverride {
-            sockets: o.sockets.clone(),
-            look_at: o.look_at.clone(),
-            aim_at: o.aim_at.clone(),
-            contacts: o.contacts.clone(),
-            score: o.score.clone().filter(|s| s.as_ref().is_some_and(|s| s.prop.is_some())),
-            ..Default::default()
-        };
-        let side = |cut: &mut CutDef, end: bool, id: &str, how: &dyn Fn(&mut PlacementOverride)| {
-            how((if end { &mut cut.end } else { &mut cut.start }).placements.entry(id.to_owned()).or_default());
-        };
-        let mut left: Vec<(bool, PlacementId, PlacementOverride)> = vec![];
+        // Something else holds the prop by now, or a model lost a joint. Start from what the scene has, and put back what goes, each
+        // setting on its own.
+        type Put = fn(&PlacementOverride, &mut PlacementOverride);
+        let settings: [(&'static str, Put); 5] = [
+            ("sockets", |from, to| to.sockets.clone_from(&from.sockets)),
+            ("lookAt", |from, to| to.look_at.clone_from(&from.look_at)),
+            ("aimAt", |from, to| to.aim_at.clone_from(&from.aim_at)),
+            ("contacts", |from, to| to.contacts.clone_from(&from.contacts)),
+            ("prop of the score", |from, to| {
+                if let (Some(Some(from)), Some(Some(to))) = (&from.score, &mut to.score) {
+                    to.prop.clone_from(&from.prop);
+                }
+            }),
+        ];
+        let whole = cut.clone();
+        let mut left = vec![];
         for (end, anchor) in [(false, &mut cut.start), (true, &mut cut.end)] {
             for (id, o) in anchor.placements.iter_mut().filter(|(_, o)| o.has_rig()) {
-                left.push((end, id.clone(), rig(o)));
                 (o.sockets, o.look_at, o.aim_at, o.contacts) = (None, None, None, None);
                 if let Some(Some(score)) = &mut o.score {
                     score.prop = None;
                 }
+                left.extend(settings.iter().map(|(what, put)| (end, id.clone(), *what, *put)));
             }
         }
         // One may need another one first: a prop has to leave one hand before it is in the other.
         loop {
             let before = left.len();
-            left.retain(|(end, id, own)| {
+            left.retain(|(end, id, _, put)| {
                 let mut with = cut.clone();
-                side(&mut with, *end, id, &|o| {
-                    (o.sockets, o.look_at, o.aim_at, o.contacts) = (own.sockets.clone(), own.look_at.clone(), own.aim_at.clone(), own.contacts.clone());
-                    if own.score.is_some() {
-                        o.score.clone_from(&own.score);
-                    }
-                });
+                let (from, to) = if *end { (&whole.end, &mut with.end) } else { (&whole.start, &mut with.start) };
+                if let (Some(from), Some(to)) = (from.placements.get(id), to.placements.get_mut(id)) {
+                    put(from, to);
+                }
                 let goes = plays(&with);
                 if goes {
                     *cut = with;
@@ -355,7 +356,10 @@ fn fit(state: &AppState, scene: &SceneDoc, cut: &mut CutDef, problems: &mut Vec<
                 break;
             }
         }
-        lost.extend(left.into_iter().map(|(_, id, _)| (id, "sockets, targets or prop")));
+        lost.extend(left.into_iter().map(|(_, id, what, _)| (id, what)));
+        for anchor in [&mut cut.start, &mut cut.end] {
+            anchor.placements.retain(|_, o| *o != PlacementOverride::default());
+        }
     }
     problems.extend(lost.into_iter().map(|(id, what)| format!("placement `{id}` cannot get all of its {what} back: what they need is gone or taken")));
 }

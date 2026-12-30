@@ -87,3 +87,19 @@ jobs:
       - name: Compare the module and its worker with the native commands
         run: npm test
         working-directory: browser
+
+  generators:
+    name: Generated bodies and clothes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Measure seams, faces, clothes and palms
+        working-directory: tools
+        run: |
+          python3 -m venv "$RUNNER_TEMP/generators"
+          source "$RUNNER_TEMP/generators/bin/activate"
+          python -m pip install -r import/requirements.txt
+          python -m unittest generators.test_package generators.test_body_parts generators.test_face_parts

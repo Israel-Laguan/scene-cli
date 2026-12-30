@@ -5,8 +5,9 @@ Copied from Ragatta (https://github.com/Israel-Laguan/ragatta, commit f666b62) a
 Copyright (c) Ragatta contributors. Licensed under MIT OR Apache-2.0.
 crates/ragatta-core, crates/model and tests/assets come from Il Teatrino
 (https://github.com/Israel-Laguan/il_teatrino, commit 7444d85).
-The offline model tools, motion adapters, browser page and their regression
-checks are adapted from Il Teatrino (commit 6309cab, MIT OR Apache-2.0).
+The offline model tools, motion adapters, browser page, body generators and
+their regression checks are adapted from Il Teatrino (commit 6309cab, MIT OR
+Apache-2.0).
 
 This product includes code adapted from Create3D
 (https://github.com/rsasaki0109/Create3D), Copyright (c) Create3D Contributors,

@@ -1,0 +1,51 @@
+# Generated bodies, clothes and props
+
+These scripts make canonical humanoids without Blender and without source models. The files contain only generated geometry and textures. Use Python 3.11 or newer.
+
+From the repository root, in a virtual environment:
+
+```bash
+python -m pip install -r tools/import/requirements.txt
+cd tools
+python -m generators.gen_canonical_v1 --out ../target/generated/models/canonical
+python -m generators.props --out ../target/generated/models
+```
+
+This takes about a minute and writes about 115 MB. Add `--body chibi` to make only that body and the adult, and repeat it for more bodies. Keep the output out of Git. A folder from an earlier run is made again: `archetypes`, `highpoly`, `midground`, `hair` and `face` are replaced, and models that you added beside them stay. A folder with other files is refused, and so is one whose first run was interrupted.
+
+## What you get
+
+`catalog.json` lists everything. Its paths start at the folder that holds `models`.
+
+- **18 bodies** from `baby` to `gigantism`. The default is the adult, `mannequin`. Each body has a low-poly, a midground and a high-poly package with two mesh levels and a billboard.
+- **Four garments for each body and package**: tunic, jacket, shorts and trousers. A garment fits only the body it was made for.
+- **Hair, beards, eyes, mouths, noses, brows and effects**, fitted to the head of the adult. Other heads have the same shape at the `head_scale` in their tag.
+- **Props**: a baton and a phone for `hand_r`.
+
+Six bodies (`young`, `adult`, `old` and their female versions) have morph targets for build, waist and face shape. Their clothes have the same build targets.
+
+Every mesh uses the 17 joints of the [canonical rig](../../docs/canonical-rig.md) with identity rest rotations. A body is cut into eight meshes, `body_head` to `body_feet`. The tag of a garment names its `slot` and the regions it hides (`hide_body_regions`). `rig.palm_depth_m` says how far the lowest skin of the palm is below the hand joint.
+
+## Use one in a scene
+
+Import a body with `import_asset`, then dress it with `upsert_assembly`. Give each garment as a `skin` component with a file from the same body and package. The runtime rebinds it by joint name and refuses inverse binds that differ by more than 0.001. Tags do not hide regions by themselves. List the region meshes under `bodyRegions` and name them in `hideRegions` of the garment.
+
+Limits:
+
+- The jacket and the trousers of `female_herculean` cross at the hip. Il Teatrino has the same overlap.
+- The hands have no finger joints.
+
+## Verify
+
+```bash
+cd tools
+python -m unittest generators.test_package generators.test_body_parts generators.test_face_parts
+```
+
+The tests generate five bodies into a temporary folder.
+
+- `test_package` checks slots, masks, sockets, bind matrices and the catalog.
+- `test_body_parts` compares places, weights, normals and morphs at the seams, and the palm depth in the tag with the mesh, within 2 mm.
+- `test_face_parts` checks that eyes, mouths and hair lie on the skin in every face shape.
+
+The scripts come from Il Teatrino `6309cab`. The complete output, 544 files, and both props matched it byte for byte with NumPy 2.5.5 and Pillow 13.0.0. Other versions can encode images differently.

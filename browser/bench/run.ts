@@ -10,6 +10,7 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join } from 'node:path'
 import { gzipSync } from 'node:zlib'
+import { plain } from '../src/names.ts'
 import type { Engine, Step } from './job'
 
 const RUNS = 5
@@ -59,15 +60,26 @@ async function measure(engine: Engine, step: Step, files: string[]) {
   const query = new URLSearchParams({ engine, step, runs: String(RUNS), files: JSON.stringify(files) })
   const chrome = spawn(process.env.CHROME ?? 'google-chrome', [...process.env.CHROME_FLAGS?.split(' ') ?? [], '--headless=new', '--no-first-run', '--disable-extensions', '--disable-background-networking', '--renderer-process-limit=1', `--user-data-dir=${profile}`, `http://127.0.0.1:${port}/bench/index.html?${query}`], { stdio: 'ignore' })
   output = undefined
-  const result = await Promise.race([
-    new Promise(done => { finish = done }),
-    new Promise(done => setTimeout(done, 120_000, { error: 'no answer after two minutes' }).unref()),
-  ]) as { ms?: number[], error?: string, bytes?: number }
-  const memory = peak(chrome.pid!)
   const closed = new Promise(done => chrome.once('close', done))
-  chrome.kill()
-  await closed
-  rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  const failed = new Promise(done => chrome.once('error', error => done({ error: String(error) })))
+  let result: { ms?: number[], error?: string, bytes?: number }
+  let memory: number | undefined
+  try {
+    result = await Promise.race([
+      new Promise(done => { finish = done }),
+      failed,
+      new Promise(done => setTimeout(done, 120_000, { error: 'no answer after two minutes' }).unref()),
+    ]) as typeof result
+    try {
+      memory = peak(chrome.pid!)
+    } catch (error) {
+      result.error ??= `memory is unknown: ${error}`
+    }
+  } finally {
+    chrome.kill()
+    await closed
+    rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  }
   const { ms = [], ...rest } = result
   return { ...rest, median_ms: ms.toSorted((a, b) => a - b)[RUNS >> 1], ms, peak_mib: memory, sha256: output && sha(output) }
 }
@@ -76,14 +88,14 @@ const report: Record<string, unknown> = {}
 for (const [name, model] of models) {
   folder = dirname(model)
   const doc = json(readFileSync(model))
-  const beside = (doc.images ?? []).flatMap((image: { uri?: string }) => image.uri && !image.uri.startsWith('data:') ? [decodeURIComponent(image.uri)] : [])
+  const beside = [...doc.images ?? [], ...doc.buffers ?? []].flatMap(({ uri }: { uri?: string }) => uri && !uri.startsWith('data:') ? [plain(uri)] : [])
   const files = [basename(model), ...new Set<string>(beside)]
   const steps: [Engine, Step][] = [['none', 'inspect'], ['wasm', 'inspect'], ['typescript', 'inspect'], ['wasm', 'lossless'], ['typescript', 'lossless'], ['wasm', 'cinematic'], ['typescript', 'cinematic']]
   if (!JSON.stringify(doc.scenes).includes('il_teatrino')) steps.push(['wasm', 'canonicalize'])
   for (const [engine, step] of steps) {
     const result = await measure(engine, step, files)
     report[`${name} ${step} ${engine}`] = result
-    console.log(name, step, engine, result.error ?? `${result.median_ms?.toFixed(0)} ms, ${result.peak_mib.toFixed(0)} MiB, ${((result.bytes ?? 0) / 1e6).toFixed(2)} MB out`)
+    console.log(name, step, engine, result.error ?? `${result.median_ms?.toFixed(0)} ms, ${result.peak_mib?.toFixed(0)} MiB, ${((result.bytes ?? 0) / 1e6).toFixed(2)} MB out`)
   }
 }
 const assets = join(pages, 'assets')

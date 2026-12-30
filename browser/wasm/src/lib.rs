@@ -28,7 +28,7 @@ pub struct Source {
 #[wasm_bindgen]
 pub struct Output {
     report: Value,
-    files: Vec<(String, Vec<u8>)>,
+    export: Export,
 }
 
 #[wasm_bindgen]
@@ -107,16 +107,16 @@ impl Output {
 
     /// The images beside the model come first and the model last.
     pub fn names(&self) -> Vec<String> {
-        self.files.iter().map(|(name, _)| name.clone()).collect()
+        self.export.files().iter().map(|(name, _)| name.clone()).collect()
     }
 
     pub fn bytes(&self, file: usize) -> Vec<u8> {
-        self.files.get(file).map(|(_, bytes)| bytes.clone()).unwrap_or_default()
+        self.export.files().get(file).map(|(_, bytes)| bytes.clone()).unwrap_or_default()
     }
 }
 
 impl Output {
     fn new(export: Export, report: Value) -> Self {
-        Self { report, files: export.files().to_vec() }
+        Self { report, export }
     }
 }

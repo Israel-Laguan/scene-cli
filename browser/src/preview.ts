@@ -1,14 +1,15 @@
-import { Box3, Color, DirectionalLight, HemisphereLight, LoadingManager, Mesh, type Object3D, PerspectiveCamera, Scene, SkinnedMesh, Texture, TextureLoader, Vector3, WebGLRenderer } from 'three'
+import { Box3, Color, DirectionalLight, HemisphereLight, Line, LoadingManager, Mesh, type Object3D, PerspectiveCamera, Points, Scene, SkinnedMesh, Texture, TextureLoader, Vector3, WebGLRenderer } from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import type { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js'
 import type { Files } from './job'
+import { plain } from './names'
 
 /** Three.js frees none of this by itself. */
 function dispose(model: Object3D) {
   model.traverse(node => {
-    if (!(node instanceof Mesh)) return
+    if (!(node instanceof Mesh || node instanceof Line || node instanceof Points)) return
     if (node instanceof SkinnedMesh) node.skeleton.dispose()
     node.geometry.dispose()
     for (const material of [node.material].flat()) {
@@ -58,7 +59,7 @@ export class Preview {
     const manager = new LoadingManager()
     const blobs = new Map(others.map(([name, bytes]) => [name, URL.createObjectURL(new Blob([bytes]))]))
     const missing = new Set<string>()
-    manager.setURLModifier(url => /^(blob|data):/.test(url) ? url : blobs.get(decodeURIComponent(url).replace(/^(\.\/)+/, '')) ?? 'data:,')
+    manager.setURLModifier(url => /^(blob|data):/.test(url) ? url : blobs.get(plain(url)) ?? 'data:,')
     manager.onError = url => missing.add(url)
     try {
       this.#renderer ??= new WebGLRenderer({ canvas: this.#canvas, antialias: true })

@@ -5,6 +5,7 @@ import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import { test } from 'node:test'
 import { type Output, Source, initSync } from '../pkg/model_tools_browser.js'
+import { plain } from '../src/names.ts'
 import { files, mannequin, rocketbox, root, temporary, untagged, wasm } from './support.ts'
 
 const folder = temporary()
@@ -39,6 +40,7 @@ test('files beside a model are found by their decoded name', () => {
   const doc = { asset: { version: '2.0' }, scenes: [{}], buffers: [{ uri: './data.buf', byteLength: 1 }], images: [{ uri: 'maps//foo%2520bar.png' }] }
   const loaded = new Source('hero.gltf', Buffer.from(JSON.stringify(doc)))
   assert.deepEqual(loaded.needs(), ['data.buf', 'maps/foo%20bar.png'])
+  assert.deepEqual(['./data.buf', 'maps//foo%2520bar.png', 'maps/./foo%2520bar.png', '100%.png'].map(plain), ['data.buf', 'maps/foo%20bar.png', 'maps/foo%20bar.png', '100%.png'])
   for (const name of loaded.needs()) loaded.add(name, image)
   assert.doesNotMatch(loaded.inspect(), /missing_resource/)
 })

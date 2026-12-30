@@ -20,9 +20,9 @@ pub(super) struct SolvedContacts(pub Vec<ContactObservation>);
 #[derive(Component)]
 pub(super) struct SocketSize(pub(super) Vec3);
 
-/// The joints of a placement before its lookAt, aimAt and contacts turned them, to solve those again.
+/// The joints that a placement's lookAt, aimAt and contacts turn, before and after, to solve those again.
 #[derive(Component)]
-struct Unsolved(Vec<(Entity, Quat)>);
+struct Solved(Vec<(Entity, Quat, Quat)>);
 
 /// Below this distance (metres) a target gives no direction.
 const DEGENERATE_M: f32 = 1e-4;
@@ -295,9 +295,6 @@ fn solve(world: &mut World, roots: &HashMap<String, (Entity, Placed)>, root: Ent
     let limbs = p.contacts.iter().flat_map(|c| <[&str; 3]>::from(c.limb.chain_bones()));
     let names = p.look_at.iter().flat_map(|l| &l.joints).chain(p.aim_at.iter().map(|a| &a.joint)).map(String::as_str).chain(limbs);
     let before: Vec<_> = names.filter_map(|n| joint(world, root, placed, n).ok()).filter_map(|e| Some((e, world.get::<Transform>(e)?.rotation))).collect();
-    if !before.is_empty() {
-        world.entity_mut(root).insert(Unsolved(before));
-    }
     if !placed.placement.contacts.is_empty() {
         ground(world, root, placed, &placed.placement.contacts);
     }
@@ -311,6 +308,45 @@ fn solve(world: &mut World, roots: &HashMap<String, (Entity, Placed)>, root: Ent
         let solved = solve_contacts(world, roots, root, placed, &placed.placement.contacts)?;
         world.entity_mut(root).insert(SolvedContacts(solved));
     }
+    if !before.is_empty() {
+        let turns = before.into_iter().map(|(e, turn)| (e, turn, turn_at(world, e))).collect();
+        world.entity_mut(root).insert(Solved(turns));
+    }
+    Ok(())
+}
+
+fn turn_at(world: &World, e: Entity) -> Quat {
+    world.get::<Transform>(e).map_or(Quat::IDENTITY, |t| t.rotation)
+}
+
+fn set_turn(world: &mut World, e: Entity, turn: Quat) {
+    if let Some(mut t) = world.get_mut::<Transform>(e) {
+        t.rotation = turn;
+    }
+}
+
+/// Solves a placement's constraints again from where it is now. What its score turned since the last time stays on top, and the
+/// joints in `kept` stay as they are.
+fn solve_again(
+    world: &mut World,
+    roots: &HashMap<String, (Entity, Placed)>,
+    root: Entity,
+    placed: &Placed,
+    kept: &std::collections::HashSet<Entity>,
+) -> Result<(), RuntimeError> {
+    let Some(last) = world.entity_mut(root).take::<Solved>() else { return Ok(()) };
+    let now: Vec<_> = last.0.iter().map(|(e, _, solved)| (*e, *solved, turn_at(world, *e))).collect();
+    for (e, before, _) in last.0 {
+        set_turn(world, e, before);
+    }
+    solve(world, roots, root, placed)?;
+    // Read all first: a joint can be in the list twice.
+    let turns: Vec<_> = now
+        .into_iter()
+        .filter(|(e, solved, now)| solved != now || kept.contains(e))
+        .map(|(e, solved, now)| (e, if kept.contains(&e) { now } else { (now * solved.inverse() * turn_at(world, e)).normalize() }))
+        .collect();
+    turns.into_iter().for_each(|(e, turn)| set_turn(world, e, turn));
     Ok(())
 }
 
@@ -336,9 +372,9 @@ pub(super) fn apply(world: &mut World) -> Result<(), RuntimeError> {
     Ok(())
 }
 
-/// Puts the socketed children where the joints of `moved` are now, and solves their own constraints again from there. A placement
-/// in `acting` keeps its joints, because its score has turned them since.
-pub(super) fn follow(world: &mut World, moved: &std::collections::HashSet<String>, acting: &std::collections::HashSet<String>) -> Result<(), RuntimeError> {
+/// Puts the socketed children where the joints of `moved` are now, and solves their own constraints again from there. The joints
+/// in `kept` belong to scores alone.
+pub(super) fn follow(world: &mut World, moved: &std::collections::HashSet<String>, kept: &std::collections::HashSet<Entity>) -> Result<(), RuntimeError> {
     let roots = roots(world);
     let placements: Vec<&Placement> = roots.values().map(|(_, p)| &p.placement).collect();
     let ids: Vec<String> = order(placements).map_err(RuntimeError::Asset)?.into_iter().map(str::to_string).collect();
@@ -349,16 +385,7 @@ pub(super) fn follow(world: &mut World, moved: &std::collections::HashSet<String
             if let Some((child, cp)) = roots.get(&s.placement_id) {
                 attach(world, *root, placed, s, (*child, cp))?;
                 moved.insert(s.placement_id.clone());
-                if !acting.contains(&s.placement_id)
-                    && let Some(before) = world.entity_mut(*child).take::<Unsolved>()
-                {
-                    for (e, turn) in before.0 {
-                        if let Some(mut t) = world.get_mut::<Transform>(e) {
-                            t.rotation = turn;
-                        }
-                    }
-                    solve(world, &roots, *child, cp)?;
-                }
+                solve_again(world, &roots, *child, cp, kept)?;
             }
         }
     }

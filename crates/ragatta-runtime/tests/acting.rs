@@ -136,6 +136,23 @@ fn what_hangs_on_a_turned_head_is_where_eyes_and_its_own_aim_expect_it() {
     let aimed = arm.transform_vector3(Vec3::X).normalize();
     assert!(aimed.distance((Vec3::new(2., 5., 1.) - arm.w_axis.truncate()).normalize()) < 1e-3, "the rider still aims at its target: {aimed}");
     assert!(cup.transform_point3(Vec3::Y * 0.5).distance(hand) < 1e-4, "and holds its cup");
+    // A rider with a score keeps both: its constraints and what the score does.
+    let mut scored = all.clone();
+    scored["rider"]["score"] = json!({"data": {"version": 3, "tracks": {JAW: [[0, 0.6]]}, "look": [{"frame": 0, "at": "camera", "head": 1}]}});
+    // The gaze shares its neck with a constraint here.
+    scored["rider"]["lookAt"] = json!({"target": [2, 1.6, 4], "joints": ["neck", "head"], "weight": 0.5});
+    let mut alone = scored.clone();
+    alone["rider"]["score"] = Value::Null;
+    stage.show(&scene(scored));
+    let (arm, hand, cup) = (stage.node("rider", "upper_arm.L"), stage.node("rider", "hand.L"), stage.root("cup"));
+    let (arm, hand, cup) = (stage.matrix(arm), stage.matrix(hand).w_axis.truncate(), stage.matrix(cup));
+    let aimed = arm.transform_vector3(Vec3::X).normalize();
+    assert!(aimed.distance((Vec3::new(2., 5., 1.) - arm.w_axis.truncate()).normalize()) < 1e-3, "a rider with a score aims too: {aimed}");
+    assert!(cup.transform_point3(Vec3::Y * 0.5).distance(hand) < 1e-4, "and holds its cup");
+    assert_eq!(stage.weights("rider")[JAW], 0.6);
+    let gaze = ahead(&mut stage, "rider").1;
+    stage.show(&scene(alone));
+    assert!(gaze.angle_between(ahead(&mut stage, "rider").1) > 0.05, "its score still turns the head");
     let mut fixed = all;
     fixed["b"]["score"] = look(json!(at.to_array()), 0.);
     stage.show(&scene(fixed));

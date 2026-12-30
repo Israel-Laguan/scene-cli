@@ -83,6 +83,11 @@ impl Actor {
         self.names.eyes.as_ref().map_or([None; 2], |names| names.each_ref().map(|n| self.node(world, n)))
     }
 
+    /// Every joint of the eyes. A score that aims them takes these from the clip and the constraints.
+    fn eye_nodes(&self, world: &World) -> Vec<Entity> {
+        self.names.eyes.iter().flatten().chain(&self.names.eye_bones).filter_map(|n| self.node(world, n)).collect()
+    }
+
     fn rest_of(&self, e: Entity) -> Quat {
         self.rest.turns.get(&e).copied().unwrap_or_default()
     }
@@ -190,16 +195,16 @@ pub(super) fn play(world: &mut World) -> Result<(), RuntimeError> {
         turn_head(world, a, *turn);
     }
     // Mouths, heads and replaced models carry what hangs on them, and an eye can look at that.
-    let acting: HashSet<String> = actors.iter().map(|a| a.id.clone()).collect();
+    let kept: HashSet<Entity> = actors.iter().filter(|a| a.score.turns_eyes()).flat_map(|a| a.eye_nodes(world)).collect();
     let mut moved = subset.unwrap_or_default();
-    moved.extend(acting.iter().cloned());
+    moved.extend(actors.iter().map(|a| a.id.clone()));
     if !moved.is_empty() {
-        super::rig::follow(world, &moved, &acting)?;
+        super::rig::follow(world, &moved, &kept)?;
     }
     for (a, _) in &turns {
         eyes(world, a);
     }
-    if turns.is_empty() { Ok(()) } else { super::rig::follow(world, &turns.iter().map(|(a, _)| a.id.clone()).collect(), &acting) }
+    if turns.is_empty() { Ok(()) } else { super::rig::follow(world, &turns.iter().map(|(a, _)| a.id.clone()).collect(), &kept) }
 }
 
 /// The joints of a hand at rest, in its own frame.

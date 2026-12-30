@@ -298,6 +298,22 @@ fn portable_export_reopens_with_copied_glb_and_attribution_without_saving_the_sc
     assert!(incomplete["unresolvedDependencies"].as_array().unwrap().iter().any(|d| d["reason"] == "missingGltfDependency"), "{incomplete}");
 }
 
+#[test]
+fn export_copies_the_licence_next_to_a_default_library_model() {
+    let (svc, _d) = service(Fake::default());
+    with_scene(&svc);
+    let library = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/library.json");
+    let asset = ragatta_core::load_library_file(library.as_ref()).unwrap().into_iter().find(|a| a.id == "CHAR-WOMAN").unwrap();
+    let licence = std::path::Path::new(&asset.source_uri).with_file_name("LICENSE-ROCKETBOX.md");
+    svc.dispatch(Diff::ImportAsset { asset }).unwrap();
+    svc.add_placement(serde_json::from_value(json!({"id":"p","asset_id":"CHAR-WOMAN"})).unwrap()).unwrap();
+
+    let exported = svc.export_scene(ExportSceneReq { out_dir: Some("licence-export".into()) }).unwrap();
+    let copies = std::path::Path::new(exported["directory"].as_str().unwrap()).join("assets/asset-0");
+    assert_eq!(std::fs::read(copies.join("LICENSE-ROCKETBOX.md")).unwrap(), std::fs::read(licence).unwrap());
+    assert!(!copies.join("CREDITS.md").exists(), "other files next to the model stay behind");
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn portable_export_preserves_backslashes_in_linux_model_filenames() {
@@ -784,7 +800,7 @@ fn cut_authoring_clone_patch_and_scene_reads_are_scoped() {
             "cuts": 3,
             "lights": 1,
             "actions": 0,
-            "canonicalPoses": 0,
+            "canonicalPoses": 1,
             "canonicalClips": 0
         })
     );

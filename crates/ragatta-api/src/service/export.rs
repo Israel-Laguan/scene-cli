@@ -140,6 +140,7 @@ fn copy_asset(destination: &Path, index: usize, asset: &AssetDef) -> Result<(Opt
     fs::create_dir_all(&export_asset_dir).map_err(|e| e.to_string())?;
     let exported_model = export_asset_dir.join(file_name);
     fs::copy(source, &exported_model).map_err(|e| e.to_string())?;
+    copy_licences(source, &export_asset_dir).map_err(|e| e.to_string())?;
     let mut unresolved = Vec::new();
 
     match ragatta_capture::ingest::gltf_dependency_paths(source) {
@@ -170,6 +171,19 @@ fn copy_asset(destination: &Path, index: usize, asset: &AssetDef) -> Result<(Opt
 
     let uri = format!("{}/{}", asset_dir.to_string_lossy(), file_name.to_string_lossy());
     Ok((Some(uri), unresolved))
+}
+
+/// Licences such as MIT must travel with every copy of the model. Links are not followed: they could lead outside the folder.
+fn copy_licences(model: &Path, destination: &Path) -> std::io::Result<()> {
+    let folder = model.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    for entry in fs::read_dir(folder)? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().to_lowercase();
+        if entry.file_type()?.is_file() && (name.starts_with("license") || name.starts_with("licence")) {
+            fs::copy(entry.path(), destination.join(entry.file_name()))?;
+        }
+    }
+    Ok(())
 }
 
 fn write_new(path: &Path, value: &impl serde::Serialize) -> Result<(), ApiError> {

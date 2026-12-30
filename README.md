@@ -14,6 +14,8 @@ cargo run -p ragatta-cli -- mcp --library assets/test/test-library.json --scene 
 cargo run -p ragatta-cli -- status --library assets/test/test-library.json --scene assets/test/scene.json
 ```
 
+Without `--library`, the commands use `assets/library.json`: a room, a box, a sprite and three characters, all in this repository. `docs/schemas/scene-manifest.example.json` is a scene made with them.
+
 `mcp` logs each change to stderr, and to a file with `--log`. `--software` draws on the CPU, for the same bytes on every machine. `photo`, `cuts`, `sequence`, `upgrade` and `notice` work as in Ragatta.
 
 ## What is new

@@ -1,6 +1,6 @@
-# Test fixtures
+# Cesium models
 
-Small rigged glTF models used only by the render tests, so CI can exercise the renderer without the large, gitignored `input/` models.
+Small rigged glTF models used by the render tests and the default library (`assets/library.json`).
 
 Source: [KhronosGroup/glTF-Sample-Assets](https://github.com/KhronosGroup/glTF-Sample-Assets), pinned at commit `e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea`, `Models/<name>/glTF-Binary/<name>.glb`.
 

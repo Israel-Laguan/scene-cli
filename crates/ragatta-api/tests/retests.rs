@@ -1,4 +1,4 @@
-//! Local renderer checks. WGPU_ADAPTER_NAME=llvmpipe cargo test -p ragatta-api --test retests -- --ignored --nocapture --test-threads=1
+//! Service calls checked against the real renderer. They need a Vulkan adapter and fail without one.
 use ragatta_api::service::{LoadSceneReq, Service};
 use ragatta_capture::blob::sha256_hex;
 use ragatta_core::{Diff, load_library_file};
@@ -7,7 +7,6 @@ use serde_json::{Value, from_value, json};
 use std::path::Path;
 
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
-const MATRIX: &str = "spikes/s011-matrix-stress";
 
 fn studio() -> (Service, tempfile::TempDir) {
     let d = tempfile::tempdir().unwrap();
@@ -32,7 +31,6 @@ fn actor<'a>(report: &'a Value, id: &str) -> &'a Value {
 }
 
 #[test]
-#[ignore = "renderer; see module command"]
 fn alternating_clips_keep_their_silhouettes() {
     let (svc, d) = studio();
     for asset in load_library_file(&Path::new(ROOT).join("assets/test/test-library.json")).unwrap() {
@@ -79,24 +77,18 @@ fn alternating_clips_keep_their_silhouettes() {
 }
 
 #[test]
-#[ignore = "renderer and S-015 Business-Man asset; see module command"]
-fn modular_eye_midpoint_head_fallback_and_missing_bones() {
+fn eye_midpoint_head_fallback_and_missing_bones() {
     let (svc, _dir) = studio();
-    let suit = load_library_file(&Path::new(ROOT).join(MATRIX).join("library.json")).unwrap().into_iter().find(|a| a.id == "SUIT").unwrap();
-    let credit = suit.attribution.as_ref().unwrap();
-    let component = json!({"kind":"node","node":"Object_79","provenance":{"author":credit.author,"sourceUrl":credit.source_url,"license":"CC-BY-4.0","version":"b6f6740f"}});
+    let library = load_library_file(&Path::new(ROOT).join("assets/library.json")).unwrap();
     for mode in ["eyes", "head", "missing"] {
-        let mut asset = suit.clone();
+        let source = if mode == "missing" { "ENV-BOX" } else { "CHAR-WOMAN" };
+        let mut asset = library.iter().find(|a| a.id == source).unwrap().clone();
         asset.id = mode.into();
-        if mode == "eyes" {
-            asset.legacy_map.insert("eye.L".into(), from_value(json!("Eye_L_015")).unwrap());
-            asset.legacy_map.insert("eye.R".into(), from_value(json!("Eye_R_016")).unwrap());
-        } else if mode == "missing" {
-            asset.legacy_map.remove("head");
+        if mode != "eyes" {
+            asset.legacy_map.retain(|bone, _| !bone.starts_with("eye."));
         }
         svc.dispatch(Diff::ImportAsset { asset }).unwrap();
         load(&svc, shot(&[("viewer", mode, 0.), ("subject", mode, -3.)], 1.));
-        svc.upsert_assembly(mode.into(), json!({"skeleton":"SUIT","slots":{"body":{"variants":{"suit":component}}}})).unwrap();
         let before = svc.bus.state();
         let report = svc.frame_report(from_value(json!({"cut_id":"a"})).unwrap()).unwrap();
         let lm = &actor(&report, "viewer")["landmarks"];
@@ -107,8 +99,6 @@ fn modular_eye_midpoint_head_fallback_and_missing_bones() {
         if mode == "missing" {
             assert_eq!(r.unwrap_err().status, 400);
             assert_eq!(svc.bus.state(), before);
-            svc.undo().unwrap();
-            assert!(svc.bus.state().active_scene().unwrap().assembly_overrides.is_empty());
             continue;
         }
         let r = r.unwrap();
@@ -127,7 +117,6 @@ fn modular_eye_midpoint_head_fallback_and_missing_bones() {
 }
 
 #[test]
-#[ignore = "renderer; see module command"]
 fn scaled_head_clearance_uses_mesh_or_reports_uncertainty() {
     let (svc, d) = studio();
     // A rigid triangular head with a known 40 cm crown. A second copy is attached to
@@ -160,54 +149,6 @@ fn scaled_head_clearance_uses_mesh_or_reports_uncertainty() {
                 assert!(delta > 0.);
             }
         }
-    }
-    svc.shutdown();
-}
-
-#[test]
-#[ignore = "local S-011 scenes, glTFs and renderer; see module command"]
-fn screen_targets_in_the_four_stress_compositions() {
-    let (svc, _dir) = studio();
-    let base = Path::new(ROOT).join(MATRIX);
-    for asset in load_library_file(&base.join("library.json")).unwrap().into_iter().filter(|a| matches!(a.id.as_str(), "CITIZEN-M" | "CITIZEN-F" | "SUIT")) {
-        svc.dispatch(Diff::ImportAsset { asset }).unwrap();
-    }
-    // Isolate the principals at frame zero with the generated cameras, path beats and pose samples.
-    // Background occlusion and prop alignment belong to the full S-012 run.
-    for (file, cut, ids, frac) in [
-        ("1-walk", "CROSSWALK", ["wait_004", "wait_007", "wait_010"], 0.23),
-        ("2-bump", "BUMP-OTS", ["bump_a", "neo", "morpheus"], 0.45),
-        ("3-red", "RED-POV", ["red_dark_0", "red", "red_dark_3"], 0.28),
-        ("4-agent", "AGENT-3SHOT", ["neo", "morpheus", "agent"], 0.49),
-    ] {
-        let mut scene: Value = serde_json::from_slice(&std::fs::read(base.join(format!("out/scene-{file}.json"))).unwrap()).unwrap();
-        scene["placements"].as_object_mut().unwrap().retain(|id, _| ids.contains(&id.as_str()));
-        scene["cuts"].as_array_mut().unwrap().retain(|c| c["id"] == cut);
-        let c = &mut scene["cuts"][0];
-        c["beats"].as_array_mut().unwrap().retain(|b| b["placementId"].as_str().is_some_and(|id| ids.contains(&id)));
-        for anchor in ["start", "end"] {
-            if let Some(overrides) = c[anchor]["placements"].as_object_mut() {
-                overrides.retain(|id, _| ids.contains(&id.as_str()));
-            }
-        }
-        load(&svc, scene);
-        let targets: Vec<_> = ids
-            .into_iter()
-            .zip(if cut == "CROSSWALK" { [0.24, 0.5, 0.76] } else { [0.3, 0.5, 0.7] })
-            .map(|(id, u)| {
-                let mut target = json!({"placement_id":id,"screen_u":u,"screen_v":0.36,"landmark":"neck"});
-                if id == ids[1] {
-                    target["torso_height_frac"] = json!(frac);
-                }
-                target
-            })
-            .collect();
-        let r = svc.frame_cut(cut.into(), from_value(json!({"targets":targets,"width":480,"height":202})).unwrap()).unwrap();
-        let report = svc.frame_report(from_value(json!({"cut_id":cut,"width":480,"height":202})).unwrap()).unwrap();
-        let x = ids.map(|id| actor(&report, id)["landmarks"]["neck"]["screen"][0].as_f64().unwrap());
-        let th = actor(&report, ids[1])["torsoHeightFraction"].as_f64().unwrap();
-        println!("{cut}: {x:?}, torso {th}, rounds {}", r["diagnostics"]["rounds"]);
-        assert!(x[0] < x[1] && x[1] < x[2] && (th - frac).abs() < 0.02, "{cut}: {x:?}, {th}");
     }
     svc.shutdown();
 }

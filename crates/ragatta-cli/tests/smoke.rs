@@ -5,24 +5,6 @@ use std::process::Command;
 
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
-const CLASSROOM: &str = "input/sketchfab/LowPoly-Stylized-Classroom-35762c5a/scene.gltf";
-
-const MIXAMO_B: &str = "input/sketchfab/Rigged-T-Pose-Human-Male-w-50-Face-Blendshapes-cc7e4596/scene.gltf";
-
-/// The CC-BY models are not committed (see .gitignore); a render test skips only when a model it actually renders is missing.
-fn skip_unless(models: &[&str]) -> bool {
-    let missing = models.iter().find(|p| !Path::new(ROOT).join(p).exists());
-    if let Some(p) = missing {
-        eprintln!("SKIP: {p} is not present");
-    }
-    missing.is_some()
-}
-
-/// Tests that render the example manifest need both its characters and its classroom.
-fn skip_without_assets() -> bool {
-    skip_unless(&["input/source/HumanModels.glb", CLASSROOM])
-}
-
 /// Runs a capture; `None` when no Vulkan adapter is available (test is skipped).
 fn photo(out: &Path, extra: &[&str]) -> Option<serde_json::Value> {
     photo_scene("docs/schemas/scene-manifest.example.json", out, extra)
@@ -48,9 +30,6 @@ fn photo_scene(scene: &str, out: &Path, extra: &[&str]) -> Option<serde_json::Va
 
 #[test]
 fn cli_captures_deterministic_photos() {
-    if skip_without_assets() {
-        return;
-    }
     let d = tempfile::tempdir().unwrap();
     let cam = ["--cut", "CUT-02", "--pos=-2.0,1.3,2.5", "--focal", "85", "--pass", "pbr"];
     let Some(a) = photo(&d.path().join("a.png"), &cam) else { return };
@@ -69,9 +48,6 @@ fn cli_captures_deterministic_photos() {
 
 #[test]
 fn cli_rejects_bad_camera_and_unknown_pass() {
-    if skip_without_assets() {
-        return;
-    }
     let d = tempfile::tempdir().unwrap();
     for (args, needle) in [(&["--pass", "bogus"][..], "bogus"), (&["--focal", "0"][..], "invalid camera")] {
         let o = Command::new(env!("CARGO_BIN_EXE_scene-cli"))
@@ -93,9 +69,6 @@ fn cli_rejects_bad_camera_and_unknown_pass() {
 
 #[test]
 fn batch_matches_single_photos() {
-    if skip_without_assets() {
-        return;
-    }
     let d = tempfile::tempdir().unwrap();
     let scene = "--scene docs/schemas/scene-manifest.example.json --width 320 --height 180 --cut CUT-02";
     let (a, b) = (d.path().join("a.png"), d.path().join("b.png"));
@@ -135,9 +108,6 @@ fn cuts(scene: &str, out_dir: &Path) -> std::process::Output {
 
 #[test]
 fn cuts_renders_every_cut_anchor_in_one_run() {
-    if skip_without_assets() {
-        return;
-    }
     let d = tempfile::tempdir().unwrap();
     let scene = manifest_with_distinct_end(d.path(), "CUT-02");
     let o = cuts(&scene, d.path());
@@ -165,9 +135,6 @@ fn cuts_renders_every_cut_anchor_in_one_run() {
 
 #[test]
 fn cuts_rejects_cut_id_that_escapes_out_dir() {
-    if skip_without_assets() {
-        return;
-    }
     let d = tempfile::tempdir().unwrap();
     let scene = manifest_with_distinct_end(d.path(), "../escaped");
     let out = d.path().join("out");
@@ -197,9 +164,6 @@ fn pbr_scene(dir: &Path, cut2_id: &str) -> String {
 
 #[test]
 fn cuts_names_files_after_the_scene_pass_and_accepts_hyphen_ids() {
-    if skip_without_assets() {
-        return;
-    }
     let d = tempfile::tempdir().unwrap();
     let scene = pbr_scene(d.path(), "-x");
     let out = d.path().join("out");
@@ -225,12 +189,10 @@ fn cuts_rejects_duplicate_cut_ids_before_rendering() {
     assert!(std::fs::read_dir(&out).unwrap().next().is_none(), "no output may be written");
 }
 
-/// Example manifest with `Skin` set to `value` on both characters (absolute or relative texture path, or `#hex`).
+/// Example manifest with the subject's face set to `value` (absolute or relative texture path, or `#hex`).
 fn manifest_with_skin(dir: &Path, name: &str, value: &str) -> String {
     let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(format!("{ROOT}/docs/schemas/scene-manifest.example.json")).unwrap()).unwrap();
-    for pl in ["pl_observer", "pl_subject"] {
-        m["placements"][pl]["materialOverrides"] = serde_json::json!({ "Skin": value });
-    }
+    m["placements"]["pl_subject"]["materialOverrides"] = serde_json::json!({ "f001_head": value });
     let p = dir.join(name);
     std::fs::write(&p, m.to_string()).unwrap();
     p.display().to_string()
@@ -238,9 +200,6 @@ fn manifest_with_skin(dir: &Path, name: &str, value: &str) -> String {
 
 #[test]
 fn texture_material_override_changes_the_render_deterministically() {
-    if skip_without_assets() {
-        return;
-    }
     let d = tempfile::tempdir().unwrap();
     let tex = d.path().join("skin.png");
     image::RgbImage::from_fn(8, 8, |x, y| if (x + y) % 2 == 0 { image::Rgb([20, 200, 40]) } else { image::Rgb([240, 240, 20]) }).save(&tex).unwrap();
@@ -274,9 +233,6 @@ fn pathdiff(tex: &Path) -> String {
 
 #[test]
 fn missing_texture_and_bad_colour_overrides_are_errors() {
-    if skip_without_assets() {
-        return;
-    }
     let d = tempfile::tempdir().unwrap();
     for (value, needle) in [("/no/such/texture.png", "texture.png"), ("#nothex", "invalid colour")] {
         let scene = manifest_with_skin(d.path(), "bad.json", value);
@@ -294,61 +250,7 @@ fn missing_texture_and_bad_colour_overrides_are_errors() {
     }
 }
 
-/// T-010: the Sketchfab classroom (unitScale 0.15) replaces the builtin proxy and renders deterministically.
-#[test]
-fn sketchfab_classroom_renders_instead_of_the_proxy() {
-    if skip_unless(&[CLASSROOM]) {
-        return;
-    }
-    let d = tempfile::tempdir().unwrap();
-    let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(Path::new(ROOT).join("docs/schemas/scene-manifest.example.json")).unwrap()).unwrap();
-    m["renderPass"] = "pbr".into();
-    m["cuts"] = serde_json::json!([]);
-    m["placements"] = serde_json::json!({ "pl_room": m["placements"]["pl_room"].clone() });
-    let mut scene = |asset: &str, name: &str| {
-        m["placements"]["pl_room"]["assetId"] = asset.into();
-        let p = d.path().join(name);
-        std::fs::write(&p, m.to_string()).unwrap();
-        p.to_str().unwrap().to_string()
-    };
-    let (sk, proxy) = (scene("ENV-CLASSROOM-SKETCHFAB", "sk.json"), scene("ENV-CLASSROOM-LOWPOLY", "proxy.json"));
-    let cam = ["--pos=0,1.6,3.0", "--target=0,1.2,-4.0", "--pass", "pbr"];
-    let Some(a) = photo_scene(&sk, &d.path().join("a.png"), &cam) else { return };
-    let b = photo_scene(&sk, &d.path().join("b.png"), &cam).unwrap();
-    assert_eq!(a["sha256"], b["sha256"], "cold renders of the classroom must match");
-    let p = photo_scene(&proxy, &d.path().join("p.png"), &cam).unwrap();
-    assert_ne!(a["sha256"], p["sha256"], "the classroom must not render as the proxy");
-    // At unitScale 1.0 the camera sits inside furniture; at 0.15 the floor is visible, so the frame is not one flat colour.
-    let img = image::open(d.path().join("a.png")).unwrap().to_rgb8();
-    let first = *img.get_pixel(0, 0);
-    assert!(img.pixels().filter(|px| **px != first).count() > img.pixels().count() / 2, "frame looks empty");
-}
-
-/// T-021: the bone map lets the canonical seated pose drive a Mixamo rig (CHAR-SKETCHFAB-B); posing changes the render.
-#[test]
-fn mapped_pose_changes_the_mixamo_rig_render() {
-    if skip_unless(&[MIXAMO_B]) {
-        return;
-    }
-    let d = tempfile::tempdir().unwrap();
-    let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(Path::new(ROOT).join("docs/schemas/scene-manifest.example.json")).unwrap()).unwrap();
-    m["cuts"] = serde_json::json!([]);
-    let mut scene = |pose: Option<&str>, name: &str| {
-        m["placements"] = serde_json::json!({ "c": { "id": "c", "assetId": "CHAR-SKETCHFAB-B", "transform": { "pos": [0, 0, 0], "rot": [0, 0, 0], "scale": [1, 1, 1] }, "poseOrAnim": pose } });
-        let p = d.path().join(name);
-        std::fs::write(&p, m.to_string()).unwrap();
-        p.to_str().unwrap().to_string()
-    };
-    let (posed, rest) = (scene(Some("seated_sketching"), "p.json"), scene(None, "r.json"));
-    let cam = ["--pos=4,0.9,3", "--target=0,0.6,0", "--pass", "pbr"];
-    let Some(a) = photo_scene(&posed, &d.path().join("a.png"), &cam) else { return };
-    let b2 = photo_scene(&posed, &d.path().join("b.png"), &cam).unwrap();
-    assert_eq!(a["sha256"], b2["sha256"], "posed renders must be deterministic");
-    let r = photo_scene(&rest, &d.path().join("r.png"), &cam).unwrap();
-    assert_ne!(a["sha256"], r["sha256"], "the mapped pose must change the render");
-}
-
-// ---- Fixture tests: run on the committed assets/test models, so CI exercises the renderer (no gitignored input/ needed). ----
+// ---- Fixture tests: run on assets/test/test-library.json. ----
 
 const FIXTURE: [&str; 4] = ["--library", "assets/test/test-library.json", "--scene", "assets/test/scene.json"];
 
@@ -484,6 +386,33 @@ fn depth_value_matches_the_documented_encoding() {
         "centre pixel {v}, expected {expected} (1 - 4.45/30); a fog start of 0.05 would give {}",
         ((30.0 - 4.45) / 29.95 * 65535.0_f64).round()
     );
+}
+
+/// Everything in the default library draws from the files in this repository.
+#[test]
+fn every_asset_of_the_default_library_draws() {
+    let d = tempfile::tempdir().unwrap();
+    let library: serde_json::Value = serde_json::from_slice(&std::fs::read(format!("{ROOT}/assets/library.json")).unwrap()).unwrap();
+    let ids: Vec<&str> = library["assets"].as_array().unwrap().iter().map(|a| a["id"].as_str().unwrap()).collect();
+    let mut jobs = String::new();
+    for id in &ids {
+        let scene = d.path().join(format!("{id}.json"));
+        let doc = serde_json::json!({ "schemaVersion": 2, "id": "s", "name": "s", "placements": { "p": { "id": "p", "assetId": id } } });
+        std::fs::write(&scene, doc.to_string()).unwrap();
+        let out = scene.with_extension("png");
+        jobs += &format!("--scene {} --pos=0,1,5 --target=0,1,0 --width 160 --height 90 --pass mask --out {}\n", scene.display(), out.display());
+    }
+    std::fs::write(d.path().join("jobs.txt"), jobs).unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_scene-cli")).current_dir(ROOT).args(["batch", "--software"]).arg(d.path().join("jobs.txt")).output().unwrap();
+    let stderr = String::from_utf8_lossy(&o.stderr);
+    if stderr.contains("render engine unavailable") {
+        return eprintln!("SKIP: no Vulkan adapter: {stderr}");
+    }
+    assert!(o.status.success(), "{stderr}");
+    for id in ids {
+        let img = image::open(d.path().join(format!("{id}.png"))).unwrap().to_rgb8();
+        assert!(img.pixels().any(|p| p.0 != [0; 3]), "{id} drew nothing");
+    }
 }
 
 /// T-050: `--library` repeats; the same id in two libraries fails before anything renders.

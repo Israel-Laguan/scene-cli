@@ -1,4 +1,4 @@
-//! `ragatta-cli sequence`: frames interpolated between a cut's anchors, on the committed fixture models (no gitignored input/).
+//! `ragatta-cli sequence`: frames interpolated between a cut's anchors, on the committed fixture models.
 
 use std::path::Path;
 use std::process::{Command, Output};

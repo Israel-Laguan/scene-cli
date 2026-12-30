@@ -141,3 +141,76 @@ fn a_score_acts_in_photos_cuts_and_after_a_restart() {
     let mut client = stdio::Client::new(d.path(), &args);
     assert_eq!(still(&mut client, 30), acting);
 }
+
+/// Runs the program on its own, with the models that were imported over MCP into `dir`.
+fn alone(dir: &std::path::Path, args: &[&str]) -> Vec<String> {
+    let out = Command::new(env!("CARGO_BIN_EXE_scene-cli"))
+        .current_dir(ROOT)
+        .args(args)
+        .args(LIBRARY)
+        .args(["--software", "--width", "96", "--height", "96", "--blob-dir"])
+        .arg(dir.join("blobs"))
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let shots: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let all = shots.as_array().cloned().unwrap_or_else(|| vec![shots]);
+    all.iter().map(|s| s["sha256"].as_str().unwrap().to_owned()).collect()
+}
+
+/// An actor that was imported over MCP is the same one in `photo`, `cuts` and `sequence`, with what its cut sets, and in a take.
+#[test]
+fn an_imported_actor_plays_its_cut_in_every_command_and_take() {
+    let d = tempfile::tempdir().unwrap();
+    let model = std::path::Path::new(ROOT).join("tests/assets/models/rocketbox/v2/Female_Adult_01.low.glb").canonicalize().unwrap();
+    let scene = d.path().join("s.json");
+    let camera = |x: f32| json!({"pos": [x, 1.2, 3], "target": [0, 1, 0], "focalLengthMm": 35});
+    let cut = |id: &str, order: u32| json!({"id": id, "order": order, "name": id, "durationFrames": 3, "deterministicSeed": 0, "start": {"camera": camera(0.0)}, "end": {"camera": camera(1.0)}});
+    let light = json!({"key": {"id": "key", "kind": "directional", "colorHex": "#ffffff", "intensity": 2, "pos": [1, 3, 3]}});
+    // The file has the second cut first.
+    std::fs::write(&scene, json!({"schemaVersion": 2, "id": "s", "name": "s", "fps": 30, "lights": light, "cuts": [cut("b", 2), cut("a", 1)]}).to_string())
+        .unwrap();
+    let path = scene.to_str().unwrap();
+    let args = [&LIBRARY[..], &["--scene", path]].concat();
+    let mut client = stdio::Client::new(d.path(), &args);
+    client.call("import_asset", json!({"path": model, "id": "WOMAN"}));
+    client.call("add_placement", json!({"id": "w", "asset_id": "WOMAN", "name": "Anna"}));
+    let turned = json!({"rot": [0, 0.7, 0], "pos": [0.3, 0, 0]});
+    let acting = json!({"data": {"version": 3, "tracks": {"surprised": [[0, 1]]}}});
+    client.call("change_cut", json!({"id": "a", "changes": {"both": {"placements": {"Anna": {"transform": turned, "score": acting}}}}}));
+    let still = |client: &mut stdio::Client, cut: &str, frame: u32, take: bool| {
+        client.call("capture_still", json!({"cut_id": cut, "frame": frame, "width": 96, "height": 96, "path_only": true, "take": take}))
+    };
+    let taken = still(&mut client, "a", 1, true);
+    assert_eq!((&taken["take"], &taken["warnings"]), (&json!(1), &json!([])));
+    let expected: Vec<_> = (0..3).map(|f| still(&mut client, "a", f, false)["sha256"].as_str().unwrap().to_owned()).collect();
+    assert_eq!(expected[1], taken["sha256"].as_str().unwrap());
+    let other = still(&mut client, "b", 0, false)["sha256"].as_str().unwrap().to_owned();
+    assert_ne!(expected[0], other, "the other cut has the actor as the scene does");
+    client.call("save_scene", json!({}));
+    drop(client);
+
+    let out = |name: &str| d.path().join(name).display().to_string();
+    assert_eq!(alone(d.path(), &["photo", "--scene", path, "--cut", "a", "--out", &out("p.png")]), expected[..1]);
+    assert_eq!(alone(d.path(), &["sequence", "--scene", path, "--cut", "a", "--out-dir", &out("seq")]), expected);
+    // An edit of a cut saves them in the order of the film.
+    let cuts = alone(d.path(), &["cuts", "--scene", path, "--out-dir", &out("cuts")]);
+    assert_eq!((&cuts[0], &cuts[1], &cuts[2]), (&expected[0], &expected[2], &other));
+    let empty = tempfile::tempdir().unwrap();
+    assert_ne!(
+        alone(empty.path(), &["photo", "--scene", path, "--cut", "a", "--out", &out("q.png")]),
+        expected[..1],
+        "without the imports there is a placeholder"
+    );
+
+    // Restarted, changed and back to the take.
+    let mut client = stdio::Client::new(d.path(), &args);
+    client.call("update_placement", json!({"id": "w", "transform": {"pos": [9, 0, 0]}}));
+    client.call("change_cut", json!({"id": "a", "changes": {"both": {"placements": {"w": null}, "camera": {"verticalFovDeg": 20}}}}));
+    assert_ne!(still(&mut client, "a", 1, false)["sha256"], taken["sha256"]);
+    let back = client.call("load_take", json!({"id": "a", "take": 1}));
+    assert_eq!((&back["loaded"]["problems"], &back["savedAs"]), (&json!([]), &json!(1)), "{back}");
+    assert_eq!(still(&mut client, "a", 1, false)["sha256"], taken["sha256"]);
+    client.call("undo", json!({}));
+    assert_eq!(client.call("inspect_cut", json!({"id": "a"}))["savedAs"], Value::Null);
+}

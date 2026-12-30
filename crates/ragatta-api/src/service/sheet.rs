@@ -10,10 +10,16 @@ pub struct ContactSheetReq {
     pub pass: Option<String>,
     /// Relative directory below the server output directory.
     pub out_dir: Option<String>,
+    /// Render nothing. Show the newest photo of each cut's chosen take, or else its newest photo, in the order of the film.
+    #[serde(default)]
+    pub from_takes: bool,
 }
 
 impl Service {
     pub fn export_contact_sheet(&self, r: ContactSheetReq) -> ApiResult {
+        if r.from_takes {
+            return self.sheet_of_takes(&r);
+        }
         let state = self.bus.state();
         let scene = state.active_scene().ok_or_else(|| ApiError::new(409, "noActiveScene", "load a scene first"))?;
         let width = r.width.unwrap_or(scene.render_width);
@@ -43,7 +49,7 @@ impl Service {
         }
         for id in &ids {
             for (anchor, label) in [(CutAnchorMode::Start, "start"), (CutAnchorMode::End, "end")] {
-                let at = state_at_anchor(&state, id, anchor).map_err(rejected)?;
+                let at = self.dressed(state_at_anchor(&state, id, anchor).map_err(rejected)?)?;
                 let out_path = frame_path(id, label);
                 self.engine.capture(at, CaptureRequest { width, height, pass, out_path })?;
             }

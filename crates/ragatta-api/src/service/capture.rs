@@ -17,6 +17,9 @@ pub struct CaptureStillReq {
     /// Optional asset kinds to include in the overlay, e.g. ["Character"] (requires overlay: true).
     #[serde(default)]
     pub overlay_kinds: Option<Vec<String>>,
+    /// Keep everything that the cut shows as a numbered take, with this photo. The photo is a new file, by default in `takes/`.
+    #[serde(default)]
+    pub take: bool,
     #[serde(flatten)]
     pub photo: CapturePhotoReq,
 }
@@ -94,6 +97,7 @@ impl Service {
 
     pub(crate) fn capture_one(&self, shot: Shot, preview: bool) -> Result<(Value, Option<Vec<u8>>), ApiError> {
         let state = self.bus.state();
+        let mut frozen = None;
         let (state, r, selection) = match shot {
             Shot::Photo(r) => (state, r, None),
             Shot::Still(r) => {
@@ -106,6 +110,14 @@ impl Service {
                     .map(|kinds| kinds.iter().map(|k| parse_enum::<AssetKind>("overlay_kinds", k)).collect::<Result<Vec<_>, _>>())
                     .transpose()?;
                 let (at, frame) = r.evaluate(&state)?;
+                let at = self.dressed(at)?;
+                if r.take {
+                    if r.overlay {
+                        return Err(ApiError::bad("a take keeps the picture without an overlay"));
+                    }
+                    let scene = state.active_scene_id.clone().ok_or_else(|| rejected(ReconcileError::NoActiveScene))?;
+                    frozen = Some((scene, take::freeze(&state, &r.cut_id).map_err(rejected)?, takes::asset_files(&at)));
+                }
                 (at, r.photo, Some((r.cut_id, frame, r.overlay, r.overlay_placements, overlay_kinds)))
             }
         };
@@ -119,12 +131,20 @@ impl Service {
             }
         }
         let _guard = self.capture_write.lock().unwrap();
+        let out_path = match (r.out_path, &selection) {
+            (None, Some((id, ..))) if frozen.is_some() => Some(self.free_name("takes", id, "png")?.to_string_lossy().into_owned()),
+            (given, _) => given,
+        };
+        let photo_path = out_path.clone();
         let req = CaptureRequest {
             width: r.width.unwrap_or(scene.render_width),
             height: r.height.unwrap_or(scene.render_height),
             pass,
-            out_path: self.resolve_out(r.out_path)?,
+            out_path: self.resolve_out(out_path)?,
         };
+        if frozen.is_some() && req.out_path.symlink_metadata().is_ok() {
+            return Err(ApiError::new(409, "exists", format!("{} exists, and a photo of a take never replaces a file", req.out_path.display())));
+        }
         // Every failure after this point keeps the dependency warnings: they usually explain it.
         let with_warnings = |mut error: ApiError| {
             if !warnings.is_empty() {
@@ -159,6 +179,16 @@ impl Service {
         if let Some((id, frame, ..)) = &selection {
             metadata["cutId"] = json!(id);
             metadata["frame"] = json!(frame);
+            if let Some((scene, taken, files)) = frozen {
+                let (path, sha256) = (photo_path.unwrap_or_default(), result.sha256.clone());
+                let photo = Photo { path, sha256, frame: *frame, pass, width: result.width, height: result.height, files };
+                let number = self.add_photo(&scene, id, taken, photo).map_err(|mut e| {
+                    // The picture is there all the same.
+                    e.body["photo"] = metadata.clone();
+                    e
+                })?;
+                metadata["take"] = json!(number);
+            }
         }
         if selection.is_some() || !warnings.is_empty() {
             metadata["warnings"] = Value::Array(warnings);

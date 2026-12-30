@@ -74,6 +74,86 @@ pub struct CutPatchTool {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct ChangeCutTool {
+    /// The cut's id, or a name that only one cut has.
+    pub id: String,
+    #[serde(flatten)]
+    pub req: ChangeCutReq,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct SpreadCutTool {
+    /// The cut's id, or a name that only one cut has.
+    pub id: String,
+    #[serde(flatten)]
+    pub req: SpreadCutReq,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct MoveCutTool {
+    /// The cut's id, or a name that only one cut has.
+    pub id: String,
+    #[serde(flatten)]
+    pub req: MoveCutReq,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct LabelCutTool {
+    /// The cut's id, or a name that only one cut has.
+    pub id: String,
+    #[serde(flatten)]
+    pub req: LabelCutReq,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct NoteCutTool {
+    /// The cut's id, or a name that only one cut has.
+    pub id: String,
+    #[serde(flatten)]
+    pub req: NoteCutReq,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct InspectTakeTool {
+    /// The cut's id, or a name that only one cut has.
+    pub id: String,
+    #[serde(flatten)]
+    pub req: InspectTakeReq,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct LoadTakeTool {
+    /// The cut's id, or a name that only one cut has.
+    pub id: String,
+    #[serde(flatten)]
+    pub req: LoadTakeReq,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct MarkTakeTool {
+    /// The cut's id, or a name that only one cut has.
+    pub id: String,
+    #[serde(flatten)]
+    pub req: MarkTakeReq,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct CompareTakesTool {
+    /// The cut's id, or a name that only one cut has.
+    pub id: String,
+    #[serde(flatten)]
+    pub req: CompareTakesReq,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct UpsertObjectClipTool {
+    /// The clip's id.
+    pub id: String,
+    #[serde(flatten)]
+    pub req: UpsertObjectClipReq,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct SetCutOverrideTool {
     /// The cut's id.
     pub id: String,
@@ -354,7 +434,7 @@ impl RagattaMcp {
         out(self.svc.remove_action(r.id))
     }
 
-    #[tool(description = "Move the Photo-Mode camera (pos, target, focal_length_mm 24-135 typical, roll_deg, render_pass).")]
+    #[tool(description = "Move the Photo-Mode camera (pos, target, focal_length_mm 24-135 typical or vertical_fov_deg, roll_deg, render_pass).")]
     async fn set_camera(&self, Parameters(r): Parameters<SetCameraReq>) -> Result<CallToolResult, ErrorData> {
         out(self.svc.set_camera(r))
     }
@@ -370,7 +450,7 @@ impl RagattaMcp {
     }
 
     #[tool(
-        description = "Set or clear how one placement looks at one anchor of a cut (id = cut id, placement_id, anchor = start (default) | end). Give visible, transform {pos,rot,scale}, pose_or_anim and/or morph_weights to set them (fields you omit keep their value; a transform is replaced as a whole, so an omitted rot is [0,0,0] and scale [1,1,1]), or clear=true to delete the placement's override at that anchor. The cut interpolates between its anchors (position, rotation, scale and morph_weights linearly; visibility, pose, sockets, look_at and aim_at switch at the midpoint). sockets, look_at and aim_at take the update_placement shapes; [] or null removes the base value at that anchor, {} clears morph_weights at that anchor, and unset falls back to the base. Check warnings for placement_path beats that replace the local position. visible toggles a builtin:sprite FX per cut. Undoable."
+        description = "Set or clear how one placement looks at one anchor of a cut (id = cut id, placement_id, anchor = start (default) | end). Give visible, transform {pos,rot,scale}, pose_or_anim, morph_weights, score, pose_variation, material_overrides and/or assembly_choices to set them (fields you omit keep their value; a transform is replaced as a whole, so an omitted rot is [0,0,0] and scale [1,1,1]), or clear=true to delete the placement's override at that anchor. The cut interpolates between its anchors (position, rotation, scale and morph_weights linearly; visibility and everything else switch at the midpoint, so set both anchors to change the whole cut). sockets, look_at, aim_at, score and pose_variation take the update_placement shapes; material_overrides and assembly_choices add to the placement's own by slot; [] or null removes the base value at that anchor, {} clears morph_weights at that anchor, and unset falls back to the base. Check warnings for placement_path beats that replace the local position. visible toggles a builtin:sprite FX per cut. Undoable."
     )]
     async fn set_cut_override(&self, Parameters(r): Parameters<SetCutOverrideTool>) -> Result<CallToolResult, ErrorData> {
         out(self.svc.set_cut_override(r.id, r.placement_id, r.set))
@@ -397,20 +477,109 @@ impl RagattaMcp {
         self.blocking(move |s| s.frame_cut(r.id, r.frame)).await
     }
 
-    #[tool(description = "List cuts in order with compact metadata, beat and override counts, and the selected-cut flag.")]
-    async fn list_cuts(&self) -> Result<CallToolResult, ErrorData> {
-        out(self.svc.list_cuts())
+    #[tool(
+        description = "List cuts in the order of the film with compact metadata, beat, override and take counts, labels, ticks of the notes, the first frame in the whole film and the selected-cut flag. Optional label (a whole one) and text (in id, name, notes or labels) leave out others."
+    )]
+    async fn list_cuts(&self, Parameters(r): Parameters<ListCutsReq>) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.find_cuts(r))
     }
 
     #[tool(
-        description = "Inspect one cut by id. Returns its complete authored definition and warnings: placement-path conflicts and `animSampleIgnored` for anchor clip samples that have no effect."
+        description = "Change several settings of one cut as one undo step; one wrong value changes nothing. changes has the JSON form of a cut with only what changes: {name?, durationFrames?, deterministicSeed?, zoom? ('focal' | 'angle': what stays even while the lens zooms), notes?, labels?, beats?, start?, end?, both?}. An anchor (both stands for start and end) has camera {pos?, target?, rollDeg?, focalLengthMm? | verticalFovDeg?, sensorHeightMm?}, placements {id or unique name: {visible?, transform? (partial), poseOrAnim?, animTimeSec?, sockets?, lookAt?, aimAt?, contacts?, morphWeights?, score?, poseVariation?, materialOverrides?, assemblyChoices?}} and lights {id: {intensity?, colorHex?}}. null takes a value from the scene again (set_cut_override can say 'no lookAt here'). expect is the fingerprint of inspect_cut, and the change is refused if the cut shows something else by now. Returns inspect_cut."
+    )]
+    async fn change_cut(&self, Parameters(r): Parameters<ChangeCutTool>) -> Result<CallToolResult, ErrorData> {
+        self.blocking(move |s| s.change_cut(r.id, r.req)).await
+    }
+
+    #[tool(
+        description = "Give settings of one cut (id) to others. settings names them: {cut: ['zoom'], camera: ['rollDeg'], placements: {actor: ['poseOrAnim','score']}, lights: {key: ['intensity']}}; start goes to start and end to end. to lists the other cuts (default: all). The first call changes nothing and returns every old and new value and a confirm code; the same call with confirm changes them all as one undo step. A setting that this cut has from the scene is cleared in the others. Takes stay as they are."
+    )]
+    async fn spread_cut(&self, Parameters(r): Parameters<SpreadCutTool>) -> Result<CallToolResult, ErrorData> {
+        self.blocking(move |s| s.spread_cut(r.id, r.req)).await
+    }
+
+    #[tool(description = "Change the place of a cut in the film: to (from 1) or by (places later, below 0 for earlier). Returns list_cuts. Undoable.")]
+    async fn move_cut(&self, Parameters(r): Parameters<MoveCutTool>) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.move_cut(r.id, r.req))
+    }
+
+    #[tool(description = "Add or remove labels of a cut (ASCII letters, digits, _, - and .). list_cuts finds cuts by label. Undoable.")]
+    async fn label_cut(&self, Parameters(r): Parameters<LabelCutTool>) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.label_cut(r.id, r.req))
+    }
+
+    #[tool(
+        description = "Change one line in the notes of a cut: add a line that can be ticked ('[ ] fix the hand @48', with frame for the number), tick a line by its number (again to open it), or remove one. Other lines stay as they are. Lines with a frame are markers in export_otio. Undoable."
+    )]
+    async fn note_cut(&self, Parameters(r): Parameters<NoteCutTool>) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.note_cut(r.id, r.req))
+    }
+
+    #[tool(
+        description = "Find cuts in all scene files below a server-local directory (dir) by label and/or text. Reads saved files only, and opens or changes none. problems names files that cannot be read."
+    )]
+    async fn search_scenes(&self, Parameters(r): Parameters<SearchScenesReq>) -> Result<CallToolResult, ErrorData> {
+        self.blocking(move |s| s.search_scenes(r)).await
+    }
+
+    #[tool(
+        description = "Read a take of a cut (take: its number, default the chosen or current one): the frozen cut, what the scene gave it, its photos, and problems, which says what changed in the scene since so that the take cannot bring it back. check_files also compares the photos and the files of the models. capture_still with take makes takes."
+    )]
+    async fn inspect_take(&self, Parameters(r): Parameters<InspectTakeTool>) -> Result<CallToolResult, ErrorData> {
+        self.blocking(move |s| s.inspect_take(r.id, r.req)).await
+    }
+
+    #[tool(
+        description = "Give a cut the settings of a take (default the chosen or current one) as one undo step. What the scene no longer gives is written into the cut, so other cuts stay as they are; loaded.problems says what a cut cannot set. keep=true first keeps the present settings as a take if none has them. from_scene=true starts from the values of the scene instead: camera, beats and who is in shot stay. Name, notes, labels and place of the cut stay."
+    )]
+    async fn load_take(&self, Parameters(r): Parameters<LoadTakeTool>) -> Result<CallToolResult, ErrorData> {
+        self.blocking(move |s| s.load_take(r.id, r.req)).await
+    }
+
+    #[tool(
+        description = "Mark a take (default the current one) as the good one with chosen, or leave it out of contact sheets with hidden. Its settings never change. Undoable."
+    )]
+    async fn mark_take(&self, Parameters(r): Parameters<MarkTakeTool>) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.mark_take(r.id, r.req))
+    }
+
+    #[tool(
+        description = "List every setting that differs between two takes of a cut (a: default the chosen one, b: default the current one), with their photos of the same frame if there are any. out_path also writes both photos side by side to a new relative .png file."
+    )]
+    async fn compare_takes(&self, Parameters(r): Parameters<CompareTakesTool>) -> Result<CallToolResult, ErrorData> {
+        self.blocking(move |s| s.compare_takes(r.id, r.req)).await
+    }
+
+    #[tool(
+        description = "Create or replace a keyed move of an object (id, clip {durationSec, speed? (default 1), repeat?, pos?, rot?, scale?}). A track is {interpolation? linear (default) | cubic | step, keys: [{atSec, value}]} with metres [x,y,z], a quaternion [x,y,z,w] or factors [x,y,z], in the space of the placement's group. A cut plays it with a beat {kind:'object_clip', id, startFrame, endFrame, placementId, clipId, startSec?}, and only what has keys is replaced. Saved with the scene. Undoable."
+    )]
+    async fn upsert_object_clip(&self, Parameters(r): Parameters<UpsertObjectClipTool>) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.upsert_object_clip(r.id, r.req))
+    }
+
+    #[tool(
+        description = "Remove an object clip (id). object_clip beats that name it stay in their cuts, dormant, and are reported as objectClipMissing. Undoable."
+    )]
+    async fn remove_object_clip(&self, Parameters(r): Parameters<IdReq>) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.remove_object_clip(r.id))
+    }
+
+    #[tool(
+        description = "Write all cuts in the order of the film as OpenTimelineIO for a video editor (out_path: a new relative .otio file; pass). Each clip points to the newest sequence that render_sequence recorded with record=true, if it shows the cut as it is now with unchanged models and pictures. sequence_dirs names directories other than sequence-<cut_id>. withoutFrames says why a cut has none."
+    )]
+    async fn export_otio(&self, Parameters(r): Parameters<ExportOtioReq>) -> Result<CallToolResult, ErrorData> {
+        self.blocking(move |s| s.export_otio(r)).await
+    }
+
+    #[tool(
+        description = "Inspect one cut by id. Returns its complete authored definition, fingerprint (for change_cut), verticalFovDeg, ticks, takes, savedAs (the take that has what it shows now) and warnings: placement-path conflicts, dormant beats and `animSampleIgnored` for anchor clip samples that have no effect."
     )]
     async fn inspect_cut(&self, Parameters(r): Parameters<IdReq>) -> Result<CallToolResult, ErrorData> {
         out(self.svc.inspect_cut(&r.id))
     }
 
     #[tool(
-        description = "Clone a complete cut, including both anchors, beats and placement samples. Optional `new_id`; otherwise uses the first free `<id>_<number>`. The clone is appended to cut order."
+        description = "Clone a complete cut, including both anchors, beats and placement samples. Optional `new_id`; otherwise uses the first free `<id>_<number>`. The clone is appended to cut order, or stands right behind the first with behind=true. Labels are copied; notes and takes stay with the first."
     )]
     async fn clone_cut(&self, Parameters(r): Parameters<CutCloneTool>) -> Result<CallToolResult, ErrorData> {
         out(self.svc.clone_cut(r.id, r.clone))
@@ -525,7 +694,7 @@ impl RagattaMcp {
     }
 
     #[tool(
-        description = "Add or replace (same id) a beat on a cut. beat is one of {kind:'light',id,startFrame,endFrame,lightId,intensity:[from,to]?,colorHex:['#rrggbb','#rrggbb']?}, {kind:'camera_shake',id,startFrame,endFrame,amplitudeM,amplitudeRollDeg?,frequencyHz} (noise is seeded by the cut's deterministicSeed), {kind:'placement_path',id,startFrame,endFrame,placementId,waypoints:[[x,y,z],...],speedMetersPerSec} (replaces local position, holds at the last waypoint, warns on anchor conflicts), {kind:'particles',id,startFrame,endFrame,origin:[x,y,z],ratePerSec?,lifetimeSec?,speedMetersPerSec?,gravityMps2?,sizeM?,colorHex?} (seeded burst of camera-facing quads in the pbr pass, none outside the frame range; ratePerSec*lifetimeSec at most 5000 per beat, and all beats together show at most 5000 particles per frame, cut in list order, so a later overlapping beat can lose its particles), {kind:'action_ref',id,startFrame,endFrame,actionId,sourceStartFrame?} (plays a shared action, see upsert_action; dormant with an actionMissing warning while the action is missing), {kind:'camera_follow',id,startFrame,endFrame,placementId,offsetM:[x,y,z],lookOffsetM?:[x,y,z],lookAtPlacementId?} (camera at the placement's world position + offsetM, aimed at lookAtPlacementId, default the same placement, + lookOffsetM; applied after paths and group transforms, before shake; lens and roll stay interpolated; the last active follow wins; a missing placement leaves it dormant with a warning, and one active on an anchor frame warns that it replaces that anchor's camera). Other kinds are stored but not rendered. Undoable."
+        description = "Add or replace (same id) a beat on a cut. beat is one of {kind:'light',id,startFrame,endFrame,lightId,intensity:[from,to]?,colorHex:['#rrggbb','#rrggbb']?}, {kind:'camera_shake',id,startFrame,endFrame,amplitudeM,amplitudeRollDeg?,frequencyHz} (noise is seeded by the cut's deterministicSeed), {kind:'placement_path',id,startFrame,endFrame,placementId,waypoints:[[x,y,z],...],speedMetersPerSec} (replaces local position, holds at the last waypoint, warns on anchor conflicts), {kind:'particles',id,startFrame,endFrame,origin:[x,y,z],ratePerSec?,lifetimeSec?,speedMetersPerSec?,gravityMps2?,sizeM?,colorHex?} (seeded burst of camera-facing quads in the pbr pass, none outside the frame range; ratePerSec*lifetimeSec at most 5000 per beat, and all beats together show at most 5000 particles per frame, cut in list order, so a later overlapping beat can lose its particles), {kind:'action_ref',id,startFrame,endFrame,actionId,sourceStartFrame?} (plays a shared action, see upsert_action; dormant with an actionMissing warning while the action is missing), {kind:'camera_follow',id,startFrame,endFrame,placementId,offsetM:[x,y,z],lookOffsetM?:[x,y,z],lookAtPlacementId?} (camera at the placement's world position + offsetM, aimed at lookAtPlacementId, default the same placement, + lookOffsetM; applied after paths and group transforms, before shake; lens and roll stay interpolated; the last active follow wins; a missing placement leaves it dormant with a warning, and one active on an anchor frame warns that it replaces that anchor's camera). {kind:'object_clip',id,startFrame,endFrame,placementId,clipId,startSec?} (plays a keyed clip, see upsert_object_clip; dormant with an objectClipMissing warning while the clip or placement is missing). Other kinds are stored but not rendered. Undoable."
     )]
     async fn upsert_beat(&self, Parameters(r): Parameters<UpsertBeatReq>) -> Result<CallToolResult, ErrorData> {
         out(self.svc.upsert_beat(r.cut_id, r.beat))
@@ -553,7 +722,7 @@ impl RagattaMcp {
         out(self.svc.upsert_cut(r))
     }
 
-    #[tool(description = "Remove a cut by id, including its anchors and beats.")]
+    #[tool(description = "Remove a cut by id, including its anchors, beats and takes. Photos of its takes stay on the disk and are listed.")]
     async fn remove_cut(&self, Parameters(r): Parameters<IdReq>) -> Result<CallToolResult, ErrorData> {
         out(self.svc.remove_cut(r.id))
     }
@@ -563,7 +732,9 @@ impl RagattaMcp {
         out(self.svc.upsert_bone_tag(r))
     }
 
-    #[tool(description = "Copy a base placement (id, optional new_id) 0.5 m along world X, keeping its group. One undo step.")]
+    #[tool(
+        description = "Copy a base placement (id, optional new_id) by offset [x,y,z] in world metres (default 0.5 m along X), keeping its group. with_cuts=true also copies what every cut says about it (overrides and placement_path beats, moved along); notCopied lists object clips and shared actions. One undo step."
+    )]
     async fn clone_placement(&self, Parameters(r): Parameters<ClonePlacementReq>) -> Result<CallToolResult, ErrorData> {
         out(self.svc.clone_placement(r))
     }
@@ -584,7 +755,7 @@ impl RagattaMcp {
     }
 
     #[tool(
-        description = "Render every cut's evaluated start and end into a contact sheet (width, height, pass, out_dir). Returns html and png paths and cutIds."
+        description = "Render every cut's evaluated start and end into a contact sheet (width, height, pass, out_dir). Returns html and png paths and cutIds. from_takes=true renders nothing and shows the photo of each cut's chosen take, or else its newest one."
     )]
     async fn export_contact_sheet(&self, Parameters(r): Parameters<ContactSheetReq>) -> Result<CallToolResult, ErrorData> {
         self.blocking(move |s| s.export_contact_sheet(r)).await
@@ -605,7 +776,7 @@ impl RagattaMcp {
     }
 
     #[tool(
-        description = "Evaluate cut_id at anchor (start by default, or end) or frame without switching cuts. Pass: pbr|cel|depth|mask. Returns cutId, frame, PNG metadata, dependency and path warnings and a preview up to 512 px unless path_only=true."
+        description = "Evaluate cut_id at anchor (start by default, or end) or frame without switching cuts. Pass: pbr|cel|depth|mask. take=true keeps everything that the cut shows as a numbered take with this photo (returned as take); its file is always a new one, by default in takes/. Returns cutId, frame, PNG metadata, dependency and path warnings and a preview up to 512 px unless path_only=true."
     )]
     async fn capture_still(&self, Parameters(r): Parameters<CaptureTool<CaptureStillReq>>) -> Result<CallToolResult, ErrorData> {
         self.capture(Shot::Still(r.request), r.path_only).await
@@ -619,7 +790,7 @@ impl RagattaMcp {
     }
 
     #[tool(
-        description = "Render the frames of a cut, interpolated between its start and end anchors (cut_id, passes: pbr|cel|depth|mask, from/to frame, width, height, out_dir relative). At most 600 images per call; per-frame progress goes to the log. Returns {cutId, frames:[{path,width,height,sha256}]}."
+        description = "Render the frames of a cut, interpolated between its start and end anchors (cut_id, passes: pbr|cel|depth|mask, from/to frame, width, height, out_dir relative). At most 600 images per call; per-frame progress goes to the log. record=true also writes what the frames show, which export_otio needs. Returns {cutId, frames:[{path,width,height,sha256}]}."
     )]
     async fn render_sequence(&self, Parameters(r): Parameters<RenderSequenceReq>) -> Result<CallToolResult, ErrorData> {
         self.blocking(move |s| s.render_sequence(r)).await

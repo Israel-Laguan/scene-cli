@@ -15,6 +15,9 @@ pub struct UpsertCutReq {
 pub struct CloneCutReq {
     /// Omit to use the first free `<source>_<number>` id.
     pub new_id: Option<String>,
+    /// Put it right behind the first one instead of at the end of the film.
+    #[serde(default)]
+    pub behind: bool,
 }
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
@@ -31,11 +34,16 @@ pub struct UpsertBoneTagReq {
     pub tag: BoneTag,
 }
 
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct ClonePlacementReq {
     pub id: String,
     /// Omit for the first free `<id>_<number>`.
     pub new_id: Option<String>,
+    /// Where the copy stands, from the first one, in metres in the world (default [0.5, 0, 0]).
+    pub offset: Option<[f32; 3]>,
+    /// Also copy what every cut says about it: overrides and `placement_path` beats, moved by the same offset.
+    #[serde(default)]
+    pub with_cuts: bool,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -48,28 +56,7 @@ pub struct SetRenderPassReq {
 impl Service {
     /// Compact ordered cut list for shot selection without returning every anchor and beat.
     pub fn list_cuts(&self) -> ApiResult {
-        let state = self.bus.state();
-        let scene = state.active_scene().ok_or_else(|| ApiError::new(409, "noActiveScene", "load a scene first"))?;
-        // A loaded manifest keeps its array order; only edits re-sort, so sort here.
-        let mut sorted: Vec<_> = scene.cuts.iter().collect();
-        sorted.sort_by_key(|cut| cut.order);
-        let cuts: Vec<_> = sorted
-            .into_iter()
-            .map(|cut| {
-                json!({
-                    "id": cut.id,
-                    "name": cut.name,
-                    "order": cut.order,
-                    "durationFrames": cut.duration_frames,
-                    "deterministicSeed": cut.deterministic_seed,
-                    "startPlacementOverrides": cut.start.placements.len(),
-                    "endPlacementOverrides": cut.end.placements.len(),
-                    "beats": cut.beats.len(),
-                    "selected": state.active_cut_id.as_deref() == Some(cut.id.as_str()),
-                })
-            })
-            .collect();
-        Ok(json!({ "cuts": cuts }))
+        self.find_cuts(Default::default())
     }
 
     /// Full authored definition of one cut, with the same path-conflict diagnostics as upsert_cut.
@@ -77,7 +64,18 @@ impl Service {
         let state = self.bus.state();
         let scene = state.active_scene().ok_or_else(|| ApiError::new(409, "noActiveScene", "load a scene first"))?;
         let cut = scene.cuts.iter().find(|cut| cut.id == id).ok_or_else(|| ApiError::new(404, "unknownCut", format!("no cut `{id}` in the active scene")))?;
-        Ok(json!({ "cut": cut, "warnings": beats::cut_warnings(&state, scene, cut) }))
+        let print = take::freeze(&state, &cut.id).map_err(rejected)?.print;
+        let takes = scene.takes.get(&cut.id);
+        Ok(json!({
+            "cut": cut,
+            "warnings": beats::cut_warnings(&state, scene, cut),
+            "fingerprint": change::fingerprint(&state, cut)?,
+            "verticalFovDeg": { "start": cut.start.camera.vertical_fov_rad().to_degrees(), "end": cut.end.camera.vertical_fov_rad().to_degrees() },
+            "ticks": notes::ticks(&cut.notes),
+            "takes": takes.map(CutTakes::summary).unwrap_or_else(|| json!([])),
+            // The take that has what the cut shows now.
+            "savedAs": takes.and_then(|t| t.with(&print)),
+        }))
     }
 
     /// Clone a complete cut without changing its source. The copy is ordered after the current last cut.
@@ -95,9 +93,19 @@ impl Service {
             return Err(ApiError::new(409, "conflict", format!("cut `{taken}` already exists")));
         }
         let cut = scene.cut_copy(&id, r.new_id).ok_or_else(|| ApiError::new(409, "conflict", "no cut order remains after the current last cut"))?;
-        let (new_id, order) = (cut.id.clone(), cut.order);
+        let new_id = cut.id.clone();
         let warnings = beats::cut_warnings(&state, scene, &cut);
-        self.dispatch_locked(Diff::UpsertCut { cut })?;
+        if r.behind {
+            let mut with = scene.clone();
+            with.cuts.push(cut.clone());
+            let mut wanted: Vec<_> = scene.film().iter().map(|c| c.id.clone()).collect();
+            let at = wanted.iter().position(|c| *c == id).expect("found above");
+            wanted.insert(at + 1, new_id.clone());
+            self.arrange_locked(&with, &wanted, vec![Diff::UpsertCut { cut }])?;
+        } else {
+            self.dispatch_locked(Diff::UpsertCut { cut })?;
+        }
+        let order = self.bus.state().active_scene().and_then(|s| s.cuts.iter().find(|c| c.id == new_id).map(|c| c.order));
         Ok(json!({ "cutId": new_id, "order": order, "warnings": warnings }))
     }
 
@@ -166,8 +174,18 @@ impl Service {
     }
 
     pub fn remove_cut(&self, id: String) -> ApiResult {
-        self.dispatch(Diff::RemoveCut { cut_id: id.clone() })?;
-        Ok(json!({"removed":id}))
+        let mut takes = None;
+        self.dispatch_with(|s| {
+            takes = s.active_scene().and_then(|s| s.takes.get(&id).cloned());
+            Ok(Diff::RemoveCut { cut_id: id.clone() })
+        })?;
+        let mut out = json!({"removed":id});
+        if let Some(takes) = takes {
+            // The pictures stay on the disk.
+            out["takes"] = json!(takes.takes.len());
+            out["photosKept"] = takes.takes.values().flat_map(|t| &t.photos).map(|p| p.path.clone()).collect();
+        }
+        Ok(out)
     }
 
     pub fn upsert_bone_tag(&self, r: UpsertBoneTagReq) -> ApiResult {
@@ -181,6 +199,8 @@ impl Service {
 
     pub fn clone_placement(&self, r: ClonePlacementReq) -> ApiResult {
         let mut id = String::new();
+        let mut left = vec![];
+        let (offset, with_cuts) = (r.offset.unwrap_or([0.5, 0.0, 0.0]), r.with_cuts);
         self.dispatch_with(|s| {
             let scene = s.active_scene().ok_or(ReconcileError::NoActiveScene)?;
             let source = scene.placements.get(&r.id).ok_or_else(|| ReconcileError::UnknownPlacement(r.id.clone()))?;
@@ -188,10 +208,21 @@ impl Service {
             if id.trim().is_empty() {
                 return Err(ReconcileError::Invalid("empty new_id".into()));
             }
-            let placement = scene.placement_copy(source, id.clone());
-            Ok(Diff::Batch { diffs: vec![Diff::AddPlacement { scene_id: scene.id.clone(), placement }] })
+            let placement = scene.placement_copy_at(source, id.clone(), offset);
+            let mut diffs = vec![Diff::AddPlacement { scene_id: scene.id.clone(), placement }];
+            if with_cuts {
+                let (cuts, shared) = edit::copy_in_cuts(scene, &r.id, &id, offset);
+                diffs.extend(cuts.into_iter().map(|cut| Diff::UpsertCut { cut }));
+                left = shared;
+            }
+            Ok(Diff::Batch { diffs })
         })?;
-        Ok(json!({"placementId":id}))
+        let mut out = json!({"placementId":id});
+        if with_cuts {
+            // Object clips and shared actions name the first one, and their places are the same for everyone.
+            out["notCopied"] = json!(left);
+        }
+        Ok(out)
     }
 
     pub fn set_render_pass(&self, r: SetRenderPassReq) -> ApiResult {

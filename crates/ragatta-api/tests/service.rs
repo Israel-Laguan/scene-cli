@@ -576,7 +576,7 @@ fn clone_preserves_group_and_history_on_failure() {
     two_placements(&svc);
     svc.upsert_group("g".into(), group_req(json!({"members":["p1"], "transform":{"pos":[0,0,0],"scale":[2,2,2]}}))).unwrap();
     let before = svc.bus.state();
-    let clone = |new_id| svc.clone_placement(ClonePlacementReq { id: "p1".into(), new_id });
+    let clone = |new_id| svc.clone_placement(ClonePlacementReq { id: "p1".into(), new_id, ..Default::default() });
     assert_eq!(clone(None).unwrap()["placementId"], "p1_1");
     let after = svc.bus.state();
     let scene = after.active_scene().unwrap();
@@ -788,7 +788,7 @@ fn cut_authoring_clone_patch_and_scene_reads_are_scoped() {
     assert_eq!(patched["cut"]["name"], "Revised Close");
     assert_eq!(patched["cut"]["start"], original_anchor, "metadata patch preserves samples and anchors");
     assert_eq!(svc.patch_cut("CUT-02".into(), PatchCutReq::default()).unwrap_err().status, 400);
-    assert_eq!(svc.clone_cut("CUT-02".into(), CloneCutReq { new_id: Some("CUT-01".into()) }).unwrap_err().status, 409);
+    assert_eq!(svc.clone_cut("CUT-02".into(), CloneCutReq { new_id: Some("CUT-01".into()), ..Default::default() }).unwrap_err().status, 409);
 
     let summary = svc.get_scene_summary().unwrap();
     assert_eq!(summary["sceneId"], "classroom_demo");
@@ -924,7 +924,7 @@ fn cloned_cuts_edit_independently_and_cut_patches_reject_taken_orders() {
     let (svc, _d) = service(Fake::default());
     let scene: serde_json::Value = serde_json::from_str(include_str!("../../../docs/schemas/scene-manifest.example.json")).unwrap();
     svc.load_scene(LoadSceneReq { path: None, scene: Some(scene) }).unwrap();
-    svc.clone_cut("CUT-01".into(), CloneCutReq { new_id: Some("CUT-01b".into()) }).unwrap();
+    svc.clone_cut("CUT-01".into(), CloneCutReq { new_id: Some("CUT-01b".into()), ..Default::default() }).unwrap();
     let source = svc.inspect_cut("CUT-01").unwrap()["cut"].clone();
     let show = SetCutOverrideReq { at: CutAnchorReq { anchor: Some("end".into()) }, visible: Some(true), ..Default::default() };
     svc.set_cut_override("CUT-01b".into(), "pl_observer".into(), show).unwrap();

@@ -441,6 +441,11 @@ impl CameraDef {
     pub fn vertical_fov_rad(&self) -> f32 {
         2.0 * (self.sensor_height_mm / (2.0 * self.focal_length_mm)).atan()
     }
+
+    /// The focal length that shows this vertical field of view on a sensor of this height. The inverse of [`Self::vertical_fov_rad`].
+    pub fn focal_for_fov(vertical_fov_rad: f32, sensor_height_mm: f32) -> f32 {
+        sensor_height_mm / (2.0 * (vertical_fov_rad / 2.0).tan())
+    }
 }
 
 /// Sparse per-cut override of a placement.
@@ -473,6 +478,18 @@ pub struct PlacementOverride {
     /// Morph target weights at this anchor; omitted falls back to the base placement, `{}` clears them here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub morph_weights: Option<BTreeMap<String, f32>>,
+    /// Silent acting at this anchor instead of the placement's own; `null` removes it here. Switches at the midpoint, like the pose.
+    #[serde(default, deserialize_with = "crate::rig::present", skip_serializing_if = "Option::is_none")]
+    pub score: Option<Option<crate::performance::Acting>>,
+    /// Seeded joint offsets at this anchor; `null` removes the placement's own here.
+    #[serde(default, deserialize_with = "crate::rig::present", skip_serializing_if = "Option::is_none")]
+    pub pose_variation: Option<Option<crate::pose::PoseVariation>>,
+    /// Material slots at this anchor. Slots that are not named keep the placement's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub material_overrides: Option<BTreeMap<String, String>>,
+    /// Assembly slots at this anchor. Slots that are not named keep the placement's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assembly_choices: Option<BTreeMap<String, String>>,
 }
 
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
@@ -518,6 +535,23 @@ pub struct CutDef {
     #[serde(default)]
     #[cfg_attr(feature = "schemars", schemars(with = "Vec<serde_json::Value>"))]
     pub beats: Vec<crate::beat::CutBeat>,
+    /// Between the anchors, a camera zooms evenly in millimetres. `angle` zooms evenly in its field of view instead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zoom: Option<Zoom>,
+    /// Free text about the cut. A line that starts with `[ ]` or `[x]` can be ticked, see `notes`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub notes: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub labels: Vec<String>,
+}
+
+/// What stays even while a camera zooms.
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Zoom {
+    Focal,
+    Angle,
 }
 
 impl CutDef {
@@ -601,6 +635,12 @@ pub struct SceneDoc {
     /// Shared actions (T-061): id -> ordered `placement_path` beats, played by cut `action_ref` beats on the cut's own timing.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub actions: BTreeMap<String, Vec<crate::beat::CutBeat>>,
+    /// Keyed moves of objects: id -> clip, played by cut `object_clip` beats.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub object_clips: BTreeMap<String, crate::clip::ObjectClip>,
+    /// Frozen copies of what the cuts showed, by cut id. They are beside the cuts so that replacing a cut keeps its takes.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub takes: BTreeMap<CutId, crate::take::CutTakes>,
     /// Scene-local poses (T-065): asset id -> pose id -> pose. They shadow the library pose of the same id and are saved with
     /// the scene; the library file is never written.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -624,14 +664,15 @@ pub struct SceneDoc {
 }
 
 impl SceneDoc {
-    /// A full copy of cut `id` (anchors, beats, samples) as `new_id`, or the first free `<id>_<n>`, ordered after the last cut.
+    /// A copy of cut `id` (anchors, beats, samples, labels) as `new_id`, or the first free `<id>_<n>`, ordered after the last cut.
+    /// Notes and takes are about the first one and stay there.
     /// `None` when `id` is unknown, the id is taken or empty, or no order remains.
     pub fn cut_copy(&self, id: &str, new_id: Option<String>) -> Option<CutDef> {
         let free = |c: &str| !c.trim().is_empty() && !self.cuts.iter().any(|cut| cut.id == c);
         let new_id = new_id.unwrap_or_else(|| (1..).map(|n| format!("{id}_{n}")).find(|c| free(c)).expect("unbounded"));
         let order = self.cuts.iter().map(|cut| cut.order).max().unwrap_or(0).checked_add(1)?;
         let source = self.cuts.iter().find(|cut| cut.id == id)?;
-        free(&new_id).then(|| CutDef { id: new_id, order, ..source.clone() })
+        free(&new_id).then(|| CutDef { id: new_id, order, notes: String::new(), ..source.clone() })
     }
 }
 
@@ -688,6 +729,42 @@ impl AppState {
         self.active_scene()?.cuts.iter().find(|c| &c.id == id)
     }
 
+    /// A placement with its character's defaults and this override, still in the space of its group.
+    pub(crate) fn overridden(&self, scene: &SceneDoc, p: &Placement, o: Option<&PlacementOverride>) -> Placement {
+        let mut p = p.clone();
+        if !self.sampled_scene {
+            self.apply_character(scene, &mut p);
+        }
+        if let Some(o) = o {
+            if let Some(v) = o.visible {
+                p.visible = v;
+            }
+            if let Some(t) = &o.transform {
+                p.transform = t.clone();
+            }
+            if let Some(pose) = &o.pose_or_anim {
+                p.pose_or_anim = Some(pose.clone());
+            }
+            if let Some(time) = o.anim_time_sec {
+                p.anim_time_sec = Some(time);
+            }
+            if let Some(m) = &o.morph_weights {
+                if m.is_empty() {
+                    p.morph_weights.clear();
+                } else if p.character_id.is_some() {
+                    if let Some(asset) = self.library.get(&p.asset_id) {
+                        p.morph_weights.extend(crate::sequence::canonical_morph_weights(m, &asset.morph_targets));
+                    }
+                } else {
+                    p.morph_weights = m.clone();
+                }
+            }
+            o.apply_rig(&mut p);
+            o.apply_look(&mut p);
+        }
+        p
+    }
+
     /// Scene placements with the active cut anchor's overrides merged in, in id order, in world space (group transforms applied).
     pub fn effective_placements(&self) -> Vec<Placement> {
         let Some(scene) = self.active_scene() else { return Vec::new() };
@@ -696,36 +773,7 @@ impl AppState {
             .placements
             .values()
             .map(|p| {
-                let mut p = p.clone();
-                if !self.sampled_scene {
-                    self.apply_character(scene, &mut p);
-                }
-                if let Some(o) = anchor.and_then(|a| a.placements.get(&p.id)) {
-                    if let Some(v) = o.visible {
-                        p.visible = v;
-                    }
-                    if let Some(t) = &o.transform {
-                        p.transform = t.clone();
-                    }
-                    if let Some(pose) = &o.pose_or_anim {
-                        p.pose_or_anim = Some(pose.clone());
-                    }
-                    if let Some(time) = o.anim_time_sec {
-                        p.anim_time_sec = Some(time);
-                    }
-                    if let Some(m) = &o.morph_weights {
-                        if m.is_empty() {
-                            p.morph_weights.clear();
-                        } else if p.character_id.is_some() {
-                            if let Some(asset) = self.library.get(&p.asset_id) {
-                                p.morph_weights.extend(crate::sequence::canonical_morph_weights(m, &asset.morph_targets));
-                            }
-                        } else {
-                            p.morph_weights = m.clone();
-                        }
-                    }
-                    o.apply_rig(&mut p);
-                }
+                let mut p = self.overridden(scene, p, anchor.and_then(|a| a.placements.get(&p.id)));
                 if let Some(g) = p.group.as_ref().and_then(|g| scene.groups.get(g)) {
                     p.transform = g.transform.compose(&p.transform);
                     p.visible &= g.visible;

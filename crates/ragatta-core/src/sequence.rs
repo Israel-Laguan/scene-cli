@@ -3,19 +3,20 @@
 //!
 //! A cut of `durationFrames` = N has frames `0..N`. Frame 0 is the start anchor and frame N-1 is the end anchor
 //! (`t = frame / (N - 1)`; a one-frame cut is just the start anchor). Interpolation is linear: camera position, target, roll,
-//! focal length and sensor height, light intensity and color channels, and each placement's position, scale and Euler rotation. Visibility, pose, sockets, lookAt and aimAt switch from
-//! the start value to the end value at `t = 0.5`. A placement showing one of its asset's baked clips plays it: its `animTimeSec`
+//! focal length and sensor height, light intensity and color channels, and each placement's position, scale and Euler rotation. Visibility, pose, sockets, lookAt, aimAt, score, variation,
+//! materials and assembly choices switch from the start value to the end value at `t = 0.5`. A placement showing one of its asset's baked clips plays it: its `animTimeSec`
 //! becomes the requested time plus `frame / fps` of the scene. When an anchor whose selection plays a clip sets its own
 //! `animTimeSec`, the clip time instead interpolates between the anchor samples (an omitted one falls back to the base time)
 //! and gets no frame offset. A sample on a non-playing selection, or on the end anchor of a one-frame cut, is ignored.
 //! A score (`performance.rs`) plays with the cut, whatever the pose does: its `timeSec` becomes its own plus `frame / fps`.
+//! `zoom: angle` of a cut interpolates the field of view instead of the focal length.
 //! Timeline beats (`beat.rs`) are applied last, so they act on the interpolated frame: paths first, then camera follow (world space,
 //! group transforms included), then shake.
 //! shortcut: linear easing and component-wise Euler lerp (no shortest-arc), upgrade when a cut needs ease-in/out or a >180 degree turn.
 
 use crate::beat::{CutBeat, KnownBeat};
 use crate::diff::ReconcileError;
-use crate::model::{AppState, CameraDef, CutAnchorMode, CutDef, Placement, SceneDoc, Transform3D};
+use crate::model::{AppState, CameraDef, CutAnchorMode, CutDef, Placement, SceneDoc, Transform3D, Zoom};
 
 fn lerp(a: f32, b: f32, t: f32) -> f32 {
     (f64::from(a) + (f64::from(b) - f64::from(a)) * f64::from(t)) as f32
@@ -27,12 +28,19 @@ fn lerp3(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
 
 fn camera_at(cut: &CutDef, t: f32) -> CameraDef {
     let (a, b) = (&cut.start.camera, &cut.end.camera);
+    let sensor_height_mm = lerp(a.sensor_height_mm, b.sensor_height_mm, t);
+    // The anchors keep their own numbers: the way to an angle and back rounds.
+    let by_angle = cut.zoom == Some(Zoom::Angle) && t > 0.0 && t < 1.0;
     CameraDef {
         pos: lerp3(a.pos, b.pos, t),
         target: lerp3(a.target, b.target, t),
         roll_deg: lerp(a.roll_deg, b.roll_deg, t),
-        focal_length_mm: lerp(a.focal_length_mm, b.focal_length_mm, t),
-        sensor_height_mm: lerp(a.sensor_height_mm, b.sensor_height_mm, t),
+        focal_length_mm: if by_angle {
+            CameraDef::focal_for_fov(lerp(a.vertical_fov_rad(), b.vertical_fov_rad(), t), sensor_height_mm)
+        } else {
+            lerp(a.focal_length_mm, b.focal_length_mm, t)
+        },
+        sensor_height_mm,
         ..if t >= 1.0 { b.clone() } else { a.clone() }
     }
 }
@@ -106,9 +114,10 @@ fn placement_at(base: &Placement, cut: &CutDef, t: f32, samples: (Option<f32>, O
         morph_weights,
         ..base.clone()
     };
-    // Sockets, lookAt and aimAt switch with the pose. shortcut: no blending across a cut; add it if a turn must be gradual.
+    // Everything that cannot be in between switches with the pose. shortcut: no blending across a cut; add it if a turn must be gradual.
     if let Some(o) = if late { b } else { a } {
         o.apply_rig(&mut out);
+        o.apply_look(&mut out);
     }
     out
 }
@@ -185,7 +194,7 @@ pub fn state_at(state: &AppState, cut_id: &str, frame: u32) -> Result<AppState, 
         cut.apply_light(id, light, t);
     }
     // Beats last, so they act on the interpolated frame. Outside their frame range they do nothing. Phases: paths (inline and
-    // shared through action refs), lights and particles in list order (later paths win); then the last active camera follow on the moved placements; then shake on top.
+    // shared through action refs), object clips, lights and particles in list order (later paths win); then the last active camera follow on the moved placements; then shake on top.
     let scene = s.scenes.get_mut(&scene_id).ok_or(ReconcileError::NoActiveScene)?;
     s.particles.clear(); // frame-local: never carry over particles from the input state
     let known = || cut.beats.iter().filter_map(|b| if let CutBeat::Known(k) = b { Some(k) } else { None });
@@ -196,6 +205,7 @@ pub fn state_at(state: &AppState, cut_id: &str, frame: u32) -> Result<AppState, 
                 p.apply(source_frame, fps, cut.deterministic_seed, &mut s.active_camera, &mut scene.lights, &mut scene.placements);
             }
         }
+        crate::clip::play(&src.object_clips, b, frame, fps, &mut scene.placements);
         b.apply(frame, fps, cut.deterministic_seed, &mut s.active_camera, &mut scene.lights, &mut scene.placements);
         b.emit_limited(frame, fps, cut.deterministic_seed, &mut s.particles, crate::particles::MAX_LIVE as usize);
     }

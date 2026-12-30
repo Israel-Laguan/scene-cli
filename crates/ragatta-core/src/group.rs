@@ -102,6 +102,11 @@ pub fn rot_near(rot: Vec3Arr, near: Vec3Arr) -> Vec3Arr {
 impl SceneDoc {
     /// Copy a placement half a metre along world X, retaining its group and local rotation/scale.
     pub fn placement_copy(&self, source: &crate::Placement, id: String) -> crate::Placement {
+        self.placement_copy_at(source, id, [0.5, 0.0, 0.0])
+    }
+
+    /// [`Self::placement_copy`] this far from the first one, in metres in the world.
+    pub fn placement_copy_at(&self, source: &crate::Placement, id: String, offset: Vec3Arr) -> crate::Placement {
         let mut copy = source.clone();
         copy.id = id;
         // A prop has one holder, so a standalone copy holds none (its lookAt/aimAt targets are kept).
@@ -109,13 +114,17 @@ impl SceneDoc {
         if let Some(score) = &mut copy.score {
             score.prop = None;
         }
-        let mut world = self.placement_world_transform(source);
-        world.pos[0] += 0.5;
-        copy.transform.pos = match source.group.as_ref().and_then(|g| self.groups.get(g)) {
-            Some(g) => g.transform.local_of(&world).pos,
-            None => world.pos,
-        };
+        copy.transform.pos = self.moved(source, source.transform.pos, offset);
         copy
+    }
+
+    /// A local place of `p` after a move in the world.
+    pub(crate) fn moved(&self, p: &crate::Placement, local: Vec3Arr, offset: Vec3Arr) -> Vec3Arr {
+        let group = p.group.as_ref().and_then(|g| self.groups.get(g)).map(|g| &g.transform);
+        let mut world = Transform3D { pos: local, ..Default::default() };
+        world = group.map_or(world.clone(), |g| g.compose(&world));
+        world.pos = std::array::from_fn(|i| world.pos[i] + offset[i]);
+        group.map_or(world.pos, |g| g.local_of(&world).pos)
     }
 
     /// The placement's transform in world space (its own when it is ungrouped or its group is missing).

@@ -237,6 +237,18 @@ impl PlacementOverride {
         if let Some(c) = &self.contacts {
             p.contacts = c.clone();
         }
+        if let Some(s) = &self.score {
+            p.score = s.clone();
+        }
+    }
+
+    /// Applies what the placement wears and how its pose varies.
+    pub fn apply_look(&self, p: &mut Placement) {
+        if let Some(v) = &self.pose_variation {
+            p.pose_variation = v.clone();
+        }
+        p.material_overrides.extend(self.material_overrides.clone().unwrap_or_default());
+        p.assembly_choices.extend(self.assembly_choices.clone().unwrap_or_default());
     }
 }
 
@@ -390,7 +402,7 @@ pub(crate) fn validate(scene: &SceneDoc, library: &BTreeMap<AssetId, AssetDef>) 
 
 impl PlacementOverride {
     pub fn has_rig(&self) -> bool {
-        self.sockets.is_some() || self.look_at.is_some() || self.aim_at.is_some() || self.contacts.is_some()
+        self.sockets.is_some() || self.look_at.is_some() || self.aim_at.is_some() || self.contacts.is_some() || self.score.is_some()
     }
 }
 
@@ -533,6 +545,9 @@ mod tests {
             start: anchor(json!({ "a": { "sockets": [] }, "b": { "lookAt": null } })),
             end: anchor(json!({ "b": { "aimAt": { "joint": "upper_arm.R", "target": "a:hand.R" } } })),
             beats: vec![],
+            zoom: None,
+            notes: String::new(),
+            labels: vec![],
         });
         validate(&s, &lib()).unwrap();
         // Overrides survive a round trip, an explicit null included.

@@ -101,6 +101,17 @@ pub enum Diff {
         scene_id: SceneId,
         action_id: String,
     },
+    /// Add an object clip, or replace the one with the same id.
+    UpsertObjectClip {
+        scene_id: SceneId,
+        clip_id: String,
+        clip: crate::clip::ObjectClip,
+    },
+    /// Remove an object clip; `object_clip` beats naming it stay, dormant.
+    RemoveObjectClip {
+        scene_id: SceneId,
+        clip_id: String,
+    },
     UpdateTransform {
         scene_id: SceneId,
         placement_id: PlacementId,
@@ -214,8 +225,14 @@ pub enum Diff {
     UpsertCut {
         cut: CutDef,
     },
+    /// Remove a cut with its takes.
     RemoveCut {
         cut_id: CutId,
+    },
+    /// Replace the takes of a cut of the active scene.
+    SetCutTakes {
+        cut_id: CutId,
+        takes: crate::take::CutTakes,
     },
     SetRenderPass {
         pass: RenderPassMode,
@@ -332,12 +349,17 @@ fn validate_cut(c: &CutDef) -> Result<(), ReconcileError> {
         if o.anim_time_sec.is_some_and(|time| !time.is_finite()) {
             return Err(ReconcileError::Invalid(format!("cut `{}`: placement animation time must be finite", c.id)));
         }
-        if let Some(m) = o.morph_weights.as_ref() {
-            validate_morph_weights(m)?;
-        }
-        Ok(())
+        validate_look(o)
     })?;
     crate::beat::validate_all(&c.beats).map_err(ReconcileError::Invalid)
+}
+
+/// Values of an anchor's override that a placement has too.
+fn validate_look(o: &PlacementOverride) -> Result<(), ReconcileError> {
+    o.morph_weights.as_ref().map_or(Ok(()), validate_morph_weights)?;
+    validate_score(o.score.as_ref().and_then(Option::as_ref))?;
+    crate::pose::validate_variation(o.pose_variation.as_ref().and_then(Option::as_ref))?;
+    o.material_overrides.iter().flatten().try_for_each(|(slot, v)| validate_override(slot, v))
 }
 
 fn scene_mut<'a>(s: &'a mut AppState, scene_id: &str) -> Result<&'a mut SceneDoc, ReconcileError> {
@@ -523,6 +545,7 @@ pub(crate) fn apply(state: &AppState, diff: Diff) -> Result<Reconciled, Reconcil
             scene.lights.values().try_for_each(validate_light)?;
             scene.cuts.iter().try_for_each(validate_cut)?;
             scene.actions.iter().try_for_each(|(id, beats)| crate::action::validate(id, beats))?;
+            scene.object_clips.iter().try_for_each(|(id, clip)| clip.validate(id))?;
             s.render_pass = scene.render_pass;
             let selected_cut_id = scene
                 .selected_cut_id
@@ -596,6 +619,15 @@ pub(crate) fn apply(state: &AppState, diff: Diff) -> Result<Reconciled, Reconcil
         }
         Diff::UpsertAction { scene_id, action_id, beats } => crate::action::upsert(scene_mut(&mut s, &scene_id)?, action_id, beats)?,
         Diff::RemoveAction { scene_id, action_id } => crate::action::remove(scene_mut(&mut s, &scene_id)?, &action_id)?,
+        Diff::UpsertObjectClip { scene_id, clip_id, clip } => {
+            clip.validate(&clip_id)?;
+            scene_mut(&mut s, &scene_id)?.object_clips.insert(clip_id, clip);
+            vec![SideEffect::RebuildProjection]
+        }
+        Diff::RemoveObjectClip { scene_id, clip_id } => {
+            scene_mut(&mut s, &scene_id)?.object_clips.remove(&clip_id).ok_or_else(|| ReconcileError::Invalid(format!("no object clip `{clip_id}`")))?;
+            vec![SideEffect::RebuildProjection]
+        }
         Diff::UpdateTransform { scene_id, placement_id, transform } => {
             validate_transform(&transform)?;
             placement_mut(&mut s, &scene_id, &placement_id)?.transform = transform;
@@ -733,9 +765,7 @@ pub(crate) fn apply(state: &AppState, diff: Diff) -> Result<Reconciled, Reconcil
             if ovr.as_ref().and_then(|o| o.anim_time_sec).is_some_and(|time| !time.is_finite()) {
                 return Err(ReconcileError::Invalid("cut placement animation time must be finite".into()));
             }
-            if let Some(m) = ovr.as_ref().and_then(|o| o.morph_weights.as_ref()) {
-                validate_morph_weights(m)?;
-            }
+            ovr.as_ref().map_or(Ok(()), validate_look)?;
             // Clearing never needs the placement: a stale override of a removed placement must stay removable.
             if ovr.is_some() && !s.active_scene().ok_or(ReconcileError::NoActiveScene)?.placements.contains_key(&placement_id) {
                 return Err(ReconcileError::UnknownPlacement(placement_id));
@@ -767,6 +797,7 @@ pub(crate) fn apply(state: &AppState, diff: Diff) -> Result<Reconciled, Reconcil
             if cuts.len() == before {
                 return Err(ReconcileError::UnknownCut(cut_id));
             }
+            scene_mut(&mut s, &scene_id)?.takes.remove(&cut_id);
             if s.active_cut_id.as_deref() == Some(cut_id.as_str()) {
                 s.active_cut_id = None;
                 if let Some(scene) = s.scenes.get_mut(&scene_id) {
@@ -774,6 +805,12 @@ pub(crate) fn apply(state: &AppState, diff: Diff) -> Result<Reconciled, Reconcil
                 }
             }
             vec![SideEffect::RebuildProjection]
+        }
+        Diff::SetCutTakes { cut_id, takes } => {
+            active_cut_mut(&mut s, &cut_id)?;
+            let scene_id = s.active_scene_id.clone().ok_or(ReconcileError::NoActiveScene)?;
+            scene_mut(&mut s, &scene_id)?.takes.insert(cut_id, takes);
+            vec![]
         }
         Diff::SetRenderPass { pass } => {
             s.render_pass = pass;

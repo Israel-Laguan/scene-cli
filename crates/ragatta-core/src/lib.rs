@@ -6,6 +6,13 @@ pub mod beat;
 pub mod canonical;
 pub mod channels;
 pub mod character;
+pub mod clip;
+pub mod edit;
+pub mod film;
+pub mod keys;
+pub mod notes;
+pub mod otio;
+pub mod take;
 pub use character::{CharacterDef, CharacterId, Proportions};
 pub mod diff;
 pub mod gaze;
@@ -39,6 +46,7 @@ pub use canonical::{
     BoneFkError, BoneProfile, CANONICAL_CLIP_PREFIX, CANONICAL_POSE_PREFIX, CanonicalBone, CanonicalClip, CanonicalPose, FkCheckReport, QuatArr, RigProfile,
     parse_canonical_clip_id, parse_canonical_pose_id,
 };
+pub use clip::ObjectClip;
 pub use diff::{Diff, ReconcileError, SideEffect, reconcile};
 pub use history::{History, UndoWatch};
 pub use model::*;
@@ -50,6 +58,7 @@ pub use pose::PoseVariation;
 pub use rig::{AimAt, ContactConstraint, ContactLimb, LookAt, RigTarget, Socket, SocketOffsetMode, solve_two_bone_ik};
 pub use sequence::{state_at, state_at_anchor};
 pub use status::{OperationKind, OperationStatus, OperationStatusMap, can_capture, can_edit, can_load_scene, can_reload_session, can_start};
+pub use take::{CutTakes, Photo, Take};
 
 #[derive(Debug, thiserror::Error)]
 pub enum LoadError {

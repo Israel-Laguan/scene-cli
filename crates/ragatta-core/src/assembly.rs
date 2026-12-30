@@ -185,6 +185,15 @@ pub fn validate_scene(scene: &SceneDoc, library: &BTreeMap<AssetId, AssetDef>) -
             validate_choices(scene, asset, &p.assembly_choices)?;
         }
     }
+    for cut in &scene.cuts {
+        for (id, o) in cut.start.placements.iter().chain(&cut.end.placements) {
+            // An override can outlive its placement.
+            let asset = scene.placements.get(id).and_then(|p| library.get(&p.asset_id));
+            if let (Some(asset), Some(choices)) = (asset, &o.assembly_choices) {
+                validate_choices(scene, asset, choices)?;
+            }
+        }
+    }
     Ok(())
 }
 

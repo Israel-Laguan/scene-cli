@@ -7,3 +7,6 @@ spikes/**/out/
 .kiro/
 /.venv-s013
 /.venv-t068
+/browser/node_modules/
+/browser/pkg/
+/browser/dist/

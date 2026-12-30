@@ -1,6 +1,6 @@
 # Offline model tools
 
-Run these commands at the workspace root with stable Rust and a C++ compiler for meshoptimizer. The tools use the same model reader and canonical bone names as scene-cli. Inputs can be GLB or glTF with resources below the model directory.
+Run these commands at the workspace root with stable Rust and a C++ compiler for meshoptimizer. The tools use the same model reader and canonical bone names as scene-cli. Inputs can be GLB or glTF with resources below the model directory. A [local page](../../browser/README.md) runs the same code in a browser.
 
 ```sh
 actor=tests/assets/models/rocketbox/v2/Female_Adult_01.low.glb

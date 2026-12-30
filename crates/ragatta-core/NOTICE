@@ -11,3 +11,8 @@ Create3D Contributors, licensed under MIT OR Apache-2.0:
 
 The upstream Ragatta repository declares its license in Cargo metadata and
 its NOTICE. The Apache-2.0 license text is in the repository-root LICENSE.
+
+src/channels.rs, src/limits.rs, src/performance.rs and src/performance are adapted
+from Il Teatrino (https://github.com/Israel-Laguan/il_teatrino, commit
+6309cab4e6bf47d47ec596f73392b9c1f7658693), licensed under MIT OR Apache-2.0. So are
+the scores in tests/fixtures/performance.

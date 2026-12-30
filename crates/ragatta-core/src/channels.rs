@@ -27,3 +27,26 @@ pub const EXPRESSIONS: &[(&str, &str)] = &[
     ("determined", "BrowDown=.55 MouthPress=.62 JawForward=.22"),
     ("in_pain", "EyeBlink=.73 NoseSneer=.66 BrowDown=.58 MouthStretch=.5 JawOpen=.37"),
 ];
+
+/// Shapes that turn both eyes sideways, with the shapes for each eye that do the same.
+pub const BOTH_EYES: [(&str, [&str; 2]); 2] = [("EyeLookLeft", ["EyeLookOutLeft", "EyeLookInRight"]), ("EyeLookRight", ["EyeLookInLeft", "EyeLookOutRight"])];
+
+/// A channel without its side.
+pub fn base(channel: &str) -> &str {
+    // Whole directions, not one side of something.
+    if matches!(channel, "JawLeft" | "JawRight" | "MouthLeft" | "MouthRight" | "EyeLookLeft" | "EyeLookRight") {
+        return channel;
+    }
+    channel.strip_suffix("Left").or_else(|| channel.strip_suffix("Right")).unwrap_or(channel)
+}
+
+/// Whether an expression moves something for a channel: the channel itself or either side of it. A shape without a side does not
+/// play what an expression has on one side only.
+pub fn covers(has: impl Fn(&str) -> bool, channel: &str) -> bool {
+    has(channel) || ["Left", "Right"].iter().any(|side| has(&format!("{channel}{side}")))
+}
+
+/// The unscaled parts of an expression as (channel, weight).
+pub fn parts(spec: &'static str) -> impl Iterator<Item = (&'static str, f32)> {
+    spec.split_whitespace().filter_map(|pair| pair.split_once('=')).filter_map(|(k, v)| Some((k, v.parse().ok()?)))
+}

@@ -32,6 +32,7 @@ See [Model tools](crates/model-tools/README.md) for conversion and optimization,
 
 - **Keyframes on top of a clip.** `upsert_pose` takes `keys`: a moment, fades in and out, joint angles and face weights. The model file is never changed. `status` lists keys that no longer fit a new export.
 - **`play_once`, `speed`, `start_sec`** on a pose. Keys and these also work on a clip shared between characters (`canonical:clip/<id>`).
+- **Silent acting.** A placement can have a `score` with expressions, speech shapes, looks and gestures. See [Silent acting](docs/acting.md).
 - **Clothes that find their slot.** `fit_garments` reads the tags of a body and its garments, checks the joints and hides what is covered.
 - **Plain scene files.** Nothing is saved until `save_scene`. It refuses if the file changed on disk. `reload_scene` reads the file again.
 - **Imports.** Constant (STEP) keys from Blender work. A model with Il Teatrino's skeleton tag becomes a character with its fingers and eyes.
@@ -47,6 +48,7 @@ See [Model tools](crates/model-tools/README.md) for conversion and optimization,
 - Imported models are remembered in `<blob-dir>/generated-library.json`. `photo`, `cuts` and `sequence` need that file as another `--library`.
 - A model with files beside it is used where it is. Do not move it.
 - A keyframe on the face needs the avatar's own file or a shared clip; animation from a separate face file is not read.
+- Grips in a score are kept, but not played.
 - No blend between two poses, no USD, no window, no REST.
 
 ## Licence

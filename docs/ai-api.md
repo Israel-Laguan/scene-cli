@@ -271,4 +271,8 @@ A garment whose own tag has `hide_body_regions` hides the body meshes of those n
 
 ## Pose accuracy
 
-For a placement that shows a shared pose or clip, `frame_report` has `poseAccuracy`: the largest angle between a bone and the shared pose (`maxErrorDeg`), the bone (`worstBone`), core bones that the model lacks, and whether it is within 1 degree. It is measured on the loaded joints, before keyframes, `lookAt` and contacts. `check_canonical_fk` measures the same on the file.
+For a placement that shows a shared pose or clip, `frame_report` has `poseAccuracy`: the largest angle between a bone and the shared pose (`maxErrorDeg`), the bone (`worstBone`), core bones that the model lacks, and whether it is within 1 degree. It is measured on the loaded joints, before keyframes, scores, `lookAt` and contacts. `check_canonical_fk` measures the same on the file.
+
+## Silent acting
+
+`update_placement` and `add_placement` take a `score`. See [Silent acting](acting.md).

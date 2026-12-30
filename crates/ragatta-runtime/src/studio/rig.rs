@@ -171,6 +171,7 @@ fn attach(world: &mut World, root: Entity, placed: &Placed, s: &Socket, child: (
     // T-066: the socket places a sprite; the camera still turns it.
     let rotation = world.get::<super::sprite::Billboard>(child.0).map_or(frame_rot * euler_deg(s.rot_deg), |b| b.0);
     if let Some(mut t) = world.get_mut::<Transform>(child.0) {
+        // Sockets can be placed again after a gaze, so the size counts from the placement and not from what is there.
         let size = own.map_or(Vec3::ONE, |own| js * Vec3::from(own.scale));
         if own.is_some() {
             t.scale = Vec3::from(child.1.placement.transform.scale) * child.1.unit_scale * size;
@@ -305,6 +306,24 @@ pub(super) fn apply(world: &mut World) -> Result<(), RuntimeError> {
         for s in &placed.placement.sockets {
             if let Some((child, cp)) = roots.get(&s.placement_id) {
                 attach(world, *root, placed, s, (*child, cp))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Puts the socketed children where the joints are now. Only for joints that turned after [`apply`].
+pub(super) fn follow(world: &mut World, moved: &std::collections::HashSet<String>) -> Result<(), RuntimeError> {
+    let roots = roots(world);
+    let placements: Vec<&Placement> = roots.values().map(|(_, p)| &p.placement).collect();
+    let ids: Vec<String> = order(placements).map_err(RuntimeError::Asset)?.into_iter().map(str::to_string).collect();
+    let mut moved = moved.clone();
+    for id in ids.iter().filter(|id| roots.contains_key(*id)) {
+        let (root, placed) = &roots[id];
+        for s in placed.placement.sockets.iter().filter(|_| moved.contains(id)).collect::<Vec<_>>() {
+            if let Some((child, cp)) = roots.get(&s.placement_id) {
+                attach(world, *root, placed, s, (*child, cp))?;
+                moved.insert(s.placement_id.clone());
             }
         }
     }

@@ -168,6 +168,12 @@ pub enum Diff {
         placement_id: PlacementId,
         weights: BTreeMap<String, f32>,
     },
+    /// Set (`Some`) or clear (`None`) a placement's score.
+    SetScore {
+        scene_id: SceneId,
+        placement_id: PlacementId,
+        score: Option<crate::Acting>,
+    },
 
     // Photo-Mode camera & cuts
     SetActiveCamera {
@@ -342,6 +348,10 @@ fn validate_transform(t: &Transform3D) -> Result<(), ReconcileError> {
     if t.pos.iter().chain(&t.rot).chain(&t.scale).all(|v| v.is_finite()) { Ok(()) } else { Err(ReconcileError::Invalid("non-finite transform".into())) }
 }
 
+fn validate_score(score: Option<&crate::Acting>) -> Result<(), ReconcileError> {
+    score.map_or(Ok(()), |s| s.validate().map_err(ReconcileError::Invalid))
+}
+
 pub(crate) fn validate_morph_weights(weights: &BTreeMap<String, f32>) -> Result<(), ReconcileError> {
     for (name, &weight) in weights {
         if name.trim().is_empty() {
@@ -505,6 +515,7 @@ pub(crate) fn apply(state: &AppState, diff: Diff) -> Result<Reconciled, Reconcil
                 crate::pose::validate_variation(p.pose_variation.as_ref())?;
                 p.material_overrides.iter().try_for_each(|(slot, v)| validate_override(slot, v))?;
                 validate_morph_weights(&p.morph_weights)?;
+                validate_score(p.score.as_ref())?;
             }
             scene.groups.values().try_for_each(crate::group::validate_group)?;
             crate::group::check_membership(&scene)?;
@@ -536,6 +547,7 @@ pub(crate) fn apply(state: &AppState, diff: Diff) -> Result<Reconciled, Reconcil
             crate::pose::validate_variation(placement.pose_variation.as_ref())?;
             placement.material_overrides.iter().try_for_each(|(slot, v)| validate_override(slot, v))?;
             validate_morph_weights(&placement.morph_weights)?;
+            validate_score(placement.score.as_ref())?;
             let scene = s.scenes.get_mut(&scene_id).ok_or(ReconcileError::UnknownScene(scene_id))?;
             if placement.group.as_ref().is_some_and(|g| !scene.groups.contains_key(g)) {
                 return Err(ReconcileError::UnknownGroup(placement.group.unwrap_or_default()));
@@ -560,6 +572,7 @@ pub(crate) fn apply(state: &AppState, diff: Diff) -> Result<Reconciled, Reconcil
             crate::pose::validate_variation(placement.pose_variation.as_ref())?;
             placement.material_overrides.iter().try_for_each(|(slot, v)| validate_override(slot, v))?;
             validate_morph_weights(&placement.morph_weights)?;
+            validate_score(placement.score.as_ref())?;
             let fx = vec![SideEffect::LoadAsset { asset_id: placement.asset_id.clone() }, SideEffect::SyncPlacement { placement_id: placement.id.clone() }];
             let scene = scene_mut(&mut s, &scene_id)?;
             if placement.group.as_ref().is_some_and(|g| !scene.groups.contains_key(g)) {
@@ -649,6 +662,11 @@ pub(crate) fn apply(state: &AppState, diff: Diff) -> Result<Reconciled, Reconcil
         Diff::SetMorphWeights { scene_id, placement_id, weights } => {
             validate_morph_weights(&weights)?;
             placement_mut(&mut s, &scene_id, &placement_id)?.morph_weights = weights;
+            vec![SideEffect::SyncPlacement { placement_id }]
+        }
+        Diff::SetScore { scene_id, placement_id, score } => {
+            validate_score(score.as_ref())?;
+            placement_mut(&mut s, &scene_id, &placement_id)?.score = score;
             vec![SideEffect::SyncPlacement { placement_id }]
         }
         Diff::SetActiveCamera { camera } => {

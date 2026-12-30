@@ -21,7 +21,7 @@ fn links(p: &Placement) -> impl Iterator<Item = &str> {
 
 /// Whether the rig pass has something to do for a placement.
 pub(super) fn constrained(p: &Placement) -> bool {
-    !p.sockets.is_empty() || p.look_at.is_some() || p.aim_at.is_some() || !p.contacts.is_empty()
+    p.score.is_some() || !p.sockets.is_empty() || p.look_at.is_some() || p.aim_at.is_some() || !p.contacts.is_empty()
 }
 
 /// Returns whether the caller should poll asset readiness. The live camera belongs to the app.
@@ -46,6 +46,7 @@ pub fn apply_effects(world: &mut World, resident: &mut Resident, state: &AppStat
             }
             SideEffect::SyncCamera if !camera => {
                 camera = true;
+                world.insert_resource(performance::Viewpoint(Vec3::from(state.active_camera.pos)));
                 face_sprites(world, &state.active_camera);
                 for mut t in world.query_filtered::<&mut Transform, With<particles::Quad>>().iter_mut(world) {
                     let pos = t.translation;
@@ -55,17 +56,20 @@ pub fn apply_effects(world: &mut World, resident: &mut Resident, state: &AppStat
             SideEffect::SyncCamera | SideEffect::SyncRenderPass | SideEffect::RebuildProjection => {}
         }
     }
-    if ids.is_empty() && assets.is_empty() {
+    let all = state.effective_placements();
+    // An actor that looks into the camera turns with it.
+    let followers: HashSet<String> =
+        all.iter().filter(|p| camera && p.score.as_ref().is_some_and(ragatta_core::Acting::follows_camera)).map(|p| p.id.clone()).collect();
+    if ids.is_empty() && assets.is_empty() && followers.is_empty() {
         return Ok(false);
     }
-    let all = state.effective_placements();
     let shown: Vec<_> = all.iter().map(|p| p.visible).collect();
     let needed = if all.iter().any(constrained) { rig_closure(&all, &shown) } else { shown };
     let mut query = world.query::<(Entity, &Placed)>();
     let old: HashMap<_, _> = query.iter(world).map(|(e, p)| (p.id.clone(), (e, &p.placement))).collect();
     let mut changed = HashSet::new();
     for (p, need) in all.iter().zip(&needed) {
-        if *need && (assets.contains(&p.asset_id) || (ids.contains(&p.id) && old.get(&p.id).is_none_or(|(_, prev)| *prev != p))) {
+        if *need && (assets.contains(&p.asset_id) || followers.contains(&p.id) || (ids.contains(&p.id) && old.get(&p.id).is_none_or(|(_, prev)| *prev != p))) {
             changed.insert(p.id.clone());
         }
     }
@@ -75,7 +79,8 @@ pub fn apply_effects(world: &mut World, resident: &mut Resident, state: &AppStat
     loop {
         let before = changed.len();
         for p in all.iter().chain(old.values().map(|(_, p)| *p)).filter(|p| constrained(p)) {
-            for id in links(p) {
+            let watched = performance::watched(p, &all);
+            for id in links(p).chain(watched.iter().map(String::as_str)) {
                 if changed.contains(&p.id) || changed.contains(id) {
                     changed.insert(p.id.clone());
                     changed.insert(id.to_owned());

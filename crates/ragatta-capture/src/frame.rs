@@ -52,7 +52,7 @@ pub struct PlacementObservation {
     /// Solved contact diagnostics (F-036), when the placement has contact constraints.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contacts: Option<Vec<ContactObservation>>,
-    /// How well the rig takes the shared pose or clip that it plays, before keys, lookAt and contacts.
+    /// How well the rig takes the shared pose or clip that it plays, before keys, score, lookAt and contacts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pose_accuracy: Option<ragatta_core::FkCheckReport>,
 }

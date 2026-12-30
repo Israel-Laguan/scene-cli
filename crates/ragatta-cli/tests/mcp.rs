@@ -63,6 +63,13 @@ fn a_scene_file_is_shared_with_a_person() {
     client.call("reload_scene", json!({"discard":true}));
     client.call("upsert_light", json!({"id":"key","light":{"id":"key","kind":"point","colorHex":"#ffffff","intensity":3.0,"pos":[0,2,0]}}));
     client.call("save_scene", json!({}));
+    // The log has its own thread, and dropping the client kills the program.
+    for _ in 0..200 {
+        if std::fs::read_to_string(&log).unwrap().contains("savedTo") {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
     drop(client);
 
     let log = std::fs::read_to_string(log).unwrap();
@@ -100,4 +107,37 @@ fn an_imported_model_keeps_its_textures_and_survives_a_restart() {
     let mut client = stdio::Client::new(d.path(), &args);
     assert_eq!(client.call("get_scene_summary", json!({}))["unresolvedDependencies"], json!([]));
     assert_eq!(shot(&mut client), first);
+}
+
+/// A score over MCP: it changes the picture, a cut plays it, and it is in the saved file.
+#[test]
+fn a_score_acts_in_photos_cuts_and_after_a_restart() {
+    let d = tempfile::tempdir().unwrap();
+    let model = std::path::Path::new(ROOT).join("tests/assets/models/rocketbox/v2/Female_Adult_01.low.glb").canonicalize().unwrap();
+    let scene = d.path().join("s.json");
+    let camera = json!({"pos": [0, 1.6, 0.9], "target": [0, 1.6, 0], "focalLengthMm": 50});
+    let cut = json!({"id": "c", "order": 1, "name": "c", "durationFrames": 60, "deterministicSeed": 0, "start": {"camera": camera}, "end": {"camera": camera}});
+    let light = json!({"key": {"id": "key", "kind": "directional", "colorHex": "#ffffff", "intensity": 2, "pos": [1, 3, 3]}});
+    std::fs::write(&scene, json!({"schemaVersion": 2, "id": "s", "name": "s", "fps": 30, "lights": light, "cuts": [cut]}).to_string()).unwrap();
+    let args = [&LIBRARY[..], &["--scene", scene.to_str().unwrap()]].concat();
+    let still = |client: &mut stdio::Client, frame: u32| {
+        let shot = client.call("capture_still", json!({"cut_id": "c", "frame": frame, "width": 96, "height": 96, "out_path": "s.png", "path_only": true}));
+        assert_eq!(shot["warnings"], json!([]));
+        shot["sha256"].clone()
+    };
+    let mut client = stdio::Client::new(d.path(), &args);
+    client.call("import_asset", json!({"path": model, "id": "WOMAN"}));
+    client.call("add_placement", json!({"id": "w", "asset_id": "WOMAN"}));
+    let plain = still(&mut client, 30);
+    let data = json!({"version": 3, "tracks": {"surprised": [[15, 0], [30, 1]]}});
+    client.call("update_placement", json!({"id": "w", "score": {"data": data}}));
+    let (before, acting) = (still(&mut client, 10), still(&mut client, 30));
+    assert!(before == plain && acting != plain, "the score starts at frame 15");
+    assert_eq!(still(&mut client, 10), before, "seeking back");
+    client.call("save_scene", json!({}));
+    drop(client);
+    let saved: Value = serde_json::from_slice(&std::fs::read(&scene).unwrap()).unwrap();
+    assert_eq!(saved["placements"]["w"]["score"], json!({"data": data}));
+    let mut client = stdio::Client::new(d.path(), &args);
+    assert_eq!(still(&mut client, 30), acting);
 }

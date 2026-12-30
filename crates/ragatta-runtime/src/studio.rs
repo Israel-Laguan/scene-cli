@@ -35,6 +35,7 @@ mod effects;
 mod gltf_apply;
 pub use effects::apply_effects;
 mod particles;
+mod performance;
 mod rig;
 mod sprite;
 mod tags;
@@ -89,7 +90,7 @@ pub struct Placed {
     /// Sockets that the model's own tag declares.
     sockets: BTreeMap<String, ragatta_core::rig::ModelSocket>,
     unit_scale: f32,
-    /// The evaluated placement (its sockets, lookAt, aimAt and contacts).
+    /// The evaluated placement (its sockets, lookAt, aimAt, contacts and score).
     placement: Placement,
 }
 
@@ -480,6 +481,7 @@ fn spawn_content(
     if all.iter().zip(&needed).any(|(p, n)| *n && effects::constrained(p)) {
         world.insert_resource(rig::RigPending);
     }
+    world.insert_resource(performance::Viewpoint(Vec3::from(state.active_camera.pos)));
     for ((p, show), need) in all.iter().zip(&shown).zip(&needed) {
         if *need {
             Studio::spawn_placement(world, resident, state, p, pass, !show)?;
@@ -491,7 +493,7 @@ fn spawn_content(
     Ok(())
 }
 
-/// The shown placements plus, transitively, every socket parent and lookAt/aimAt target they depend on (projected hidden),
+/// The shown placements plus, transitively, every socket parent and lookAt/aimAt/score target they depend on (projected hidden),
 /// so a socketed prop still finds its hand in a silhouette pass or under a hidden parent.
 fn rig_closure(all: &[Placement], shown: &[bool]) -> Vec<bool> {
     let index: HashMap<&str, usize> = all.iter().enumerate().map(|(i, p)| (p.id.as_str(), i)).collect();
@@ -501,7 +503,8 @@ fn rig_closure(all: &[Placement], shown: &[bool]) -> Vec<bool> {
         let p = &all[i];
         let parents = all.iter().filter(|q| q.sockets.iter().any(|s| s.placement_id == p.id)).map(|q| q.id.as_str());
         let targets = p.look_at.iter().map(|l| &l.target).chain(p.aim_at.iter().map(|a| &a.target)).filter_map(|t| t.bone()).map(|(id, _)| id);
-        for j in parents.chain(targets).filter_map(|id| index.get(id).copied()).collect::<Vec<_>>() {
+        let watched = performance::watched(p, all);
+        for j in parents.chain(targets).chain(watched.iter().map(String::as_str)).filter_map(|id| index.get(id).copied()).collect::<Vec<_>>() {
             if !needed[j] {
                 needed[j] = true;
                 stack.push(j);

@@ -372,6 +372,7 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
         }
         // Before any pose or clip lands: lookAt measures its head turn from the rest gaze.
         super::rig::capture_rest_gaze(world, root);
+        super::performance::capture_rest(world, root, &all);
 
         // A rigged projection also waits on a clip without overrides: the rig pass must read (and may write) evaluated joints,
         // and the dropped player can no longer overwrite lookAt/aimAt rotations.
@@ -457,7 +458,7 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
     }
     // T-057/T-062: once every pose and clip is in the joints, solve constraints and sockets (once per projection).
     if all_done && world.remove_resource::<super::rig::RigPending>().is_some() {
-        super::rig::apply(world)?;
+        super::performance::play(world)?;
     }
     Ok(all_done)
 }
@@ -569,7 +570,8 @@ pub(super) fn restyle(world: &mut World, entities: &[Entity], colors: &BTreeMap<
     }
 }
 
-/// The edited copy of a slot's material. B-021: a `#` colour replaces the texture (it does not tint it); a texture file is
+/// The edited copy of a slot's material. B-021: a `#` colour replaces the texture of an opaque
+/// material (it does not tint it); a texture file is
 /// shown as is on a white base; the mask colour replaces both, unlit.
 fn edit_material(mut m: StandardMaterial, mask: Option<Color>, value: Option<SlotValue>) -> StandardMaterial {
     match (mask, value) {
@@ -578,12 +580,15 @@ fn edit_material(mut m: StandardMaterial, mask: Option<Color>, value: Option<Slo
             m.base_color_texture = None;
             m.unlit = true;
         }
+        // The texture of a cutout or a blended material holds the shape (hair, lashes), so a colour tints it instead.
         (None, Some(SlotValue::Color(c))) => {
-            m.base_color = c;
-            m.base_color_texture = None;
+            m.base_color = c.with_alpha(c.alpha() * m.base_color.alpha());
+            if m.alpha_mode == AlphaMode::Opaque {
+                m.base_color_texture = None;
+            }
         }
         (None, Some(SlotValue::Texture(h))) => {
-            m.base_color = Color::WHITE;
+            m.base_color = Color::WHITE.with_alpha(m.base_color.alpha());
             m.base_color_texture = Some(h);
         }
         (None, None) => {}
@@ -638,6 +643,21 @@ mod tests {
         let tex = textured([0; 4]).base_color_texture.unwrap();
         let out = edit_material(StandardMaterial::default(), None, Some(SlotValue::Texture(tex.clone())));
         assert_eq!((out.base_color, out.base_color_texture), (Color::WHITE, Some(tex)));
+    }
+
+    #[test]
+    fn a_colour_keeps_the_shape_of_a_cutout() {
+        let texture = Assets::<Image>::default().add(Image::default());
+        let hair =
+            |alpha_mode| StandardMaterial { base_color: Color::srgba(1.0, 1.0, 1.0, 0.5), base_color_texture: Some(texture.clone()), alpha_mode, ..default() };
+        let red = Color::srgb(1.0, 0.0, 0.0);
+        for mode in [AlphaMode::Mask(0.5), AlphaMode::Blend] {
+            let out = edit_material(hair(mode), None, Some(SlotValue::Color(red)));
+            assert_eq!((out.base_color, out.base_color_texture), (red.with_alpha(0.5), Some(texture.clone())), "{mode:?}");
+        }
+        let other = Assets::<Image>::default().add(Image::default());
+        let out = edit_material(hair(AlphaMode::Blend), None, Some(SlotValue::Texture(other.clone())));
+        assert_eq!((out.base_color, out.base_color_texture), (Color::WHITE.with_alpha(0.5), Some(other)), "another texture keeps the opacity");
     }
 
     #[test]

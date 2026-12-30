@@ -3,9 +3,7 @@
 
 use glam::{Mat3, Mat4, Quat, Vec3};
 use ragatta_core::BoneTarget;
-use ragatta_core::canonical::{
-    BoneFkError, BoneProfile, CanonicalBone, CanonicalClip, CanonicalPose, FkCheckReport, RigProfile, evaluate_canonical_world_rotations,
-};
+use ragatta_core::canonical::{BoneProfile, CanonicalBone, CanonicalClip, CanonicalPose, FkCheckReport, RigProfile};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
@@ -527,32 +525,7 @@ pub fn check_canonical_fk(skel: &ExtractedSkeleton, profile: &RigProfile, pose: 
         }
     }
     let world_mats = compute_world_matrices(&nodes, &skel.scene_roots);
-    let m_canon = Quat::from_array(profile.model_to_canonical_rot).normalize();
-    let expected_world = evaluate_canonical_world_rotations(pose);
-
-    let mut bones = Vec::new();
-    let mut max_error_deg = 0.0_f32;
-    for bone in CanonicalBone::CORE_BONES {
-        let Some(bp) = profile.bones.get(&bone) else { continue };
-        let w_eval = (m_canon * strip_rotation_only(world_mats[bp.node_index])).normalize();
-        let actual_dir = (w_eval * Vec3::from(bp.rest_direction_local)).normalize_or_zero();
-        let expected_dir = (expected_world[&bone] * bone.canonical_direction()).normalize_or_zero();
-        let dot = actual_dir.dot(expected_dir).clamp(-1.0, 1.0);
-        let err_deg = dot.acos().to_degrees();
-        if err_deg > max_error_deg {
-            max_error_deg = err_deg;
-        }
-        bones.push(BoneFkError {
-            bone,
-            node_name: bp.node_name.clone(),
-            angular_error_deg: err_deg,
-            expected_dir: expected_dir.to_array(),
-            actual_dir: actual_dir.to_array(),
-        });
-    }
-
-    let passed = profile.missing_core_bones.is_empty() && max_error_deg <= threshold_deg;
-    Ok(FkCheckReport { passed, threshold_deg, max_error_deg, missing_core_bones: profile.missing_core_bones.clone(), bones })
+    Ok(profile.fk_report(pose, threshold_deg, |bp| Some(strip_rotation_only(world_mats[bp.node_index]))))
 }
 
 /// Imports one glTF animation into a `CanonicalClip` by evaluating the source hierarchy at every keyframe timestamp.

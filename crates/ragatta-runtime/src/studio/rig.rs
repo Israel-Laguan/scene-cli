@@ -16,6 +16,14 @@ pub(super) struct RigPending;
 #[derive(Component, Clone, Default)]
 pub(super) struct SolvedContacts(pub Vec<ContactObservation>);
 
+/// How much larger than its own size a socket of the model makes a placement.
+#[derive(Component)]
+pub(super) struct SocketSize(pub(super) Vec3);
+
+/// The joints that a placement's lookAt, aimAt and contacts turn, before and after, to solve those again.
+#[derive(Component)]
+struct Solved(Vec<(Entity, Quat, Quat)>);
+
 /// Below this distance (metres) a target gives no direction.
 const DEGENERATE_M: f32 = 1e-4;
 /// lookAt passes: each re-aims from where the previous one left the last joint (a neck turn moves the head).
@@ -35,17 +43,18 @@ pub(super) fn capture_rest_gaze(world: &mut World, root: Entity) {
     world.entity_mut(root).insert(RestGaze(local));
 }
 
-fn global(world: &World, e: Entity) -> Mat4 {
+pub(super) fn global(world: &World, e: Entity) -> Mat4 {
     let local = world.get::<Transform>(e).map_or(Mat4::IDENTITY, |t| t.to_matrix());
     world.get::<ChildOf>(e).map_or(local, |c| global(world, c.parent()) * local)
 }
 
 /// The node behind canonical `joint` of the placement rooted at `root` (unmapped names are node names, as for landmarks).
-fn joint(world: &World, root: Entity, placed: &Placed, joint: &str) -> Result<Entity, RuntimeError> {
+pub(super) fn joint(world: &World, root: Entity, placed: &Placed, joint: &str) -> Result<Entity, RuntimeError> {
     let node = placed
         .bone_map
         .get(joint)
         .map(BoneTarget::node)
+        .or_else(|| placed.sockets.get(joint).map(|s| s.joint.as_str()))
         .or_else(|| {
             placed.rig_profile.as_ref().and_then(|rp| CanonicalBone::from_str_any(joint).and_then(|b| rp.bones.get(&b).map(|bp| bp.node_name.as_str())))
         })
@@ -54,6 +63,11 @@ fn joint(world: &World, root: Entity, placed: &Placed, joint: &str) -> Result<En
         .into_iter()
         .find(|&e| world.get::<Name>(e).is_some_and(|n| n.as_str() == node))
         .ok_or_else(|| RuntimeError::Asset(format!("placement `{}`: the model has no node `{node}` for joint `{joint}`", placed.id)))
+}
+
+/// Every root of the projection by its placement's id.
+pub(super) fn roots(world: &mut World) -> HashMap<String, (Entity, Placed)> {
+    world.query::<(Entity, &Placed)>().iter(world).map(|(e, p)| (p.id.clone(), (e, p.clone()))).collect()
 }
 
 /// Turns `e` about its own origin so world direction `from`, carried by `e` or a descendant, points along `to`. Solved in the
@@ -130,14 +144,17 @@ fn aim(world: &mut World, roots: &HashMap<String, (Entity, Placed)>, root: Entit
 }
 
 /// Puts the child's root on the joint: offsets in metres (or scaled by canonical bone length / head size), the child keeping its own scale and pivot.
+/// A socket of the model itself adds its own place, and gives the child the size of that part of the body.
 fn attach(world: &mut World, root: Entity, placed: &Placed, s: &Socket, child: (Entity, &Placed)) -> Result<(), RuntimeError> {
     let joint_entity = joint(world, root, placed, &s.joint)?;
     let selected_node_name = world.get::<Name>(joint_entity).map(|name| name.as_str());
-    let (_, jr, jt) = global(world, joint_entity).to_scale_rotation_translation();
+    let (js, jr, jt) = global(world, joint_entity).to_scale_rotation_translation();
+    let own = placed.sockets.get(&s.joint).filter(|_| !placed.bone_map.contains_key(&s.joint));
+    let (jr, jt) = own.map_or((jr, jt), |own| (jr * euler_deg(own.rot_deg), jt + jr * (js * Vec3::from(own.offset_m))));
     let (frame_rot, offset_vec) = match s.offset_mode {
         SocketOffsetMode::Metric => (jr, Vec3::from(s.offset_m)),
         SocketOffsetMode::BoneLength | SocketOffsetMode::HeadSize => {
-            let placement_scale = Vec3::from(placed.placement.transform.scale);
+            let placement_scale = Vec3::from(placed.placement.transform.scale) * world.get::<SocketSize>(root).map_or(Vec3::ONE, |s| s.0);
             let avg_scale = ((placement_scale.x.abs() + placement_scale.y.abs() + placement_scale.z.abs()) / 3.0).max(1e-4) * placed.unit_scale;
             let bone = CanonicalBone::from_str_any(&s.joint);
             let prof_bone = placed.rig_profile.as_ref().and_then(|profile| {
@@ -162,15 +179,23 @@ fn attach(world: &mut World, root: Entity, placed: &Placed, s: &Socket, child: (
     // T-066: the socket places a sprite; the camera still turns it.
     let rotation = world.get::<super::sprite::Billboard>(child.0).map_or(frame_rot * euler_deg(s.rot_deg), |b| b.0);
     if let Some(mut t) = world.get_mut::<Transform>(child.0) {
+        // Sockets can be placed again after a gaze, so the size counts from the placement and not from what is there.
+        let size = own.map_or(Vec3::ONE, |own| js * Vec3::from(own.scale));
+        if own.is_some() {
+            t.scale = Vec3::from(child.1.placement.transform.scale) * child.1.unit_scale * size;
+        }
         t.rotation = rotation;
-        t.translation = jt + frame_rot * offset_vec - rotation * child.1.pivot;
+        t.translation = jt + frame_rot * offset_vec - rotation * (child.1.pivot * size);
+        if own.is_some() {
+            world.entity_mut(child.0).insert(SocketSize(size));
+        }
     }
     Ok(())
 }
 
 /// Moves a placement so its lowest active foot sole reaches its floor before world-space rig targets are solved.
 fn ground(world: &mut World, root: Entity, placed: &Placed, contacts: &[ContactConstraint]) {
-    let placement_scale = Vec3::from(placed.placement.transform.scale);
+    let placement_scale = Vec3::from(placed.placement.transform.scale) * world.get::<SocketSize>(root).map_or(Vec3::ONE, |s| s.0);
     let avg_scale = ((placement_scale.x.abs() + placement_scale.y.abs() + placement_scale.z.abs()) / 3.0).max(1e-4) * placed.unit_scale;
     let sole_l = placed.rig_profile.as_ref().map_or(0.06, |p| p.sole_offset_l_m) * avg_scale;
     let sole_r = placed.rig_profile.as_ref().map_or(0.06, |p| p.sole_offset_r_m) * avg_scale;
@@ -203,7 +228,7 @@ fn solve_contacts(
     if contacts.is_empty() {
         return Ok(Vec::new());
     }
-    let placement_scale = Vec3::from(placed.placement.transform.scale);
+    let placement_scale = Vec3::from(placed.placement.transform.scale) * world.get::<SocketSize>(root).map_or(Vec3::ONE, |s| s.0);
     let avg_scale = ((placement_scale.x.abs() + placement_scale.y.abs() + placement_scale.z.abs()) / 3.0).max(1e-4) * placed.unit_scale;
     let sole_l = placed.rig_profile.as_ref().map_or(0.06, |p| p.sole_offset_l_m) * avg_scale;
     let sole_r = placed.rig_profile.as_ref().map_or(0.06, |p| p.sole_offset_r_m) * avg_scale;
@@ -264,10 +289,71 @@ fn solve_contacts(
         .collect())
 }
 
+/// Solves the placement's own constraints: contacts with the floor, lookAt, aimAt and the other contacts.
+fn solve(world: &mut World, roots: &HashMap<String, (Entity, Placed)>, root: Entity, placed: &Placed) -> Result<(), RuntimeError> {
+    let p = &placed.placement;
+    let limbs = p.contacts.iter().flat_map(|c| <[&str; 3]>::from(c.limb.chain_bones()));
+    let names = p.look_at.iter().flat_map(|l| &l.joints).chain(p.aim_at.iter().map(|a| &a.joint)).map(String::as_str).chain(limbs);
+    let before: Vec<_> = names.filter_map(|n| joint(world, root, placed, n).ok()).filter_map(|e| Some((e, world.get::<Transform>(e)?.rotation))).collect();
+    if !placed.placement.contacts.is_empty() {
+        ground(world, root, placed, &placed.placement.contacts);
+    }
+    if let Some(l) = &placed.placement.look_at {
+        look(world, roots, root, placed, l)?;
+    }
+    if let Some(a) = &placed.placement.aim_at {
+        aim(world, roots, root, placed, a)?;
+    }
+    if !placed.placement.contacts.is_empty() {
+        let solved = solve_contacts(world, roots, root, placed, &placed.placement.contacts)?;
+        world.entity_mut(root).insert(SolvedContacts(solved));
+    }
+    if !before.is_empty() {
+        let turns = before.into_iter().map(|(e, turn)| (e, turn, turn_at(world, e))).collect();
+        world.entity_mut(root).insert(Solved(turns));
+    }
+    Ok(())
+}
+
+fn turn_at(world: &World, e: Entity) -> Quat {
+    world.get::<Transform>(e).map_or(Quat::IDENTITY, |t| t.rotation)
+}
+
+fn set_turn(world: &mut World, e: Entity, turn: Quat) {
+    if let Some(mut t) = world.get_mut::<Transform>(e) {
+        t.rotation = turn;
+    }
+}
+
+/// Solves a placement's constraints again from where it is now. What its score turned since the last time stays on top, and the
+/// joints in `kept` stay as they are.
+fn solve_again(
+    world: &mut World,
+    roots: &HashMap<String, (Entity, Placed)>,
+    root: Entity,
+    placed: &Placed,
+    kept: &std::collections::HashSet<Entity>,
+) -> Result<(), RuntimeError> {
+    let Some(last) = world.entity_mut(root).take::<Solved>() else { return Ok(()) };
+    let now: Vec<_> = last.0.iter().map(|(e, _, solved)| (*e, *solved, turn_at(world, *e))).collect();
+    for (e, before, _) in last.0 {
+        set_turn(world, e, before);
+    }
+    solve(world, roots, root, placed)?;
+    // Read all first: a joint can be in the list twice.
+    let turns: Vec<_> = now
+        .into_iter()
+        .filter(|(e, solved, now)| solved != now || kept.contains(e))
+        .map(|(e, solved, now)| (e, if kept.contains(&e) { now } else { (now * solved.inverse() * turn_at(world, e)).normalize() }))
+        .collect();
+    turns.into_iter().for_each(|(e, turn)| set_turn(world, e, turn));
+    Ok(())
+}
+
 /// Solves every projected placement's lookAt, then aimAt, then moves its socketed children, in dependency order.
 /// A socket whose child is not projected (hidden, or outside a silhouette pass) is skipped.
 pub(super) fn apply(world: &mut World) -> Result<(), RuntimeError> {
-    let roots: HashMap<String, (Entity, Placed)> = world.query::<(Entity, &Placed)>().iter(world).map(|(e, p)| (p.id.clone(), (e, p.clone()))).collect();
+    let roots = roots(world);
     let placements: Vec<&Placement> = roots.values().map(|(_, p)| &p.placement).collect();
     let ids: Vec<String> = order(placements).map_err(RuntimeError::Asset)?.into_iter().map(str::to_string).collect();
     let subset = world.remove_resource::<super::effects::RigSubset>();
@@ -276,22 +362,30 @@ pub(super) fn apply(world: &mut World) -> Result<(), RuntimeError> {
             continue;
         }
         let (root, placed) = &roots[&id];
-        if !placed.placement.contacts.is_empty() {
-            ground(world, *root, placed, &placed.placement.contacts);
-        }
-        if let Some(l) = &placed.placement.look_at {
-            look(world, &roots, *root, placed, l)?;
-        }
-        if let Some(a) = &placed.placement.aim_at {
-            aim(world, &roots, *root, placed, a)?;
-        }
-        if !placed.placement.contacts.is_empty() {
-            let solved = solve_contacts(world, &roots, *root, placed, &placed.placement.contacts)?;
-            world.entity_mut(*root).insert(SolvedContacts(solved));
-        }
+        solve(world, &roots, *root, placed)?;
         for s in &placed.placement.sockets {
             if let Some((child, cp)) = roots.get(&s.placement_id) {
                 attach(world, *root, placed, s, (*child, cp))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Puts the socketed children where the joints of `moved` are now, and solves their own constraints again from there. The joints
+/// in `kept` belong to scores alone.
+pub(super) fn follow(world: &mut World, moved: &std::collections::HashSet<String>, kept: &std::collections::HashSet<Entity>) -> Result<(), RuntimeError> {
+    let roots = roots(world);
+    let placements: Vec<&Placement> = roots.values().map(|(_, p)| &p.placement).collect();
+    let ids: Vec<String> = order(placements).map_err(RuntimeError::Asset)?.into_iter().map(str::to_string).collect();
+    let mut moved = moved.clone();
+    for id in ids.iter().filter(|id| roots.contains_key(*id)) {
+        let (root, placed) = &roots[id];
+        for s in placed.placement.sockets.iter().filter(|_| moved.contains(id)).collect::<Vec<_>>() {
+            if let Some((child, cp)) = roots.get(&s.placement_id) {
+                attach(world, *root, placed, s, (*child, cp))?;
+                moved.insert(s.placement_id.clone());
+                solve_again(world, &roots, *child, cp, kept)?;
             }
         }
     }
@@ -319,6 +413,7 @@ mod tests {
             forward: Vec3::Z,
             bone_map: bones.iter().map(|(b, n)| (b.to_string(), BoneTarget::Node(n.to_string()))).collect(),
             rig_profile: None,
+            sockets: Default::default(),
             unit_scale: 1.0,
             placement,
         }

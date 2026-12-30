@@ -153,6 +153,14 @@ pub struct UpsertAssemblyTool {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct FitGarmentsTool {
+    /// The library asset of the body.
+    pub id: String,
+    #[serde(flatten)]
+    pub fit: FitGarmentsReq,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct SetAssemblyChoiceTool {
     /// The placement.
     pub id: String,
@@ -273,14 +281,14 @@ impl RagattaMcp {
     }
 
     #[tool(
-        description = "Instantiate a library asset into the active scene (asset_id, transform, pose_or_anim, material_overrides, morph_weights?, pose_variation?). morph_weights { name: weight } sets named (or target<index>) morph target weights on base and rebound garment meshes. pose_variation { seed, maxDeg, joints } adds seeded per-axis Euler offsets (degrees, canonical bone names) on top of the pose or clip, drawn from the seed and the placement id. A material_overrides #RRGGBB value replaces a textured slot's texture; a file path sets the texture. For a builtin:sprite set material_overrides.color to a PNG and scale [w,h,1] to its size in metres; it always faces the capture camera (its rotation is ignored)."
+        description = "Instantiate a library asset into the active scene (asset_id, transform, pose_or_anim, material_overrides, morph_weights?, pose_variation?, score?). morph_weights { name: weight } sets named (or target<index>) morph target weights on base and rebound garment meshes. pose_variation { seed, maxDeg, joints } adds seeded per-axis Euler offsets (degrees, canonical bone names) on top of the pose or clip, drawn from the seed and the placement id. A material_overrides #RRGGBB value replaces a textured slot's texture; a file path sets the texture. For a builtin:sprite set material_overrides.color to a PNG and scale [w,h,1] to its size in metres; it always faces the capture camera (its rotation is ignored). score { data, timeSec?, seed? } plays silent acting on top of the pose and its keys: `data` is a score document of version 1, 2 or 3 (expression, viseme and gaze tracks at 30 fps, visemes in seconds, gestures, look), kept as written; a cut plays it from timeSec, and a photo shows it at timeSec."
     )]
     async fn add_placement(&self, Parameters(r): Parameters<AddPlacementReq>) -> Result<CallToolResult, ErrorData> {
         out(self.svc.add_placement(r))
     }
 
     #[tool(
-        description = "Edit a base placement transform, pose, visibility, materials, morph_weights or pose_variation. morph_weights { name: weight } replaces the placement's morph target weights on base and rebound garment meshes ({} clears them; omitted leaves them unchanged). anim_time_sec alone seeks its current clip in seconds modulo duration. Static or frozen poses cannot be sought. pose_variation { seed, maxDeg (0..=180), joints (canonical bones) } sets seeded per-axis Euler offsets drawn from the seed and the placement id, added to its group's and layered on the pose or clip without changing clip time; null clears it. sockets [{ joint, placementId, offsetM?, rotDeg? }] attach other placements to this one's joints (canonical bone names, offsets in metres along the joint's axes; [] removes them). look_at { target: [x,y,z] | \"placement:bone\", joints? (default [neck, head]), weight? (0..=1) } turns the head chain toward the target; aim_at { joint, target, axis? (+X..-Z, default +Y) } points one bone's axis at it. Both apply after the pose, variation and clip and never move the body; null clears them. Unknown placements or joints, and dependency cycles, are rejected. A socketed builtin:sprite follows the joint but keeps facing the camera."
+        description = "Edit a base placement transform, pose, visibility, materials, morph_weights or pose_variation. morph_weights { name: weight } replaces the placement's morph target weights on base and rebound garment meshes ({} clears them; omitted leaves them unchanged). anim_time_sec alone seeks its current clip in seconds modulo duration. Static or frozen poses cannot be sought. pose_variation { seed, maxDeg (0..=180), joints (canonical bones) } sets seeded per-axis Euler offsets drawn from the seed and the placement id, added to its group's and layered on the pose or clip without changing clip time; null clears it. sockets [{ joint, placementId, offsetM?, rotDeg? }] attach other placements to this one's joints (canonical bone names, offsets in metres along the joint's axes; [] removes them). look_at { target: [x,y,z] | \"placement:bone\", joints? (default [neck, head]), weight? (0..=1) } turns the head chain toward the target; aim_at { joint, target, axis? (+X..-Z, default +Y) } points one bone's axis at it. Both apply after the pose, variation and clip and never move the body; null clears them. Unknown placements or joints, and dependency cycles, are rejected. A socketed builtin:sprite follows the joint but keeps facing the camera. A socket's joint can also be a place that the model's tag declares (hand_r, hand_l, head_top). score { data, timeSec?, seed? } plays silent acting on top of the pose and its keys: `data` is a score document of version 1, 2 or 3 (expression, viseme and gaze tracks at 30 fps, visemes in seconds, gestures, look), kept as written; a cut plays it from timeSec, and a photo shows it at timeSec; null clears it. capture_still warns with scoreNotPlayed about what a model cannot play."
     )]
     async fn update_placement(&self, Parameters(r): Parameters<UpdatePlacementTool>) -> Result<CallToolResult, ErrorData> {
         out(self.svc.update_placement(r.id, r.update))
@@ -474,6 +482,13 @@ impl RagattaMcp {
     )]
     async fn upsert_assembly(&self, Parameters(r): Parameters<UpsertAssemblyTool>) -> Result<CallToolResult, ErrorData> {
         out(self.svc.upsert_assembly(r.id, r.assembly))
+    }
+
+    #[tool(
+        description = "Dress a tagged humanoid with garment files made for it (id = library asset id, garments: [path], provenance {author, sourceUrl, version, license}). The tags of the files name the slot, the variant and the body regions that the garment hides; the real joints and inverse binds of both files decide whether it fits. Adds to the asset's assembly in the active scene, as upsert_assembly does. The first variant of a slot is worn until set_assembly_choice picks another. One garment that does not fit changes nothing. Undoable."
+    )]
+    async fn fit_garments(&self, Parameters(r): Parameters<FitGarmentsTool>) -> Result<CallToolResult, ErrorData> {
+        self.blocking(move |s| s.fit_garments(r.id, r.fit)).await
     }
 
     #[tool(

@@ -30,6 +30,8 @@ pub(super) struct PendingGltf {
     pub(super) key_nodes: Vec<String>,
     /// Canonical pose/clip evaluated to absolute raw local rotations per node name (T-091/T-092).
     pub(super) canonical_pose: Option<BTreeMap<String, Quat>>,
+    /// The shared pose behind `canonical_pose`, with its variation, to measure how well the rig takes it.
+    pub(super) wanted: Option<(ragatta_core::CanonicalPose, ragatta_core::RigProfile)>,
     /// Pelvis node name + local translation delta for canonical root motion (T-092).
     pub(super) canonical_root_delta: Option<(String, Vec3)>,
 }
@@ -77,7 +79,7 @@ pub(super) fn spawn(
     } else {
         None
     };
-    let (canonical_pose, canonical_root_delta) = if let Some(cpose) = canonical_resolved {
+    let (canonical_pose, canonical_root_delta, wanted) = if let Some(mut cpose) = canonical_resolved {
         let profile = a.rig_profile.as_ref().ok_or_else(|| RuntimeError::Asset(format!("asset `{}` has no rigProfile for canonical playback", a.id)))?;
         let var = scene.pose_variation(p);
         let mut raw_map = BTreeMap::new();
@@ -85,6 +87,7 @@ pub(super) fn spawn(
             let mut q = cpose.rotations.get(&bone).map(|arr| Quat::from_array(*arr).normalize()).unwrap_or(Quat::IDENTITY);
             if let Some(euler) = var.get(bone.crosswalk_name()) {
                 q = (q * euler_deg(*euler)).normalize();
+                cpose.rotations.insert(bone, q.to_array());
             }
             if let Some(q_raw) = profile.to_raw_local_rotation(bone, q) {
                 raw_map.insert(bp.node_name.clone(), q_raw);
@@ -94,9 +97,9 @@ pub(super) fn spawn(
             .bones
             .get(&ragatta_core::CanonicalBone::Pelvis)
             .and_then(|bp| profile.root_translation_in_parent(cpose.root_translation_hip_units).map(|d| (bp.node_name.clone(), d)));
-        (Some(raw_map), root_delta)
+        (Some(raw_map), root_delta, Some((cpose, profile.clone())))
     } else {
-        (None, None)
+        (None, None, None)
     };
     // A baked clip to show: the placement's own, or a pose's `sourceClip` (T-051): frozen at `sampleTimeSec`, else at the
     // placement's `animTimeSec`, which `state_at` advances through a cut. The glTF animation index is looked up by name (B-014).
@@ -211,6 +214,7 @@ pub(super) fn spawn(
             face,
             key_nodes,
             canonical_pose,
+            wanted,
             canonical_root_delta,
         },
         Placed {
@@ -357,15 +361,18 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
             morph_weights,
             face,
             canonical_pose,
+            wanted,
             canonical_root_delta,
             ..
         } = pending;
+        world.entity_mut(root).insert(Applied { retry: retry.clone(), entities: all.clone() });
         // Reset first: it rewrites every joint Transform, which would undo the node placement and root offset below if one is a joint.
         if bind_reset {
             super::bind::reset_to_bind_pose(world, &all);
         }
         // Before any pose or clip lands: lookAt measures its head turn from the rest gaze.
         super::rig::capture_rest_gaze(world, root);
+        super::performance::capture_rest(world, root, &all);
 
         // A rigged projection also waits on a clip without overrides: the rig pass must read (and may write) evaluated joints,
         // and the dropped player can no longer overwrite lookAt/aimAt rotations.
@@ -418,6 +425,11 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
                     t.translation += *delta;
                 }
             }
+        }
+        if let Some((pose, profile)) = &wanted {
+            super::tags::measure_pose(world, root, &all, pose, profile);
+        }
+        for &e in &all {
             let joint = world.get::<Name>(e).and_then(|n| pose.get(n.as_str())).copied();
             if let (Some(r), Some(mut t)) = (joint.filter(|_| !layer), world.get_mut::<Transform>(e)) {
                 t.rotation *= r;
@@ -431,6 +443,7 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
         }
         restyle(world, &all, &colors, mask);
         super::assembly::toggle_nodes(world, &all, &assembly);
+        super::assembly::pick_hands(world, &all, &assembly);
         if !assembly.skins.is_empty() {
             all_done = false;
             super::assembly::spawn_garments(world, root, &assembly, &colors, mask, &morph_weights);
@@ -439,11 +452,44 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
     if let Some(e) = first_error {
         return Err(e);
     }
+    // A model whose instance was replaced after its turn lost its pose, and its garments are bound to joints that are gone.
+    if all_done && restart_replaced(world) {
+        return Ok(false);
+    }
     // T-057/T-062: once every pose and clip is in the joints, solve constraints and sockets (once per projection).
     if all_done && world.remove_resource::<super::rig::RigPending>().is_some() {
-        super::rig::apply(world)?;
+        super::performance::play(world)?;
     }
     Ok(all_done)
+}
+
+/// What was applied to a placement, and the entities that it was applied to.
+#[derive(Component)]
+struct Applied {
+    retry: Box<PendingGltf>,
+    entities: Vec<Entity>,
+}
+
+/// Queues every placement again whose scene instance was replaced since. True if there was one.
+fn restart_replaced(world: &mut World) -> bool {
+    let all: Vec<_> = world.query::<(Entity, &Applied)>().iter(world).map(|(e, a)| (e, a.entities.iter().any(|&e| world.get_entity(e).is_err()))).collect();
+    let replaced: Vec<_> = all.into_iter().filter(|(_, gone)| *gone).map(|(e, _)| e).collect();
+    let mut unsolved = std::collections::HashSet::new();
+    for &root in &replaced {
+        let applied = world.entity_mut(root).take::<Applied>().expect("queried");
+        world.entity_mut(root).insert(*applied.retry);
+        unsolved.extend(world.get::<Placed>(root).filter(|p| effects::constrained(&p.placement)).map(|p| p.id.clone()));
+    }
+    if !unsolved.is_empty() {
+        if !world.contains_resource::<rig::RigPending>() {
+            // The rig pass was over: solve these placements again, and no other.
+            world.insert_resource(rig::RigPending);
+            world.insert_resource(effects::RigSubset(unsolved));
+        } else if let Some(mut pending) = world.get_resource_mut::<effects::RigSubset>() {
+            pending.0.extend(unsolved);
+        }
+    }
+    !replaced.is_empty()
 }
 
 /// Sets named (or `target<index>`) morph target weights on every morphed mesh under `entities` (T-089).
@@ -528,7 +574,8 @@ pub(super) fn restyle(world: &mut World, entities: &[Entity], colors: &BTreeMap<
     }
 }
 
-/// The edited copy of a slot's material. B-021: a `#` colour replaces the texture (it does not tint it); a texture file is
+/// The edited copy of a slot's material. B-021: a `#` colour replaces the texture of an opaque
+/// material (it does not tint it); a texture file is
 /// shown as is on a white base; the mask colour replaces both, unlit.
 fn edit_material(mut m: StandardMaterial, mask: Option<Color>, value: Option<SlotValue>) -> StandardMaterial {
     match (mask, value) {
@@ -537,12 +584,15 @@ fn edit_material(mut m: StandardMaterial, mask: Option<Color>, value: Option<Slo
             m.base_color_texture = None;
             m.unlit = true;
         }
+        // The texture of a cutout or a blended material holds the shape (hair, lashes), so a colour tints it instead.
         (None, Some(SlotValue::Color(c))) => {
-            m.base_color = c;
-            m.base_color_texture = None;
+            m.base_color = c.with_alpha(c.alpha() * m.base_color.alpha());
+            if m.alpha_mode == AlphaMode::Opaque {
+                m.base_color_texture = None;
+            }
         }
         (None, Some(SlotValue::Texture(h))) => {
-            m.base_color = Color::WHITE;
+            m.base_color = Color::WHITE.with_alpha(m.base_color.alpha());
             m.base_color_texture = Some(h);
         }
         (None, None) => {}
@@ -575,6 +625,61 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_replaced_model_joins_the_rig_pass_that_is_waiting() {
+        let mut world = World::new();
+        let gone = world.spawn_empty().id();
+        world.entity_mut(gone).despawn();
+        let placement: Placement = serde_json::from_value(serde_json::json!({"id": "a", "assetId": "A", "lookAt": {"target": [0, 1, 1]}})).unwrap();
+        let retry = PendingGltf {
+            handle: UntypedHandle::Uuid { type_id: std::any::TypeId::of::<WorldAsset>(), uuid: bevy::asset::uuid::Uuid::nil() },
+            source_node: None,
+            pose: BTreeMap::new(),
+            root_offset: [0.0; 3],
+            colors: BTreeMap::new(),
+            mask: None,
+            bind_reset: false,
+            tags: vec![],
+            clip: None,
+            rigged: true,
+            assembly: Default::default(),
+            morph_weights: BTreeMap::new(),
+            face: BTreeMap::new(),
+            key_nodes: vec![],
+            canonical_pose: None,
+            wanted: None,
+            canonical_root_delta: None,
+        };
+        let placed = Placed {
+            id: "a".into(),
+            landmarks: vec![],
+            pivot: Vec3::ZERO,
+            forward: Vec3::Z,
+            bone_map: BTreeMap::new(),
+            rig_profile: None,
+            sockets: BTreeMap::new(),
+            unit_scale: 1.0,
+            placement,
+        };
+        let lose = |world: &mut World| {
+            world.spawn((Applied { retry: Box::new(retry.clone()), entities: vec![gone] }, placed.clone()));
+            assert!(restart_replaced(world) && !restart_replaced(world));
+        };
+        let subset = |world: &World| world.get_resource::<effects::RigSubset>().map(|s| s.0.iter().cloned().collect::<std::collections::BTreeSet<_>>());
+        // Another placement waits already.
+        world.insert_resource(rig::RigPending);
+        world.insert_resource(effects::RigSubset(["b".to_string()].into()));
+        lose(&mut world);
+        assert_eq!(subset(&world), Some(["a", "b"].map(String::from).into()));
+        // A pass for everything has no list, and needs none.
+        world.remove_resource::<effects::RigSubset>();
+        lose(&mut world);
+        assert_eq!(subset(&world), None);
+        world.remove_resource::<rig::RigPending>();
+        lose(&mut world);
+        assert_eq!(subset(&world), Some(["a".to_string()].into()));
+    }
+
+    #[test]
     fn a_colour_replaces_dark_and_light_textures_alike() {
         let mut images = Assets::<Image>::default();
         let mut textured = |rgba: [u8; 4]| StandardMaterial {
@@ -597,6 +702,21 @@ mod tests {
         let tex = textured([0; 4]).base_color_texture.unwrap();
         let out = edit_material(StandardMaterial::default(), None, Some(SlotValue::Texture(tex.clone())));
         assert_eq!((out.base_color, out.base_color_texture), (Color::WHITE, Some(tex)));
+    }
+
+    #[test]
+    fn a_colour_keeps_the_shape_of_a_cutout() {
+        let texture = Assets::<Image>::default().add(Image::default());
+        let hair =
+            |alpha_mode| StandardMaterial { base_color: Color::srgba(1.0, 1.0, 1.0, 0.5), base_color_texture: Some(texture.clone()), alpha_mode, ..default() };
+        let red = Color::srgb(1.0, 0.0, 0.0);
+        for mode in [AlphaMode::Mask(0.5), AlphaMode::Blend] {
+            let out = edit_material(hair(mode), None, Some(SlotValue::Color(red)));
+            assert_eq!((out.base_color, out.base_color_texture), (red.with_alpha(0.5), Some(texture.clone())), "{mode:?}");
+        }
+        let other = Assets::<Image>::default().add(Image::default());
+        let out = edit_material(hair(AlphaMode::Blend), None, Some(SlotValue::Texture(other.clone())));
+        assert_eq!((out.base_color, out.base_color_texture), (Color::WHITE.with_alpha(0.5), Some(other)), "another texture keeps the opacity");
     }
 
     #[test]

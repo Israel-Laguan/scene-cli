@@ -1,4 +1,5 @@
 //! Which morph target plays which channel, whatever convention its name follows, and what a face cannot do.
+pub use crate::channels::{BOTH_EYES, base, covers, parts};
 use crate::channels::{EXPRESSIONS, GAZE, VISEMES};
 use crate::rig::RigProfile;
 use serde::Serialize;
@@ -73,9 +74,6 @@ const SRANIPAL: &str = "Cheek_Puff_Left=CheekPuff Cheek_Puff_Right=CheekPuff Eye
 
 /// The extra shapes of the Rocketbox heads, without their number.
 const HEADBOX: &str = "L_Jaw=JawLeft R_Jaw=JawRight JawOut=JawForward MouthInflated=CheekPuff MouthSmile=MouthSmile* TongueOut=TongueOut";
-
-/// Shapes that turn both eyes sideways, with the shapes for each eye that do the same.
-pub const BOTH_EYES: [(&str, [&str; 2]); 2] = [("EyeLookLeft", ["EyeLookOutLeft", "EyeLookInRight"]), ("EyeLookRight", ["EyeLookInLeft", "EyeLookOutRight"])];
 
 /// A name without a leading `XX_12_`.
 fn unnumbered<'a>(name: &'a str, prefix: &str) -> Option<&'a str> {
@@ -158,15 +156,6 @@ pub fn known(name: &str) -> Option<(System, String)> {
         .or_else(|| find(System::Headbox, unnumbered(short, "HB_").and_then(|n| listed(HEADBOX, n))))
 }
 
-/// A channel without its side.
-pub fn base(channel: &str) -> &str {
-    // Whole directions, not one side of something.
-    if matches!(channel, "JawLeft" | "JawRight" | "MouthLeft" | "MouthRight" | "EyeLookLeft" | "EyeLookRight") {
-        return channel;
-    }
-    channel.strip_suffix("Left").or_else(|| channel.strip_suffix("Right")).unwrap_or(channel)
-}
-
 /// Aliases for the morphs that the profile does not name. A model can carry the same shape in several conventions, and playing
 /// two of them would move the face twice. So each channel gets the best convention that has it, and the rest keep their names.
 pub fn aliases<'a>(names: impl IntoIterator<Item = &'a str>, profile: &RigProfile) -> BTreeMap<String, String> {
@@ -231,17 +220,6 @@ pub struct FaceProfile {
     /// Morphs that play only by their own name.
     pub unmapped: Vec<String>,
     pub expressions: BTreeMap<&'static str, Expression>,
-}
-
-/// Whether an expression moves something for a channel: the channel itself or either side of it. A shape without a side does not
-/// play what an expression has on one side only.
-pub fn covers(has: impl Fn(&str) -> bool, channel: &str) -> bool {
-    has(channel) || ["Left", "Right"].iter().any(|side| has(&format!("{channel}{side}")))
-}
-
-/// The unscaled parts of an expression as (channel, weight).
-pub fn parts(spec: &'static str) -> impl Iterator<Item = (&'static str, f32)> {
-    spec.split_whitespace().filter_map(|pair| pair.split_once('=')).filter_map(|(k, v)| Some((k, v.parse().ok()?)))
 }
 
 impl FaceProfile {

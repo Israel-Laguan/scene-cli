@@ -28,9 +28,13 @@ Every mesh uses the 17 joints of the [canonical rig](../../docs/canonical-rig.md
 
 ## Use one in a scene
 
-Import a body with `import_asset`, then dress it with `upsert_assembly`. Give each garment as a `skin` component with a file from the same body and package. The runtime rebinds it by joint name and refuses inverse binds that differ by more than 0.001. Tags do not hide regions by themselves. Declare each region under `bodyRegions` and name it in `hideRegions` of the garment. A region is a list of `{mesh, primitive, vertices}`: the index of its mesh in the file, primitive 0, and every vertex number from 0 up to the `count` of its `POSITION` accessor.
+Import a body with `import_asset`, then dress it with `fit_garments` and files from the same body and package. The tags name the slot and the variant. The joints and inverse binds of both files decide whether it fits, within 0.001. `upsert_assembly` does the same by hand, with each garment as a `skin` component.
 
-A high-poly body has two pairs of hands in the same place, `body_hands` and `body_hands_fingers`, and shows both at first. Pick one with a slot of `node` components, each with the `provenance` that garments also need:
+A worn garment hides the meshes that its `hide_body_regions` name, and they are back when it is gone. For a body without such meshes, declare regions under `bodyRegions` and name them in `hideRegions` of the garment. A region is a list of `{mesh, primitive, vertices}`.
+
+A socket of a placement can use a name from the tag as its joint: `hand_r`, `hand_l` or `head_top`. The prop then gets the place and the size that suit this body.
+
+A high-poly body has two pairs of hands in the same place, `body_hands` and `body_hands_fingers`. The plain one shows. To choose, make a slot of `node` components, each with the `provenance` that garments also need:
 
 ```json
 "hands": {"variants": {

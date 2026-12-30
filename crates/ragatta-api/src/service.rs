@@ -76,7 +76,7 @@ mod poses;
 mod scene;
 mod sheet;
 pub use actions::UpsertActionReq;
-pub use assembly::{SetAssemblyChoiceReq, SetLicenseAllowlistReq};
+pub use assembly::{FitGarmentsReq, SetAssemblyChoiceReq, SetLicenseAllowlistReq};
 pub use authoring::*;
 pub use canonical::{CheckCanonicalFkReq, ImportCanonicalClipReq, RebakeCharacterReq, SetPlacementAssetReq, UpsertCanonicalPoseReq};
 pub use capture::CaptureStillReq;
@@ -183,6 +183,8 @@ pub struct AddPlacementReq {
     pub morph_weights: BTreeMap<String, f32>,
     /// Seeded joint offsets layered on the pose or clip: `{ seed, maxDeg, joints }` (degrees, canonical bone names).
     pub pose_variation: Option<PoseVariation>,
+    /// Silent acting on top of the pose: `{ data, timeSec?, seed? }`, where `data` is a score of version 1, 2 or 3.
+    pub score: Option<Acting>,
 }
 
 /// Keeps an explicit `null` apart from an omitted field: omitted is `None`, `null` is `Some(None)`.
@@ -212,6 +214,9 @@ pub struct UpdatePlacementReq {
     /// `{ joint, target: [x,y,z] | "placement:bone", axis? (+X..-Z, default +Y) }`, or `null` to clear.
     #[serde(default, deserialize_with = "present")]
     pub aim_at: Option<Option<AimAt>>,
+    /// Silent acting on top of the pose: `{ data, timeSec?, seed? }`, where `data` is a score of version 1, 2 or 3, or `null` to clear.
+    #[serde(default, deserialize_with = "present")]
+    pub score: Option<Option<Acting>>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -271,6 +276,9 @@ fn placement_patch_diffs(state: &AppState, scene_id: &str, id: &str, r: UpdatePl
     }
     if let Some(weights) = r.morph_weights {
         diffs.push(Diff::SetMorphWeights { scene_id: scene_id.to_owned(), placement_id: id.to_owned(), weights });
+    }
+    if let Some(score) = r.score {
+        diffs.push(Diff::SetScore { scene_id: scene_id.to_owned(), placement_id: id.to_owned(), score });
     }
     Ok(diffs)
 }
@@ -797,6 +805,7 @@ impl Service {
             look_at: None,
             aim_at: None,
             contacts: vec![],
+            score: r.score,
         };
         let effects = self.dispatch_with(|state| {
             let scene_id = state.active_scene_id.clone().ok_or(ReconcileError::NoActiveScene)?;

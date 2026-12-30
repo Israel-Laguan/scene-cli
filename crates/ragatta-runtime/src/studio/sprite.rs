@@ -134,9 +134,10 @@ fn matte_of(world: &mut World, texture: &Handle<Image>, file: &std::path::Path) 
 /// calls this each frame, so sprites follow the orbit view between projections; a capture is already built facing its camera.
 pub fn face(world: &mut World, cam: &CameraDef) {
     let q = camera_rotation(cam);
-    for (mut t, mut b, placed) in world.query::<(&mut Transform, &mut Billboard, &Placed)>().iter_mut(world) {
+    for (mut t, mut b, placed, size) in world.query::<(&mut Transform, &mut Billboard, &Placed, Option<&super::rig::SocketSize>)>().iter_mut(world) {
         if b.0 != q {
-            t.translation += b.0 * placed.pivot - q * placed.pivot;
+            let pivot = placed.pivot * size.map_or(Vec3::ONE, |s| s.0);
+            t.translation += b.0 * pivot - q * pivot;
             (t.rotation, b.0) = (q, q);
         }
     }
@@ -165,6 +166,7 @@ mod tests {
             forward: Vec3::Z,
             bone_map: Default::default(),
             rig_profile: None,
+            sockets: Default::default(),
             unit_scale: 1.0,
             placement: p,
         };
@@ -177,6 +179,13 @@ mod tests {
         let t = *world.get::<Transform>(e).unwrap();
         assert_eq!(t.rotation, camera_rotation(&turned));
         assert!((t.translation + t.rotation * Vec3::new(0.0, -0.3, 0.0) - anchor).length() < 1e-5, "the pivot point stays where it was put");
+        // A socket of the model can make it smaller, and its pivot with it.
+        let small = Vec3::splat(0.5);
+        let pivot = small * Vec3::new(0.0, -0.3, 0.0);
+        world.entity_mut(e).insert((Transform::from_translation(anchor - q0 * pivot).with_rotation(q0), Billboard(q0), super::super::rig::SocketSize(small)));
+        face(&mut world, &turned);
+        let t = *world.get::<Transform>(e).unwrap();
+        assert!((t.translation + t.rotation * pivot - anchor).length() < 1e-5, "so does the pivot of a smaller one");
     }
 
     #[test]

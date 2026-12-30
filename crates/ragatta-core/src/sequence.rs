@@ -8,6 +8,7 @@
 //! becomes the requested time plus `frame / fps` of the scene. When an anchor whose selection plays a clip sets its own
 //! `animTimeSec`, the clip time instead interpolates between the anchor samples (an omitted one falls back to the base time)
 //! and gets no frame offset. A sample on a non-playing selection, or on the end anchor of a one-frame cut, is ignored.
+//! A score (`performance.rs`) plays with the cut, whatever the pose does: its `timeSec` becomes its own plus `frame / fps`.
 //! Timeline beats (`beat.rs`) are applied last, so they act on the interpolated frame: paths first, then camera follow (world space,
 //! group transforms included), then shake.
 //! shortcut: linear easing and component-wise Euler lerp (no shortest-arc), upgrade when a cut needs ease-in/out or a >180 degree turn.
@@ -174,6 +175,9 @@ pub fn state_at(state: &AppState, cut_id: &str, frame: u32) -> Result<AppState, 
         let is_clip = p.pose_or_anim.as_ref().is_some_and(|id| library.get(&p.asset_id).is_some_and(|a| src.plays_clip(a, id)));
         if is_clip && !sampled.contains(&p.id) {
             p.anim_time_sec = Some(p.anim_time_sec.unwrap_or(0.0) + frame as f32 / fps);
+        }
+        if let Some(score) = &mut p.score {
+            score.time_sec += frame as f32 / fps;
         }
     }
     for (id, light) in &mut scene.lights {

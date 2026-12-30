@@ -1,9 +1,11 @@
 //! The capture contract shared by the renderer and its callers. No Bevy or GPU dependencies,
 //! so `ragatta-api` and tests can compile and run without building the renderer.
 
+pub mod acting;
 pub mod blob;
 pub mod canonical;
 pub mod character;
+pub mod fitting;
 pub mod frame;
 pub mod ingest;
 pub mod rebake;

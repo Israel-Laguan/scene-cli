@@ -110,6 +110,29 @@ impl RigProfile {
     }
 }
 
+/// What a score needs to know about the model.
+impl il_teatrino_core::performance::Names for RigProfile {
+    fn channel<'a>(&'a self, name: &'a str) -> &'a str {
+        Self::channel(self, name)
+    }
+    fn hand_of(&self, joint: &str) -> Option<usize> {
+        match self.bone(joint)? {
+            Bone::Hand => Some(usize::from(joint.ends_with('R'))),
+            Bone::Finger { left, .. } => Some(usize::from(!left)),
+            _ => None,
+        }
+    }
+    fn finger(&self, hand: usize, digit: usize) -> Option<&[String; 3]> {
+        self.fingers.get(&format!("{}.{}", DIGITS[digit], ["L", "R"][hand]))
+    }
+    fn eyes(&self) -> Option<&[String; 2]> {
+        self.eyes.as_ref()
+    }
+    fn exclusive(&self) -> &[Vec<String>] {
+        &self.exclusive_groups
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

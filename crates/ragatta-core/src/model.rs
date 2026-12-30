@@ -321,6 +321,9 @@ pub struct AssetDef {
     /// Auto-generated canonical rig profile (T-091); optional for backward compatibility.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rig_profile: Option<crate::canonical::RigProfile>,
+    /// Places for props that the model's own tag names, such as `hand_r`. A placement's socket can use the name as its joint.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub model_sockets: BTreeMap<String, crate::rig::ModelSocket>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -368,6 +371,9 @@ pub struct Placement {
     /// Persistent hand/foot contact constraints solved via grounding + 2-bone IK (F-036).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub contacts: Vec<crate::rig::ContactConstraint>,
+    /// Silent acting on top of the pose and its keys.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub score: Option<crate::performance::Acting>,
 }
 
 /// A named transform that holds placements (one level deep: groups do not nest).

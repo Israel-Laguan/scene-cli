@@ -56,7 +56,8 @@ impl CaptureStillReq {
 fn dependency_warnings(state: &AppState) -> Vec<Value> {
     let mut warnings = Vec::new();
     let Some(scene) = state.active_scene() else { return warnings };
-    for p in state.effective_placements().into_iter().filter(|p| p.visible) {
+    let all = state.effective_placements();
+    for p in all.iter().filter(|p| p.visible) {
         let mut warn = |reason: &str, value: &str| {
             warnings.push(json!({"placementId":p.id,"assetId":p.asset_id,"reason":reason,"value":value}));
         };
@@ -74,6 +75,9 @@ fn dependency_warnings(state: &AppState) -> Vec<Value> {
             && !scene.pose_ids(asset).any(|known| known == id)
         {
             warn("missingPoseOrClip", id);
+        }
+        for problem in ragatta_capture::acting::problems(p, &state.library, &all) {
+            warn("scoreNotPlayed", &problem);
         }
     }
     warnings

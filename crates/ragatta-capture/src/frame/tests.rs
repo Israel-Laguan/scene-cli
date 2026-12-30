@@ -34,6 +34,7 @@ fn figure(head_y: f32) -> PlacementObservation {
         bounds: Some([60, 10, 100, 80]),
         landmarks: Some(lm.into_iter().map(|(k, v)| (k.to_string(), Some(v))).collect()),
         contacts: None,
+        pose_accuracy: None,
     }
 }
 
@@ -160,7 +161,16 @@ fn overlay_boxes_and_ids_come_from_the_report() {
         90,
         &[
             figure(1.8),
-            PlacementObservation { id: "none".into(), world_position: None, bounds: None, silhouette_px: 0, visible_px: 0, landmarks: None, contacts: None },
+            PlacementObservation {
+                id: "none".into(),
+                world_position: None,
+                bounds: None,
+                silhouette_px: 0,
+                visible_px: 0,
+                landmarks: None,
+                contacts: None,
+                pose_accuracy: None,
+            },
         ],
     );
     let mut img = image::RgbaImage::from_pixel(160, 90, image::Rgba([0, 0, 0, 255]));

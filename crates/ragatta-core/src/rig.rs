@@ -251,6 +251,10 @@ pub fn order<'a>(placements: impl IntoIterator<Item = &'a Placement>) -> Result<
                 n.insert(id);
             }
         }
+        // A grip moves its prop, as a socket does.
+        if let Some(n) = p.score.as_ref().and_then(|s| needs.get_mut(s.prop.as_deref()?)) {
+            n.insert(id);
+        }
         let targets = p.look_at.iter().map(|l| &l.target).chain(p.aim_at.iter().map(|a| &a.target)).chain(p.contacts.iter().map(|c| &c.target));
         for (target, _) in targets.filter_map(RigTarget::bone) {
             if all.contains_key(target) {
@@ -326,6 +330,17 @@ fn check(placements: &BTreeMap<&str, Placement>, library: &BTreeMap<AssetId, Ass
             }
             if let Some(other) = parent_of.insert(&s.placement_id, &p.id) {
                 return Err(format!("placement `{}`{at} is socketed to both `{other}` and `{}`", s.placement_id, p.id));
+            }
+        }
+        if let Some(prop) = p.score.as_ref().and_then(|s| s.prop.as_deref()) {
+            if prop == p.id {
+                return Err(format!("placement `{}`{at}: a score cannot grip its own placement", p.id));
+            }
+            if !placements.contains_key(prop) {
+                return Err(format!("placement `{}`{at}: score prop `{prop}` is not in the scene", p.id));
+            }
+            if let Some(other) = parent_of.insert(prop, &p.id) {
+                return Err(format!("placement `{prop}`{at} is held by both `{other}` and `{}`", p.id));
             }
         }
         if let Some(l) = &p.look_at {

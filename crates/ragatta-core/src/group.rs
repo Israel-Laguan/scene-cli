@@ -104,8 +104,11 @@ impl SceneDoc {
     pub fn placement_copy(&self, source: &crate::Placement, id: String) -> crate::Placement {
         let mut copy = source.clone();
         copy.id = id;
-        // A prop has one socket parent, so a standalone copy holds none (its lookAt/aimAt targets are kept).
+        // A prop has one holder, so a standalone copy holds none (its lookAt/aimAt targets are kept).
         copy.sockets.clear();
+        if let Some(score) = &mut copy.score {
+            score.prop = None;
+        }
         let mut world = self.placement_world_transform(source);
         world.pos[0] += 0.5;
         copy.transform.pos = match source.group.as_ref().and_then(|g| self.groups.get(g)) {

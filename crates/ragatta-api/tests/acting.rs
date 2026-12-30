@@ -81,7 +81,11 @@ fn a_capture_names_what_a_score_asks_for_in_vain() {
     update(&svc, "w", json!({"score": {"data": look}})).unwrap();
     assert_eq!(
         warnings(&svc),
-        ["scoreNotPlayed Wink: Wink", "scoreNotPlayed grip: kept, but not played yet", "scoreNotPlayed gaze target: no single placement is `lamp`"]
+        [
+            "scoreNotPlayed Wink: Wink",
+            "scoreNotPlayed grip: score.prop names no placement, so the hands hold nothing",
+            "scoreNotPlayed gaze target: no single placement is `lamp`"
+        ]
     );
     add(&svc, json!({"id": "b", "name": "lamp", "asset_id": "BODY", "score": {"data": talk["scores"][0]}}));
     let found = warnings(&svc);

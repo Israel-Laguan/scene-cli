@@ -52,6 +52,9 @@ pub struct PlacementObservation {
     /// Solved contact diagnostics (F-036), when the placement has contact constraints.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contacts: Option<Vec<ContactObservation>>,
+    /// What makes the grip of the score look wrong: wrists beyond their limits, or hands in each other.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub grip_problems: Vec<String>,
     /// How well the rig takes the shared pose or clip that it plays, before keys, score, lookAt and contacts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pose_accuracy: Option<ragatta_core::FkCheckReport>,
@@ -202,6 +205,15 @@ fn record(cam: &CameraDef, width: u32, height: u32, o: &PlacementObservation, in
             "worstBone": worst.map(|b| b.bone.crosswalk_name()),
             "missingCoreBones": fk.missing_core_bones.iter().map(|b| b.crosswalk_name()).collect::<Vec<_>>(),
         });
+    }
+    if let Some(contacts) = o.contacts.as_ref().filter(|c| !c.is_empty()) {
+        out["contacts"] = contacts
+            .iter()
+            .map(|c| json!({"limb": c.limb, "target": c.target_pos.map(r4), "achieved": c.achieved_pos.map(r4), "missM": r4(c.residual_m), "outOfReach": c.clamped || c.degenerate}))
+            .collect();
+    }
+    if !o.grip_problems.is_empty() {
+        out["gripProblems"] = json!(o.grip_problems);
     }
     out
 }

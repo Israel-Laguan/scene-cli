@@ -275,4 +275,4 @@ For a placement that shows a shared pose or clip, `frame_report` has `poseAccura
 
 ## Silent acting
 
-`update_placement` and `add_placement` take a `score`. See [Silent acting](acting.md).
+`update_placement` and `add_placement` take a `score`. See [Silent acting](acting.md). `frame_report` has `contacts` for a placement with contacts, or with a hand that a [grip](acting.md#grips) moves at that frame: how far each limb misses its target. The field is missing otherwise, and so is `gripProblems` without problems.

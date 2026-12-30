@@ -20,9 +20,9 @@ pub(super) struct SolvedContacts(pub Vec<ContactObservation>);
 #[derive(Component)]
 pub(super) struct SocketSize(pub(super) Vec3);
 
-/// The joints that a placement's lookAt, aimAt and contacts turn, before and after, to solve those again.
+/// The joints that a placement's lookAt, aimAt, contacts and grip move, before and after, to solve those again.
 #[derive(Component)]
-struct Solved(Vec<(Entity, Quat, Quat)>);
+struct Solved(Vec<(Entity, Transform, Quat)>);
 
 /// Below this distance (metres) a target gives no direction.
 const DEGENERATE_M: f32 = 1e-4;
@@ -289,12 +289,19 @@ fn solve_contacts(
         .collect())
 }
 
-/// Solves the placement's own constraints: contacts with the floor, lookAt, aimAt and the other contacts.
+/// Solves the placement's own constraints: contacts with the floor, lookAt, aimAt, the other contacts and the grip.
 fn solve(world: &mut World, roots: &HashMap<String, (Entity, Placed)>, root: Entity, placed: &Placed) -> Result<(), RuntimeError> {
     let p = &placed.placement;
     let limbs = p.contacts.iter().flat_map(|c| <[&str; 3]>::from(c.limb.chain_bones()));
-    let names = p.look_at.iter().flat_map(|l| &l.joints).chain(p.aim_at.iter().map(|a| &a.joint)).map(String::as_str).chain(limbs);
-    let before: Vec<_> = names.filter_map(|n| joint(world, root, placed, n).ok()).filter_map(|e| Some((e, world.get::<Transform>(e)?.rotation))).collect();
+    let names = p
+        .look_at
+        .iter()
+        .flat_map(|l| &l.joints)
+        .chain(p.aim_at.iter().map(|a| &a.joint))
+        .map(String::as_str)
+        .chain(limbs)
+        .chain(super::grip::arms(world, root));
+    let before: Vec<_> = names.filter_map(|n| joint(world, root, placed, n).ok()).filter_map(|e| Some((e, *world.get::<Transform>(e)?))).collect();
     if !placed.placement.contacts.is_empty() {
         ground(world, root, placed, &placed.placement.contacts);
     }
@@ -304,12 +311,17 @@ fn solve(world: &mut World, roots: &HashMap<String, (Entity, Placed)>, root: Ent
     if let Some(a) = &placed.placement.aim_at {
         aim(world, roots, root, placed, a)?;
     }
-    if !placed.placement.contacts.is_empty() {
-        let solved = solve_contacts(world, roots, root, placed, &placed.placement.contacts)?;
+    let mut solved = solve_contacts(world, roots, root, placed, &placed.placement.contacts)?;
+    let gripped = super::grip::reach(world, roots, root, placed);
+    // A hand that has gone to a prop is not at its contact any more.
+    solved.retain(|c| gripped.iter().all(|g| g.limb != c.limb));
+    solved.extend(gripped);
+    if !solved.is_empty() {
         world.entity_mut(root).insert(SolvedContacts(solved));
     }
-    if !before.is_empty() {
-        let turns = before.into_iter().map(|(e, turn)| (e, turn, turn_at(world, e))).collect();
+    // A grip can move a prop without any joint of the actor.
+    if !before.is_empty() || world.get::<super::grip::Holding>(root).is_some() {
+        let turns = before.into_iter().map(|(e, before)| (e, before, turn_at(world, e))).collect();
         world.entity_mut(root).insert(Solved(turns));
     }
     Ok(())
@@ -337,7 +349,9 @@ fn solve_again(
     let Some(last) = world.entity_mut(root).take::<Solved>() else { return Ok(()) };
     let now: Vec<_> = last.0.iter().map(|(e, _, solved)| (*e, *solved, turn_at(world, *e))).collect();
     for (e, before, _) in last.0 {
-        set_turn(world, e, before);
+        if let Some(mut t) = world.get_mut::<Transform>(e) {
+            *t = before;
+        }
     }
     solve(world, roots, root, placed)?;
     // Read all first: a joint can be in the list twice.
@@ -372,20 +386,48 @@ pub(super) fn apply(world: &mut World) -> Result<(), RuntimeError> {
     Ok(())
 }
 
-/// Puts the socketed children where the joints of `moved` are now, and solves their own constraints again from there. The joints
-/// in `kept` belong to scores alone.
-pub(super) fn follow(world: &mut World, moved: &std::collections::HashSet<String>, kept: &std::collections::HashSet<Entity>) -> Result<(), RuntimeError> {
+/// How much larger the sockets that carry a placement will make it. 1 once they have.
+pub(super) fn seat(world: &World, roots: &HashMap<String, (Entity, Placed)>, id: &str) -> f32 {
+    if roots.get(id).is_none_or(|(root, _)| world.get::<SocketSize>(*root).is_some()) {
+        return 1.;
+    }
+    let held = |(root, placed): &(Entity, Placed)| Some((*root, placed.clone(), placed.placement.sockets.iter().find(|s| s.placement_id == id)?.clone()));
+    let Some((root, placed, socket)) = roots.values().find_map(held) else { return 1. };
+    // Only a socket of the model itself has a size.
+    let Some(own) = placed.sockets.get(&socket.joint).filter(|_| !placed.bone_map.contains_key(&socket.joint)) else { return 1. };
+    let Ok(joint) = joint(world, root, &placed, &socket.joint) else { return 1. };
+    let size = global(world, joint).to_scale_rotation_translation().0 * Vec3::from(own.scale);
+    size.abs().element_sum() / 3. * seat(world, roots, &placed.id)
+}
+
+/// Puts the socketed children where the joints of `moved` are now, and solves again whatever hangs on or aims at something that is not
+/// where it was: the children, what targets a bone of `turned` or of those, and the props that their arms take along. The joints in
+/// `kept` belong to scores alone.
+pub(super) fn follow(
+    world: &mut World,
+    mut moved: std::collections::HashSet<String>,
+    mut turned: std::collections::HashSet<String>,
+    kept: &std::collections::HashSet<Entity>,
+) -> Result<(), RuntimeError> {
     let roots = roots(world);
     let placements: Vec<&Placement> = roots.values().map(|(_, p)| &p.placement).collect();
     let ids: Vec<String> = order(placements).map_err(RuntimeError::Asset)?.into_iter().map(str::to_string).collect();
-    let mut moved = moved.clone();
-    for id in ids.iter().filter(|id| roots.contains_key(*id)) {
+    let mut again = std::collections::HashSet::new();
+    // In this order, whatever a placement hangs on or aims at is done before it.
+    for id in &ids {
         let (root, placed) = &roots[id];
-        for s in placed.placement.sockets.iter().filter(|_| moved.contains(id)).collect::<Vec<_>>() {
+        let p = &placed.placement;
+        let targets = p.look_at.iter().map(|l| &l.target).chain(p.aim_at.iter().map(|a| &a.target)).chain(p.contacts.iter().map(|c| &c.target));
+        if again.contains(id) || targets.filter_map(RigTarget::bone).any(|(target, _)| turned.contains(target)) {
+            solve_again(world, &roots, *root, placed, kept)?;
+            moved.insert(id.clone());
+            turned.insert(id.clone());
+            again.extend(p.score.as_ref().and_then(|s| s.prop.clone()));
+        }
+        for s in p.sockets.iter().filter(|_| moved.contains(id)) {
             if let Some((child, cp)) = roots.get(&s.placement_id) {
                 attach(world, *root, placed, s, (*child, cp))?;
-                moved.insert(s.placement_id.clone());
-                solve_again(world, &roots, *child, cp, kept)?;
+                again.insert(s.placement_id.clone());
             }
         }
     }

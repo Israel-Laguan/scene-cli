@@ -33,6 +33,7 @@ mod cel;
 mod clip;
 mod effects;
 mod gltf_apply;
+mod grip;
 pub use effects::apply_effects;
 mod particles;
 mod performance;
@@ -204,11 +205,13 @@ impl Studio {
             let visible_px = all.get(&rgb).map_or(0, |t| t.0);
             let contacts = self.world().query::<(&Placed, &rig::SolvedContacts)>().iter(self.world()).find(|(pl, _)| pl.id == p.id).map(|(_, sc)| sc.0.clone());
             let pose_accuracy = accuracy.remove(&p.id);
+            let problems = self.world().query::<(&Placed, &grip::GripProblems)>().iter(self.world()).find(|(pl, _)| pl.id == p.id).map(|(_, g)| g.0.clone());
             out.push(PlacementObservation {
                 pose_accuracy,
                 world_position: world_positions.get(&p.id).copied(),
                 landmarks: landmarks.remove(&p.id),
                 contacts,
+                grip_problems: problems.unwrap_or_default(),
                 id: p.id,
                 visible_px,
                 silhouette_px,
@@ -493,7 +496,7 @@ fn spawn_content(
     Ok(())
 }
 
-/// The shown placements plus, transitively, every socket parent and lookAt/aimAt/score target they depend on (projected hidden),
+/// The shown placements plus, transitively, every socket parent, grip and lookAt/aimAt/score target they depend on (projected hidden),
 /// so a socketed prop still finds its hand in a silhouette pass or under a hidden parent.
 fn rig_closure(all: &[Placement], shown: &[bool]) -> Vec<bool> {
     let index: HashMap<&str, usize> = all.iter().enumerate().map(|(i, p)| (p.id.as_str(), i)).collect();
@@ -501,7 +504,9 @@ fn rig_closure(all: &[Placement], shown: &[bool]) -> Vec<bool> {
     let mut stack: Vec<usize> = (0..all.len()).filter(|&i| shown[i]).collect();
     while let Some(i) = stack.pop() {
         let p = &all[i];
-        let parents = all.iter().filter(|q| q.sockets.iter().any(|s| s.placement_id == p.id)).map(|q| q.id.as_str());
+        let parents =
+            all.iter().filter(|q| q.sockets.iter().any(|s| s.placement_id == p.id) || q.score.as_ref().is_some_and(|s| s.prop.as_ref() == Some(&p.id)));
+        let parents = parents.map(|q| q.id.as_str());
         let targets = p.look_at.iter().map(|l| &l.target).chain(p.aim_at.iter().map(|a| &a.target)).filter_map(|t| t.bone()).map(|(id, _)| id);
         let watched = performance::watched(p, all);
         for j in parents.chain(targets).chain(watched.iter().map(String::as_str)).filter_map(|id| index.get(id).copied()).collect::<Vec<_>>() {

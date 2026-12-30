@@ -397,7 +397,7 @@ pub fn reconcile(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileEr
     Ok((s, fx))
 }
 
-/// Edits that can add, break or retarget a socket or lookAt/aimAt reference (deleting placements included).
+/// Edits that can add, break or retarget a socket, score prop or lookAt/aimAt reference (deleting placements included).
 fn needs_rig_check(diff: &Diff) -> bool {
     match diff {
         Diff::Batch { diffs } => diffs.iter().any(needs_rig_check),
@@ -412,6 +412,7 @@ fn needs_rig_check(diff: &Diff) -> bool {
                 | Diff::RemovePlacement { .. }
                 | Diff::RemoveGroup { delete_members: true, .. }
                 | Diff::SetRigging { .. }
+                | Diff::SetScore { .. }
                 | Diff::SetCutOverride { .. }
                 | Diff::UpsertCut { .. }
         ),

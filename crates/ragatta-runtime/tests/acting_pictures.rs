@@ -47,3 +47,37 @@ fn every_actor_shows_its_own_expression() {
     assert!(face(&both, false) == face(&left, false), "the left face depends on the other actor");
     assert!(face(&both, true) == face(&right, true), "the right face depends on the other actor");
 }
+
+#[test]
+fn a_report_has_each_hand_once_and_says_what_it_misses() {
+    let cube: ragatta_core::AssetDef = serde_json::from_value(json!({"id": "BAR", "name": "bar", "sourceUri": "builtin:box", "pivot": [0, 0.5, 0]})).unwrap();
+    // The left hand rests in its contact, and the right one goes to the bar, which is near or out of reach.
+    let held = |z: f32| {
+        let grip = json!({"path": "bar.glb", "half": [0.015, 0.015, 0.2], "R": [0, 0, -0.1], "position": [0, 1.1, z], "rotation": [0, 90, 0], "holds": [{"hand": "R"}]});
+        let contacts = json!([{"limb": "leftHand", "target": [0.28, 0.95, 0.1]}, {"limb": "rightHand", "target": [-0.28, 0.95, 0.1]}]);
+        let bar = json!({"id": "bar", "assetId": "BAR", "transform": {"pos": [0, 0, 0], "rot": [0, 0, 0], "scale": [0.03, 0.03, 0.4]}});
+        let mut out = scene([true, false]);
+        let actor = json!({"id": "a", "assetId": "F", "contacts": contacts, "score": {"prop": "bar", "data": {"version": 3, "grip": grip}}});
+        out = ragatta_core::reconcile(&out, ragatta_core::Diff::ImportAsset { asset: cube.clone() }).unwrap().0;
+        let all = &mut out.scenes.get_mut("S").unwrap().placements;
+        all.insert("bar".into(), serde_json::from_value(bar).unwrap());
+        all.insert("a".into(), serde_json::from_value(actor).unwrap());
+        out
+    };
+    let engine = CaptureEngine::spawn(30);
+    let seen = |z: f32| engine.observe(held(z), 160, 80).map(|all| all.into_iter().find(|o| o.id == "a").unwrap());
+    let near = seen(0.35);
+    if let Err(RuntimeError::EngineUnavailable(m)) = &near {
+        eprintln!("SKIP: no render engine: {m}");
+        return engine.shutdown();
+    }
+    let (near, far) = (near.unwrap(), seen(2.).unwrap());
+    engine.shutdown();
+    for (found, misses) in [(near, false), (far, true)] {
+        let contacts = found.contacts.unwrap();
+        assert_eq!(contacts.iter().map(|c| c.limb).collect::<Vec<_>>(), [ragatta_core::ContactLimb::LeftHand, ragatta_core::ContactLimb::RightHand]);
+        assert!(contacts[0].residual_m < 1e-3, "{:?}", contacts[0]);
+        assert_eq!((contacts[1].clamped, contacts[1].residual_m > 1.), (misses, misses), "{:?}", contacts[1]);
+        assert!(contacts[1].residual_m.is_finite() && contacts[1].residual_m < if misses { 2. } else { 1e-3 });
+    }
+}

@@ -52,9 +52,14 @@ pub fn missing(s: &Score, names: &dyn Names, shapes: &[String], has_joint: &dyn 
                 }
             }
             _ if has(k) => {}
-            // `grip` below stands for these.
-            "gripL" | "gripR" | "closeL" | "closeR" if s.grip.is_some() => {}
-            "gripL" | "gripR" | "closeL" | "closeR" => need(k, &["grip target"]),
+            "gripL" | "gripR" | "closeL" | "closeR" => {
+                let hand = usize::from(k.ends_with('R'));
+                if !s.grip.as_ref().is_some_and(|g| g.has(hand)) {
+                    need(k, &["grip target"]);
+                } else if !fingers(hand) {
+                    need(k, &["finger joints"]);
+                }
+            }
             _ => {
                 if let Some((_, spec)) = EXPRESSIONS.iter().find(|e| e.0 == k) {
                     let absent: Vec<_> = parts(spec).map(|p| p.0).filter(|k| !covers(own, k)).collect();
@@ -74,8 +79,11 @@ pub fn missing(s: &Score, names: &dyn Names, shapes: &[String], has_joint: &dyn 
             out.push(format!("{side} gestures: finger joints"));
         }
     }
-    if s.grip.is_some() {
-        out.push("grip: kept, but not played yet".into());
+    for side in ["L", "R"].into_iter().enumerate().filter(|(i, _)| s.grip.as_ref().is_some_and(|g| g.has(*i))).map(|(_, side)| side) {
+        let absent: Vec<_> = ["upper_arm", "forearm", "hand"].map(|part| format!("{part}.{side}")).into_iter().filter(|n| !has_joint(n)).collect();
+        if !absent.is_empty() {
+            out.push(format!("grip: {}", absent.join(", ")));
+        }
     }
     let mut need = |control: &str, channels: &[&str]| out.push(format!("{control}: {}", channels.join(", ")));
     // Limits alone leave the eyes to the clip.
@@ -161,8 +169,12 @@ mod tests {
     }
 
     #[test]
-    fn a_grip_is_named_until_something_plays_it() {
+    fn a_grip_needs_an_arm_and_fingers() {
         let v = json!({"version":2,"grip":{"path":"a.glb","half":[1,1,1],"L":[0,0,0],"position":[0,1,0]},"tracks":{"gripL":[[0,1]]}});
-        assert_eq!(missing(&Score::parse(&v, &Plain).unwrap(), &Plain, &[], &|_| true), ["grip: kept, but not played yet"]);
+        let score = Score::parse(&v, &Plain).unwrap();
+        assert_eq!(missing(&score, &Plain, &[], &|_| true), ["gripL: finger joints"]);
+        assert_eq!(missing(&score, &Plain, &[], &|n| n == "hand.L")[1..], ["grip: upper_arm.L, forearm.L"]);
+        let other = json!({"version":2,"grip":v["grip"],"tracks":{"closeR":[[0,1]]}});
+        assert_eq!(missing(&Score::parse(&other, &Plain).unwrap(), &Plain, &[], &|_| true), ["closeR: grip target"]);
     }
 }

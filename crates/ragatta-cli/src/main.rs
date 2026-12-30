@@ -60,6 +60,23 @@ enum Cmd {
         #[arg(long)]
         software: bool,
     },
+    /// Say what the rig of a model has: hands, tails, wings, face and places for equipment. With `--plan`, write a copy of the
+    /// model with that in its tag. The model itself is never changed.
+    Rig {
+        /// A .glb or .gltf file.
+        model: PathBuf,
+        /// A JSON file with what the model cannot say, see docs/rig-modules.md.
+        #[arg(long)]
+        options: Option<PathBuf>,
+        /// Print the whole plan as JSON.
+        #[arg(long)]
+        json: bool,
+        /// The id of the plan that was printed for the same model and options.
+        #[arg(long, requires = "out_dir")]
+        plan: Option<String>,
+        #[arg(long, requires = "plan")]
+        out_dir: Option<PathBuf>,
+    },
     /// Print the NOTICE "Third-party assets" credit lines generated from the library's attribution fields.
     Notice {
         /// Repeat to combine libraries; an id defined twice is an error.
@@ -376,6 +393,9 @@ fn run(cli: Cli) -> Result<serde_json::Value, String> {
         }
         return Ok(serde_json::json!({"schemaVersion":2,"directory":out_dir}));
     }
+    if let Cmd::Rig { model, options, json, plan, out_dir } = &cli.cmd {
+        return agent::rig(model, options.as_deref(), *json, plan.as_deref().zip(out_dir.as_deref()));
+    }
     if let Cmd::Notice { library } = &cli.cmd {
         let assets = load_libraries(library).map_err(|e| e.to_string())?;
         return Ok(serde_json::Value::String(ragatta_core::attribution_notice(&assets)));
@@ -433,7 +453,7 @@ fn run(cli: Cli) -> Result<serde_json::Value, String> {
             }
             (software, parsed)
         }
-        Cmd::Status { .. } | Cmd::Mcp { .. } | Cmd::Film { .. } | Cmd::Upgrade { .. } | Cmd::Notice { .. } | Cmd::Sequence { .. } => {
+        Cmd::Status { .. } | Cmd::Mcp { .. } | Cmd::Film { .. } | Cmd::Upgrade { .. } | Cmd::Rig { .. } | Cmd::Notice { .. } | Cmd::Sequence { .. } => {
             unreachable!("handled above")
         }
         Cmd::Batch { jobs, software } => {

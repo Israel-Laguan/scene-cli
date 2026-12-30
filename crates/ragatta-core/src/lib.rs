@@ -31,6 +31,7 @@ pub mod history;
 mod lighting;
 pub mod limits;
 pub mod model;
+pub mod modules;
 pub mod particles;
 pub mod performance;
 pub mod playback;

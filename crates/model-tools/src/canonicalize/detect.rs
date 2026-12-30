@@ -200,7 +200,50 @@ fn labels(doc: &Value, tree: &Tree, nodes: &[usize]) -> String {
     nodes.iter().map(|&n| label(doc, tree, n)).collect::<Vec<_>>().join(", ")
 }
 
+/// What is found of a rig, also if that is not all of it.
+pub struct Found {
+    pub convention: &'static str,
+    pub bones: BTreeMap<CanonicalBone, usize>,
+    /// Joints that could be several nodes.
+    pub problems: Vec<String>,
+}
+
 pub fn detect(doc: &Value, tree: &Tree, overrides: &[(CanonicalBone, String)]) -> Result<Rig> {
+    let Found { convention, bones, mut problems } = find(doc, tree, overrides)?;
+    let joints: BTreeSet<_> = list(doc, "skins").iter().flat_map(|s| list(s, "joints")).filter_map(index).collect();
+    if !problems.is_empty() {
+        return Err(problems.join("\n"));
+    }
+    let missing: Vec<_> = CanonicalBone::CORE_BONES.iter().filter(|b| !bones.contains_key(b)).map(|b| b.crosswalk_name()).collect();
+    if !missing.is_empty() {
+        let mapped: BTreeSet<_> = bones.values().collect();
+        let mut others: Vec<_> = joints.iter().filter(|j| !mapped.contains(j)).filter_map(|j| doc["nodes"][*j]["name"].as_str()).collect();
+        others.sort_unstable();
+        return Err(format!("no joint found for {}. Map each with --map CONTROL=NODE. Unused joints: {}", missing.join(", "), others.join(", ")));
+    }
+    // Rigs made for inverse kinematics keep the feet beside the body. The controls go under the shins, and each clip is baked onto them.
+    let loose_foot = |bone: &CanonicalBone, node: usize| {
+        matches!(bone, CanonicalBone::LeftFoot | CanonicalBone::RightFoot)
+            && joints.contains(&node)
+            && tree.parents[node].is_some_and(|p| tree.ancestors(bones[&CanonicalBone::Pelvis]).any(|a| a == p))
+            && !tree.ancestors(bones[&CanonicalBone::Pelvis]).any(|a| a == node)
+    };
+    for (bone, &node) in &bones {
+        let mut parent = bone.parent();
+        while parent.is_some_and(|p| !bones.contains_key(&p)) {
+            parent = parent.and_then(CanonicalBone::parent);
+        }
+        if let Some(parent) = parent
+            && !tree.ancestors(node).any(|a| a == bones[&parent])
+            && !loose_foot(bone, node)
+        {
+            problems.push(format!("{} uses {}, which is not below {}", bone.crosswalk_name(), label(doc, tree, node), parent.crosswalk_name()));
+        }
+    }
+    if problems.is_empty() { Ok(Rig { convention, bones }) } else { Err(problems.join("\n")) }
+}
+
+pub fn find(doc: &Value, tree: &Tree, overrides: &[(CanonicalBone, String)]) -> Result<Found> {
     let joints: BTreeSet<_> = list(doc, "skins").iter().flat_map(|s| list(s, "joints")).filter_map(index).collect();
     if joints.is_empty() {
         return Err("the model has no skin, so there is nothing to pose. Export it with its armature".into());
@@ -271,34 +314,5 @@ pub fn detect(doc: &Value, tree: &Tree, overrides: &[(CanonicalBone, String)]) -
             problems.push(format!("{name} could be {}. Choose one, for example --map '{name}=#{choice}'", labels(doc, tree, &nodes)));
         }
     }
-    if !problems.is_empty() {
-        return Err(problems.join("\n"));
-    }
-    let missing: Vec<_> = CanonicalBone::CORE_BONES.iter().filter(|b| !bones.contains_key(b)).map(|b| b.crosswalk_name()).collect();
-    if !missing.is_empty() {
-        let mapped: BTreeSet<_> = bones.values().collect();
-        let mut others: Vec<_> = joints.iter().filter(|j| !mapped.contains(j)).filter_map(|j| doc["nodes"][*j]["name"].as_str()).collect();
-        others.sort_unstable();
-        return Err(format!("no joint found for {}. Map each with --map CONTROL=NODE. Unused joints: {}", missing.join(", "), others.join(", ")));
-    }
-    // Rigs made for inverse kinematics keep the feet beside the body. The controls go under the shins, and each clip is baked onto them.
-    let loose_foot = |bone: &CanonicalBone, node: usize| {
-        matches!(bone, CanonicalBone::LeftFoot | CanonicalBone::RightFoot)
-            && joints.contains(&node)
-            && tree.parents[node].is_some_and(|p| tree.ancestors(bones[&CanonicalBone::Pelvis]).any(|a| a == p))
-            && !tree.ancestors(bones[&CanonicalBone::Pelvis]).any(|a| a == node)
-    };
-    for (bone, &node) in &bones {
-        let mut parent = bone.parent();
-        while parent.is_some_and(|p| !bones.contains_key(&p)) {
-            parent = parent.and_then(CanonicalBone::parent);
-        }
-        if let Some(parent) = parent
-            && !tree.ancestors(node).any(|a| a == bones[&parent])
-            && !loose_foot(bone, node)
-        {
-            problems.push(format!("{} uses {}, which is not below {}", bone.crosswalk_name(), label(doc, tree, node), parent.crosswalk_name()));
-        }
-    }
-    if problems.is_empty() { Ok(Rig { convention, bones }) } else { Err(problems.join("\n")) }
+    Ok(Found { convention, bones, problems })
 }

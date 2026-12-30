@@ -23,6 +23,7 @@ licensed under MIT OR Apache-2.0:
 
 Third-party assets in this repository:
   - assets/test/CesiumMan.glb, RiggedFigure.glb: (c) 2017 Cesium, CC BY 4.0. See assets/test/ATTRIBUTION.md.
+  - tests/assets/models/creatures: made by tools/generators/creatures.py, CC0-1.0.
   - tests/assets/models/rocketbox: Microsoft Rocketbox, MIT, (c) 2020 Microsoft. See its CREDITS.md and LICENSE-ROCKETBOX.md.
 
 Models that this repository describes but does not contain: the test data in

@@ -11,6 +11,7 @@ ragatta-bus.workspace = true
 ragatta-sysmon.workspace = true
 ragatta-capture.workspace = true
 il_teatrino_model.workspace = true
+model-tools.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

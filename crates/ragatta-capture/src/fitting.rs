@@ -4,7 +4,7 @@
 use crate::{canonical::load_gltf_with_buffers, character::drawn_nodes};
 use glam::Mat4;
 use il_teatrino_model::tag::{self, IlTeatrinoTag};
-use ragatta_core::assembly::IBM_TOLERANCE;
+use ragatta_core::{assembly::IBM_TOLERANCE, modules::Manifest};
 use serde::Serialize;
 use std::{collections::HashMap, path::Path};
 
@@ -49,6 +49,21 @@ fn binds(doc: &gltf::Document, buffers: &[Vec<u8>]) -> Result<Vec<(String, Mat4)
     Ok(out)
 }
 
+/// The tags as they are written, those of the scene first.
+fn raw_tags(doc: &gltf::Document) -> Vec<serde_json::Value> {
+    let scenes = doc.scenes().take(1).filter_map(|s| s.extras().as_ref().and_then(|e| tag::tag_value(e.get())));
+    scenes.chain(drawn_nodes(doc).iter().filter_map(|n| n.extras().as_ref().and_then(|e| tag::tag_value(e.get())))).collect()
+}
+
+fn modules(body: &gltf::Document) -> Result<Option<Manifest>, String> {
+    raw_tags(body).iter().find(|t| !t["modules"].is_null()).map_or(Ok(None), Manifest::from_tag)
+}
+
+/// What a garment leaves open, such as `tail`.
+fn openings(cloth: &gltf::Document) -> Vec<String> {
+    raw_tags(cloth).iter().flat_map(|t| t["openings"].as_array().into_iter().flatten()).filter_map(|v| Some(v.as_str()?.to_owned())).collect()
+}
+
 /// What `garment` is on `body`, or why it does not fit.
 pub fn fit(body: &Path, garment: &Path) -> Result<Fit, String> {
     let (body, body_data) = load_gltf_with_buffers(body)?;
@@ -66,6 +81,9 @@ pub fn fit(body: &Path, garment: &Path) -> Result<Fit, String> {
     }
     if !slots.contains(&slot) {
         return Err(format!("the body has no slot `{slot}`, only {}", if slots.is_empty() { "none".into() } else { slots.join(", ") }));
+    }
+    if let Some(why) = modules(&body)?.and_then(|m| m.refuses(&slot, &openings(&cloth))) {
+        return Err(why);
     }
     let base: HashMap<_, _> = binds(&body, &body_data)?.into_iter().collect();
     let own = binds(&cloth, &cloth_data)?;

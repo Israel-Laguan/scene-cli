@@ -324,6 +324,9 @@ pub struct AssetDef {
     /// Places for props that the model's own tag names, such as `hand_r`. A placement's socket can use the name as its joint.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub model_sockets: BTreeMap<String, crate::rig::ModelSocket>,
+    /// What the rig has besides the 17 controls, if the model's tag says it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modules: Option<Box<crate::modules::Manifest>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

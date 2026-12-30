@@ -77,6 +77,7 @@ mod groups;
 mod model;
 mod pose_sheet;
 mod poses;
+pub mod rig;
 mod scene;
 mod score;
 mod sheet;
@@ -100,6 +101,7 @@ pub use groups::{RemoveGroupReq, RemovePlacementsReq, UpsertGroupReq};
 pub use model::InspectModelReq;
 pub use pose_sheet::PoseTestSheetReq;
 pub use poses::UpsertPoseReq;
+pub use rig::{ImportRig, PlanRigReq};
 pub use scene::InspectSceneReq;
 pub use score::{EditScoreReq, InspectScoreReq};
 pub use sheet::ContactSheetReq;
@@ -122,6 +124,8 @@ pub struct ImportAssetReq {
     pub unit_scale: Option<f32>,
     /// Attribution supplied by the library/source author.
     pub attribution: Option<Attribution>,
+    /// Import a copy whose tag says what `plan_rig` found: hands, tails, wings and so on. Without it, the file is imported as it is.
+    pub rig: Option<ImportRig>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -502,7 +506,9 @@ impl Service {
     }
 
     pub fn import_asset(&self, r: ImportAssetReq) -> ApiResult {
-        let mut asset = ingest::asset_from_gltf_selecting(Path::new(&r.path), &self.blobs, r.source_node.as_deref()).map_err(|e| match e {
+        let made = r.rig.as_ref().map(|rig| self.derive_rig(Path::new(&r.path), rig)).transpose()?;
+        let path = made.as_ref().map_or(Path::new(&r.path), |(path, _)| path);
+        let mut asset = ingest::asset_from_gltf_selecting(path, &self.blobs, r.source_node.as_deref()).map_err(|e| match e {
             ingest::IngestError::Invalid(m) => ApiError::bad(m),
             ingest::IngestError::Io(m) => ApiError::new(500, "io", m),
         })?;
@@ -518,7 +524,11 @@ impl Service {
         ragatta_capture::character::profile_asset(&mut asset).map_err(ApiError::bad)?;
         self.dispatch(Diff::ImportAsset { asset: asset.clone() })?;
         ragatta_capture::rebake::upsert_generated_library(self.blobs.root(), &asset).map_err(|e| ApiError::new(500, "io", e.to_string()))?;
-        Ok(json!({ "asset": asset }))
+        let mut out = json!({ "asset": asset });
+        if let Some((_, about)) = made {
+            out["rig"] = about;
+        }
+        Ok(out)
     }
 
     pub fn inspect_asset(&self, r: InspectAssetReq) -> ApiResult {

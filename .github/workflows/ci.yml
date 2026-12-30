@@ -113,6 +113,7 @@ jobs:
         run: |
           source "$RUNNER_TEMP/generators/bin/activate"
           python -m verification.demos scenes --check
+          python -m generators.creatures --check
           python -m unittest verification.test_demos
       - name: Make a video of recorded frames
         working-directory: tools

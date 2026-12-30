@@ -39,10 +39,11 @@ pub fn read_skeleton_tag(asset: &mut AssetDef, set_kind: bool) {
     let Ok(doc) = gltf::Gltf::open(&asset.source_uri) else { return };
     let scenes: Vec<_> = doc.scenes().take(1).filter_map(|s| s.extras().as_ref().map(|e| e.get().to_owned())).collect();
     let nodes: Vec<_> = drawn_nodes(&doc).iter().filter_map(|n| n.extras().as_ref().map(|e| e.get().to_owned())).collect();
-    let Some((tag::IlTeatrinoTag::CanonicalHumanoid { .. }, _, value)) = tag::actor_tag(scenes.iter().map(String::as_str), nodes.iter().map(String::as_str))
-    else {
-        return;
-    };
+    let humanoid = tag::actor_tag(scenes.iter().map(String::as_str), nodes.iter().map(String::as_str))
+        .and_then(|(found, _, value)| matches!(found, tag::IlTeatrinoTag::CanonicalHumanoid { .. }).then_some(value));
+    // Something with modules and without all 17 controls has a kind of its own.
+    let other = || scenes.iter().filter_map(|raw| tag::tag_value(raw)).find(|v| v["schema"] == 1 && v["kind"] == "modular_character");
+    let Some(value) = humanoid.or_else(other) else { return };
     if set_kind {
         asset.kind = AssetKind::Character;
     }
@@ -60,6 +61,14 @@ pub fn read_skeleton_tag(asset: &mut AssetDef, set_kind: bool) {
             let socket = ragatta_core::rig::ModelSocket { joint: s.joint, offset_m: s.offset_m, rot_deg: s.rot_deg, scale: s.scale };
             asset.model_sockets.entry(s.name).or_insert(socket);
         }
+    }
+    if let Ok(Some(found)) = ragatta_core::modules::Manifest::from_tag(&value) {
+        for (name, joint) in found.joint_names() {
+            if drawn_nodes(&doc).iter().any(|n| n.name() == Some(joint)) {
+                bind(name, joint);
+            }
+        }
+        asset.modules = Some(Box::new(found));
     }
     let Some(rig) = rig::RigProfile::from_tag(&value) else { return };
     for (finger, joints) in &rig.fingers {

@@ -1,0 +1,442 @@
+//! Read a rig for [`il_teatrino_model::modules`], and make a character of it whose tag says what was found. The source is never changed.
+use crate::Result;
+use crate::canonicalize::{self, detect, normalize};
+use crate::document::{Model, index, list};
+use crate::files::{Export, beside};
+use crate::scene::{Clip, Tree, local};
+use glam::{DMat3, DMat4, DVec3, DVec4};
+use il_teatrino_model::modules::{Evidence, Options, Plan, Rest, Stop, Tolerances, plan, plan_id};
+use il_teatrino_model::rig::RigProfile;
+use il_teatrino_model::tag::{CANONICAL_SKELETON_V1, actor_tag};
+use ragatta_core::CanonicalBone as Bone;
+use serde::Serialize;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+use std::path::Path;
+
+/// Vertices to compare for each mesh. More of a large one only takes longer.
+const COMPARED: usize = 4000;
+
+fn hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// A model with the checksum of everything that it is read from.
+pub struct Source {
+    pub model: Model,
+    pub sha256: String,
+}
+
+impl Source {
+    pub fn read(path: &Path) -> Result<Self> {
+        let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let read = beside(path.parent().unwrap_or(Path::new("")));
+        // Every file that the reader asks for counts, by its name and its bytes.
+        let used = std::cell::RefCell::new(BTreeMap::new());
+        let resolve = |name: &str| {
+            let data = read(name)?;
+            used.borrow_mut().insert(name.to_owned(), hex(&data));
+            Ok(data)
+        };
+        let mut model = Model::parse(&bytes, &resolve)?;
+        canonicalize::select_scene(&mut model)?;
+        let used = used.into_inner();
+        let sha256 = if used.is_empty() { hex(&bytes) } else { hex(json!([hex(&bytes), used]).to_string().as_bytes()) };
+        Ok(Self { model, sha256 })
+    }
+}
+
+/// The v1 tag of a humanoid, from the scene or a node.
+fn humanoid(doc: &Value) -> Option<Value> {
+    let raw = |v: &Value| v["extras"].get("il_teatrino").map(|_| v["extras"].to_string());
+    let nodes: Vec<_> = list(doc, "nodes").iter().filter_map(raw).collect();
+    let scene = raw(&doc["scenes"][0]);
+    let (_, _, tag) = actor_tag(scene.as_deref(), nodes.iter().map(String::as_str))?;
+    (tag["kind"] == "canonical_humanoid").then_some(tag)
+}
+
+fn named(doc: &Value, tree: &Tree, name: &str) -> Option<usize> {
+    tree.order.iter().copied().find(|i| doc["nodes"][*i]["name"] == name)
+}
+
+fn overrides(options: &Options) -> (Vec<(Bone, String)>, Vec<Stop>) {
+    let (mut out, mut stops) = (vec![], vec![]);
+    for (control, node) in &options.body {
+        match Bone::from_str_any(control) {
+            Some(bone) => out.push((bone, node.clone())),
+            None => stops.push(Stop {
+                code: "unknown".into(),
+                message: format!("there is no control `{control}`"),
+                fix: "Use a name such as `chest` or `upper_arm.L`.".into(),
+            }),
+        }
+    }
+    (out, stops)
+}
+
+/// What the pure part needs to know, and the way from the file to metres, Y up and facing +Z.
+fn look(source: &Source, options: &Options) -> Result<(Evidence, DMat4)> {
+    let doc = &source.model.doc;
+    let tree = Tree::new(doc)?;
+    let count = list(doc, "nodes").len();
+    let mut seen = Evidence { source_sha256: source.sha256.clone(), weights: vec![0.; count], skins: vec![vec![]; count], ..Evidence::default() };
+    let rest = tree.rest(doc);
+    let mut space = DMat4::IDENTITY;
+    if let Some(tag) = humanoid(doc) {
+        seen.convention = "the il_teatrino tag".into();
+        seen.body = Bone::CORE_BONES.iter().filter_map(|b| Some((*b, named(doc, &tree, b.crosswalk_name())?))).collect();
+        let rig = RigProfile::from_tag(&tag).unwrap_or_default();
+        let fingers = rig.fingers.iter().filter_map(|(key, joints)| Some((key.split_once('.')?, joints)));
+        for ((digit, side), joints) in fingers {
+            for (part, joint) in detect::SEGMENTS.iter().zip(joints) {
+                if let (Some(bone), Some(i)) = (Bone::from_str_any(&format!("{digit}_{part}.{side}")), named(doc, &tree, joint)) {
+                    seen.body.insert(bone, i);
+                }
+            }
+        }
+        for (bone, joint) in [Bone::LeftEye, Bone::RightEye].into_iter().zip(rig.eyes.iter().flatten()) {
+            seen.body.extend(named(doc, &tree, joint).map(|i| (bone, i)));
+        }
+    } else {
+        let (chosen, _) = overrides(options);
+        match detect::find(doc, &tree, &chosen) {
+            Err(e) => {
+                seen.convention = "no names that are known".into();
+                seen.body_problems.push(e);
+            }
+            Ok(found) => {
+                let convention = if found.bones.is_empty() { "no names that are known" } else { found.convention };
+                (seen.convention, seen.body, seen.body_problems) = (convention.into(), found.bones, found.problems);
+                // Whatever else a conversion would refuse.
+                if seen.body_problems.is_empty() && Bone::CORE_BONES.iter().all(|b| seen.body.contains_key(b)) {
+                    match detect::detect(doc, &tree, &chosen).and_then(|rig| normalize::measure(&rest, &rig)) {
+                        Ok(found) => space = found.world,
+                        Err(e) => seen.body_problems.push(e),
+                    }
+                }
+            }
+        }
+    }
+    let place = |i: usize| (space * rest[i]).w_axis.truncate();
+    for &i in seen.body.values() {
+        let rides = |c: &usize| tree.parents[*c] == Some(i) && place(*c).distance(place(i)) < 1e-3 && !seen.body.values().any(|b| b == c);
+        seen.native.extend(tree.order.iter().copied().filter(rides));
+    }
+    for i in 0..count {
+        let world = space * rest[i];
+        let (_, r, t) = local(&doc["nodes"][i]).to_scale_rotation_translation();
+        let turn = DMat3::from_mat4(world);
+        let into = DMat3::from_cols(turn.x_axis.normalize_or_zero(), turn.y_axis.normalize_or_zero(), turn.z_axis.normalize_or_zero()).transpose();
+        seen.rest.push(Rest {
+            at: world.w_axis.truncate().to_array(),
+            translation: t.as_vec3().to_array(),
+            rotation: r.as_quat().to_array(),
+            into: into.to_cols_array_2d(),
+        });
+    }
+
+    let mut used = vec![false; list(doc, "skins").len()];
+    for &i in &tree.order {
+        let node = &doc["nodes"][i];
+        let (Some(mesh), Some(skin)) = (index(&node["mesh"]), index(&node["skin"])) else { continue };
+        let Some(joints) = list(doc, "skins").get(skin).map(|s| list(s, "joints").iter().map(|j| index(j).filter(|j| *j < count)).collect::<Vec<_>>()) else {
+            seen.broken.push(format!("node {i} uses skin {skin}, which is not there"));
+            continue;
+        };
+        used[skin] = true;
+        for primitive in list(&doc["meshes"][mesh], "primitives") {
+            for set in 0.. {
+                let a = &primitive["attributes"];
+                let (Some(j), Some(w)) = (a.get(format!("JOINTS_{set}")), a.get(format!("WEIGHTS_{set}"))) else { break };
+                let (j, w) = (source.model.array(j)?, source.model.array(w)?);
+                for v in 0..j.len().min(w.len()) {
+                    for c in 0..4 {
+                        let (joint, weight) = (j.get(v, c) as usize, w.get(v, c));
+                        if weight > 0. {
+                            match joints.get(joint) {
+                                Some(Some(node)) => seen.weights[*node] += weight,
+                                _ => {
+                                    let fault = format!("skin {skin} has weights for joint {joint}, which is not there");
+                                    if !seen.broken.contains(&fault) {
+                                        seen.broken.push(fault);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for (n, skin) in list(doc, "skins").iter().enumerate().filter(|(n, _)| used[*n]) {
+        let joints: Vec<_> = list(skin, "joints").iter().filter_map(index).filter(|j| *j < count).collect();
+        for &j in &joints {
+            seen.skins[j].push(n);
+            if !tree.order.contains(&j) {
+                seen.broken.push(format!("skin {n} has a joint outside of the scene, node {j}"));
+            }
+        }
+        if skin["inverseBindMatrices"].is_null() {
+            continue;
+        }
+        let binds = source.model.array(&skin["inverseBindMatrices"])?;
+        if binds.len() < joints.len() {
+            seen.broken.push(format!("skin {n} has {} bind matrices for {} joints", binds.len(), joints.len()));
+        }
+        let flat = |k: usize| {
+            let m = DMat4::from_cols_array(&std::array::from_fn(|c| binds.get(k, c)));
+            !m.is_finite() || m.determinant().abs() < 1e-15
+        };
+        let bad: Vec<_> =
+            (0..binds.len().min(joints.len())).filter(|k| flat(*k)).map(|k| doc["nodes"][joints[k]]["name"].as_str().unwrap_or("a joint").to_owned()).collect();
+        if !bad.is_empty() {
+            seen.broken.push(format!("skin {n} has bind matrices that cannot be inverted, for {}", bad.join(", ")));
+        }
+    }
+    let points = positions(&source.model, &rest, usize::MAX);
+    let heights = points.values().flatten().map(|p| space.transform_point3(*p).y);
+    seen.floor_top = heights.fold([f64::INFINITY, f64::NEG_INFINITY], |[a, b], y| [a.min(y), b.max(y)]);
+    if !seen.floor_top[0].is_finite() {
+        seen.floor_top = [0.; 2];
+    }
+    Ok((seen, space))
+}
+
+/// Looks at a file and says what could be made of it. Writes nothing.
+pub fn inspect(source: &Source, options: &Options) -> Result<Plan> {
+    let id = plan_id(&source.sha256, options, hex);
+    let mut found = plan(&source.model.doc, &look(source, options)?.0, options, id)?;
+    let (_, stops) = overrides(options);
+    found.ready &= stops.is_empty();
+    found.stops.extend(stops);
+    Ok(found)
+}
+
+/// How far the derived model is from the source, after it was read again.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Comparison {
+    pub vertices: usize,
+    /// The largest distance at rest, in metres.
+    pub rest_vertex_m: f64,
+    /// The largest distance in any clip, at the keys and between them.
+    pub animated_vertex_m: f64,
+    pub clips: usize,
+    /// What is not the same any more. Empty if all of it is.
+    pub differs: Vec<String>,
+}
+
+impl Comparison {
+    pub fn check(&self, most: Tolerances) -> Result<()> {
+        let mut wrong = self.differs.clone();
+        if self.rest_vertex_m > most.rest_vertex_m {
+            wrong.push(format!("a vertex is {:.2} mm away at rest", self.rest_vertex_m * 1e3));
+        }
+        if self.animated_vertex_m > most.animated_vertex_m {
+            wrong.push(format!("a vertex is {:.2} mm away in a clip", self.animated_vertex_m * 1e3));
+        }
+        if wrong.is_empty() { Ok(()) } else { Err(wrong.join("; ")) }
+    }
+}
+
+/// Where the vertices of each node's mesh are, with the nodes at `worlds`.
+fn positions(model: &Model, worlds: &[DMat4], most: usize) -> BTreeMap<usize, Vec<DVec3>> {
+    let doc = &model.doc;
+    let mut out = BTreeMap::new();
+    let Ok(tree) = Tree::new(doc) else { return out };
+    for &i in &tree.order {
+        let node = &doc["nodes"][i];
+        let Some(mesh) = index(&node["mesh"]) else { continue };
+        let skin = index(&node["skin"]).and_then(|s| list(doc, "skins").get(s));
+        let bones: Vec<DMat4> = skin.map_or(vec![], |skin| {
+            let binds = Some(&skin["inverseBindMatrices"]).filter(|b| !b.is_null()).and_then(|b| model.array(b).ok());
+            let bind = |k: usize| binds.filter(|b| k < b.len()).map_or(DMat4::IDENTITY, |b| DMat4::from_cols_array(&std::array::from_fn(|c| b.get(k, c))));
+            list(skin, "joints").iter().filter_map(index).enumerate().map(|(k, j)| worlds.get(j).copied().unwrap_or_default() * bind(k)).collect()
+        });
+        let mut all = vec![];
+        for primitive in list(&doc["meshes"][mesh], "primitives") {
+            let a = &primitive["attributes"];
+            let Ok(p) = model.array(&a["POSITION"]) else { continue };
+            let sets: Vec<_> =
+                (0..).map_while(|n| Some((model.array(a.get(format!("JOINTS_{n}"))?).ok()?, model.array(a.get(format!("WEIGHTS_{n}"))?).ok()?))).collect();
+            for v in (0..p.len()).step_by((p.len() / most.max(1)).max(1)) {
+                let point = DVec4::new(p.get(v, 0), p.get(v, 1), p.get(v, 2), 1.);
+                let mut at = DVec4::ZERO;
+                for (j, w) in sets.iter().filter(|_| !bones.is_empty()) {
+                    for c in 0..4 {
+                        if let Some(bone) = bones.get(j.get(v, c) as usize) {
+                            at += *bone * point * w.get(v, c);
+                        }
+                    }
+                }
+                all.push(if bones.is_empty() || sets.is_empty() { worlds[i] * point } else { at / at.w.max(1e-9) }.truncate());
+            }
+        }
+        out.insert(i, all);
+    }
+    out
+}
+
+/// Compares what two models show. `space` takes the source to the metres and axes of the other one.
+pub fn compare(source: &Model, derived: &Model, space: DMat4) -> Result<Comparison> {
+    let (old, new) = (Tree::new(&source.doc)?, Tree::new(&derived.doc)?);
+    let mut out = Comparison::default();
+    let apart = |a: &BTreeMap<usize, Vec<DVec3>>, b: &BTreeMap<usize, Vec<DVec3>>| {
+        if a.len() != b.len() || a.iter().any(|(i, p)| b.get(i).is_none_or(|q| q.len() != p.len())) {
+            return f64::INFINITY;
+        }
+        a.iter().flat_map(|(i, p)| p.iter().zip(&b[i])).map(|(a, b)| space.transform_point3(*a).distance(*b)).fold(0., f64::max)
+    };
+    let rest = positions(source, &old.rest(&source.doc), COMPARED);
+    out.vertices = rest.values().map(Vec::len).sum();
+    out.rest_vertex_m = apart(&rest, &positions(derived, &new.rest(&derived.doc), COMPARED));
+    let clips = list(&source.doc, "animations");
+    for (i, clip) in clips.iter().enumerate() {
+        let name = clip["name"].as_str().unwrap_or("unnamed");
+        let Some(other) = list(&derived.doc, "animations").get(i).filter(|o| o["name"] == clip["name"]) else {
+            out.differs.push(format!("clip {name} is gone"));
+            continue;
+        };
+        let (a, b) = (Clip::new(source, clip)?, Clip::new(derived, other)?);
+        let times = a.times();
+        let between: Vec<_> = times.windows(2).map(|w| (w[0] + w[1]) / 2.).collect();
+        // Enough moments of the whole clip, and not only of its start.
+        let all: Vec<_> = times.into_iter().chain(between).collect();
+        for t in all.iter().step_by((all.len() / 24).max(1)) {
+            let (a, b) = (positions(source, &old.worlds(a.locals(*t)), COMPARED / 8), positions(derived, &new.worlds(b.locals(*t)), COMPARED / 8));
+            out.animated_vertex_m = out.animated_vertex_m.max(apart(&a, &b));
+        }
+        out.clips += 1;
+    }
+    let names = |m: &Model| list(&m.doc, "meshes").iter().map(|m| m["extras"]["targetNames"].clone()).collect::<Vec<_>>();
+    let surfaces = |m: &Model| {
+        let of = |mesh: &Value| list(mesh, "primitives").iter().map(|p| p["material"].clone()).collect::<Vec<_>>();
+        (list(&m.doc, "materials").to_vec(), list(&m.doc, "meshes").iter().map(of).collect::<Vec<_>>())
+    };
+    let pictures = |m: &Model| m.images.iter().map(|i| hex(&i.bytes)).collect::<Vec<_>>();
+    let weights = |m: &Model| -> Vec<(Vec<f32>, Vec<f32>)> {
+        let of = |p: &Value| Some((m.array(&p["attributes"]["JOINTS_0"]).ok()?.to_floats(), m.array(&p["attributes"]["WEIGHTS_0"]).ok()?.to_floats()));
+        list(&m.doc, "meshes").iter().flat_map(|mesh| list(mesh, "primitives")).filter_map(of).collect()
+    };
+    let near = |a: &[f32], b: &[f32]| a.len() == b.len() && a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-3);
+    let (w, v) = (weights(source), weights(derived));
+    for (what, same) in [
+        ("the names of the face shapes", names(source) == names(derived)),
+        ("the materials", surfaces(source) == surfaces(derived)),
+        ("the pictures", pictures(source) == pictures(derived)),
+        ("the skin weights", w.len() == v.len() && w.iter().zip(&v).all(|(a, b)| near(&a.0, &b.0) && near(&a.1, &b.1))),
+    ] {
+        if !same {
+            out.differs.push(format!("{what} changed"));
+        }
+    }
+    Ok(out)
+}
+
+/// Why nothing was made.
+#[derive(Debug)]
+pub enum Refused {
+    /// The file, the options or this program are other ones than for the plan.
+    Stale(String),
+    Stopped(Box<Plan>),
+    Failed(String),
+}
+
+impl From<String> for Refused {
+    fn from(e: String) -> Self {
+        Self::Failed(e)
+    }
+}
+
+pub struct Derived {
+    /// The GLB and the images beside it.
+    pub export: Export,
+    /// The plan for the file that was made, whose manifest is in it.
+    pub plan: Plan,
+    pub comparison: Comparison,
+    /// The 17 controls were added, and the model is in metres now.
+    pub converted: bool,
+}
+
+/// Makes the character of a plan, reads it again and compares it with the source.
+pub fn derive(path: &Path, name: &str, options: &Options, expected: &str) -> std::result::Result<Derived, Refused> {
+    let source = Source::read(path)?;
+    let first = inspect(&source, options)?;
+    if first.plan_id != expected {
+        return Err(Refused::Stale(format!("the plan is {} by now, because the file, the options or this program changed", first.plan_id)));
+    }
+    if !first.ready {
+        return Err(Refused::Stopped(Box::new(first)));
+    }
+    let mut made = Source { model: source.model.clone(), sha256: source.sha256.clone() };
+    let mut options = numbered(&source.model.doc, options)?;
+    let (_, space) = look(&source, &options)?;
+    let body = first.manifest.module("body").is_some_and(|b| b.checks.iter().all(|c| c.passed));
+    let converted = humanoid(&source.model.doc).is_none() && body;
+    if converted {
+        let (chosen, _) = overrides(&options);
+        canonicalize::canonicalize(&mut made.model, &chosen)?;
+        // The controls have their own names now.
+        options.body.clear();
+    }
+    let mut plan = plan(&made.model.doc, &look(&made, &options)?.0, &options, first.plan_id.clone())?;
+    if !plan.ready {
+        return Err(Refused::Stopped(Box::new(plan)));
+    }
+    plan.options = first.options;
+    write_tag(&mut made.model.doc, &plan);
+    let (export, _) = made.model.export(name)?;
+    let find = |wanted: &str| export.files().iter().find(|(n, _)| n == wanted).map(|(_, b)| b.clone()).ok_or_else(|| format!("{wanted} is not in the export"));
+    let again = Model::parse(&find(name)?, &find)?;
+    let tag = &again.doc["scenes"][0]["extras"]["il_teatrino"];
+    if ragatta_core::modules::Manifest::from_tag(tag)?.as_ref() != Some(&plan.manifest) {
+        return Err(Refused::Failed("the tag of the export is not the one of the plan".into()));
+    }
+    let comparison = compare(&source.model, &again, if converted { space } else { DMat4::IDENTITY })?;
+    comparison.check(Tolerances::default()).map_err(|e| Refused::Failed(format!("the export would not look like the source: {e}")))?;
+    Ok(Derived { export, plan, comparison, converted })
+}
+
+/// The same options with a number for every node, because a conversion gives some names away.
+fn numbered(doc: &Value, options: &Options) -> Result<Options> {
+    let tree = Tree::new(doc)?;
+    let number = |name: &mut String| {
+        if !name.starts_with('#')
+            && let Some(i) = named(doc, &tree, name)
+        {
+            *name = format!("#{i}");
+        }
+    };
+    let mut out = options.clone();
+    out.body.values_mut().for_each(number);
+    out.modules.values_mut().filter_map(|m| m.joints.as_mut()).flatten().for_each(number);
+    out.equipment.values_mut().filter_map(|e| e.joint.as_mut()).for_each(number);
+    Ok(out)
+}
+
+fn write_tag(doc: &mut Value, plan: &Plan) {
+    let own = humanoid(doc);
+    let scene = &mut doc["scenes"][0];
+    if !scene["extras"].is_object() {
+        scene["extras"] = json!({});
+    }
+    // Not a humanoid for older readers, because it lacks controls that they count on.
+    let mut tag = own.unwrap_or_else(|| json!({"schema": 1, "kind": "modular_character", "units": "meters", "sockets": {}}));
+    if tag["kind"] == "canonical_humanoid" {
+        tag["skeleton"] = json!(CANONICAL_SKELETON_V1);
+    }
+    if !tag["sockets"].is_object() {
+        tag["sockets"] = json!({});
+    }
+    for e in &plan.manifest.equipment {
+        let known = tag["sockets"].get(&e.name).is_some();
+        if e.enabled && !known {
+            tag["sockets"][&e.name] = json!({"joint": e.joint.name, "offset_m": e.offset_m, "rot_deg": [0., 0., 0.], "offset_mode": "metric"});
+        } else if !e.enabled && known {
+            tag["sockets"].as_object_mut().map(|s| s.remove(&e.name));
+        }
+    }
+    tag["modules"] = json!(plan.manifest);
+    scene["extras"]["il_teatrino"] = tag;
+}

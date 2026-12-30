@@ -4,6 +4,7 @@ pub mod canonicalize;
 pub mod document;
 pub mod files;
 pub mod meshopt_view;
+pub mod modules;
 pub mod motion;
 pub mod optimize;
 pub mod scene;

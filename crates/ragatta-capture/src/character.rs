@@ -37,8 +37,8 @@ pub(crate) fn drawn_nodes(doc: &gltf::Document) -> Vec<gltf::Node<'_>> {
 pub fn read_skeleton_tag(asset: &mut AssetDef, set_kind: bool) {
     use il_teatrino_model::{rig, tag};
     let Ok(doc) = gltf::Gltf::open(&asset.source_uri) else { return };
-    let scenes: Vec<_> = doc.scenes().filter_map(|s| s.extras().as_ref().map(|e| e.get().to_owned())).collect();
-    let nodes: Vec<_> = doc.nodes().filter_map(|n| n.extras().as_ref().map(|e| e.get().to_owned())).collect();
+    let scenes: Vec<_> = doc.scenes().take(1).filter_map(|s| s.extras().as_ref().map(|e| e.get().to_owned())).collect();
+    let nodes: Vec<_> = drawn_nodes(&doc).iter().filter_map(|n| n.extras().as_ref().map(|e| e.get().to_owned())).collect();
     let Some((tag::IlTeatrinoTag::CanonicalHumanoid { .. }, _, value)) = tag::actor_tag(scenes.iter().map(String::as_str), nodes.iter().map(String::as_str))
     else {
         return;

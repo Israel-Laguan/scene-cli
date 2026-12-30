@@ -117,4 +117,10 @@ fn only_the_scene_that_is_drawn_counts() {
     std::fs::write(&file, doc.to_string()).unwrap();
     let imported = import(&svc, "BODY", &file);
     assert!(imported["asset"]["modelSockets"].get("tail").is_none(), "that joint is in the second scene");
+    // So is a tag there.
+    let tag = doc["scenes"][0].as_object_mut().unwrap().remove("extras").unwrap();
+    doc["scenes"][1]["extras"] = tag;
+    std::fs::write(&file, doc.to_string()).unwrap();
+    let untagged = import(&svc, "PLAIN", &file);
+    assert!(untagged["asset"].get("modelSockets").is_none(), "{}", untagged["asset"]["modelSockets"]);
 }

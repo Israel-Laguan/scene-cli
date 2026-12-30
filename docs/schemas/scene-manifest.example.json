@@ -10,6 +10,25 @@
   "groups": {
     "grp_window_wall": { "id": "grp_window_wall", "name": "Window wall", "transform": { "pos": [0, 0, 0], "rot": [0, 0, 0], "scale": [1, 1, 1] } }
   },
+  "canonicalPoses": {
+    "seated": {
+      "id": "seated",
+      "label": "Seated (assets/poses/seated.json)",
+      "rootTranslationHipUnits": [0, -0.44, 0],
+      "rotations": {
+        "spine": [0.034899, 0.0, 0.0, 0.999391],
+        "chest": [-0.034899, 0.0, 0.0, 0.999391],
+        "upper_arm.L": [0.070132, -0.110085, -0.532703, 0.836176],
+        "forearm.L": [0.0, -0.5373, 0.0, 0.843391],
+        "upper_arm.R": [0.070132, 0.110085, 0.532703, 0.836176],
+        "forearm.R": [0.0, 0.5373, 0.0, 0.843391],
+        "thigh.L": [-0.67559, 0.0, 0.0, 0.737277],
+        "shin.L": [0.67559, 0.0, 0.0, 0.737277],
+        "thigh.R": [-0.67559, 0.0, 0.0, 0.737277],
+        "shin.R": [0.67559, 0.0, 0.0, 0.737277]
+      }
+    }
+  },
   "placements": {
     "pl_room": {
       "id": "pl_room",
@@ -22,20 +41,20 @@
     },
     "pl_observer": {
       "id": "pl_observer",
-      "assetId": "CHAR-STUDENT-A",
+      "assetId": "CHAR-CESIUM-MAN",
       "name": "Back-Row Observer",
       "transform": { "pos": [-2.6, 0, 3.2], "rot": [0, 0, 0], "scale": [1, 1, 1] },
-      "poseOrAnim": "seated_sketching",
+      "poseOrAnim": "canonical:pose/seated",
       "visible": true,
       "materialOverrides": {},
       "activeTags": ["face_cross"]
     },
     "pl_subject": {
       "id": "pl_subject",
-      "assetId": "CHAR-STUDENT-B",
+      "assetId": "CHAR-WOMAN",
       "name": "Window Subject",
       "transform": { "pos": [-2.6, 0, -1.6], "rot": [0, -0.35, 0], "scale": [1, 1, 1] },
-      "poseOrAnim": "seated_chin_on_right_palm",
+      "poseOrAnim": "canonical:pose/seated",
       "visible": true,
       "materialOverrides": {},
       "activeTags": ["face_cross", "collar_prop"]

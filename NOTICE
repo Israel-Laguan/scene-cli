@@ -21,11 +21,5 @@ Third-party assets in this repository:
   - assets/test/CesiumMan.glb, RiggedFigure.glb: (c) 2017 Cesium, CC BY 4.0. See assets/test/ATTRIBUTION.md.
   - tests/assets/models/rocketbox: Microsoft Rocketbox, MIT, (c) 2020 Microsoft. See its CREDITS.md and LICENSE-ROCKETBOX.md.
 
-Third-party assets that assets/library.json names but this repository does not contain:
-  - input/source/HumanModels.glb: "Human Models Set - Male/Female (Rigged)" by lzyassoul,
-    CC Attribution, https://sketchfab.com/3d-models/human-models-set-malefemale-rigged-7311fcfdc03e4234900eeced42a1e669
-    Downloadable models are provided by Sketchfab (https://sketchfab.com).
-  - input/sketchfab/LowPoly-Stylized-Classroom-35762c5a: "LowPoly Stylized Classroom" by Mumladze28, CC Attribution.
-  - input/sketchfab/Basic-Human-Male-f1775be7: "Basic Human Male" by enzinogenie, CC Attribution.
-  - input/sketchfab/Rigged-T-Pose-Human-Male-w-50-Face-Blendshapes-cc7e4596: by mikealger, CC Attribution.
-    Per-model credit and license text are in each folder's ATTRIBUTION.txt and license.txt.
+Models that this repository describes but does not contain: the test data in
+crates/ragatta-core/tests/fixtures/assets/library.json has their credits, one per entry.

@@ -784,7 +784,7 @@ fn cut_authoring_clone_patch_and_scene_reads_are_scoped() {
             "cuts": 3,
             "lights": 1,
             "actions": 0,
-            "canonicalPoses": 0,
+            "canonicalPoses": 1,
             "canonicalClips": 0
         })
     );

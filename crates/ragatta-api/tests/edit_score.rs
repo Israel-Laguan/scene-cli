@@ -98,12 +98,34 @@ fn a_prop_is_picked_up_handed_over_and_put_down_by_commands() {
     assert!(apart(s.bar(72.), s.bar(96.)) < 1e-3);
     assert_eq!([10., 30., 60., 96.].map(|f| s.look(f)["now"]["carriedBy"].clone()), ["world", "R", "L", "world"].map(|v| json!(v)));
     for frame in [24., 36., 48., 60., 72.] {
-        assert!(s.misses(frame).iter().all(|m| *m < 0.005), "frame {frame}: {}", s.look(frame)["grip"]);
+        let misses = s.misses(frame);
+        assert!(!misses.is_empty() && misses.iter().all(|m| *m < 0.005), "frame {frame}: {}", s.look(frame)["grip"]);
     }
     // The scene itself has no score, and Bob none in this cut.
     assert!(s.svc.bus.state().active_scene().unwrap().placements["ann"].score.is_none());
     s.svc.undo().unwrap();
     assert_eq!(s.svc.bus.state(), before);
+}
+
+/// What counts is what the cut shows: its time in the score, its scale of the prop, and who holds something there.
+#[test]
+fn edits_and_reports_go_by_the_cut_and_not_by_the_scene() {
+    let Some(s) = Stage::new() else { return };
+    let small = json!({"transform": {"scale": [0.015, 0.015, 0.2]}});
+    let late = json!({"score": {"timeSec": 2, "data": {"version": 3, "tracks": {"happy": [[0, 0.5]]}}}});
+    s.svc.change_cut("c".into(), req(json!({"changes": {"both": {"placements": {"bar": small, "ann": late}}}}))).unwrap();
+    // The cut starts at second 2 of the score, and has nothing before.
+    let r = s.edit(json!({"cut_id": "Main", "edits": [{"op": "add_prop", "prop": "bar"}]})).unwrap();
+    assert_eq!(r["score"]["data"]["grip"]["shapes"][0]["half"], json!([0.0075, 0.0075, 0.1]));
+    // Without its score, the actor starts again at second 0, also for later edits of the same call.
+    let key = |frame: u32, weight: f32| json!({"op": "key", "channel": "happy", "frame": frame, "weight": weight});
+    let r = s.edit(json!({"cut_id": "Main", "cut_frames": true, "edits": [{"op": "reset"}, key(0, 0.), key(24, 1.)]})).unwrap();
+    assert_eq!((r["score"]["data"]["tracks"]["happy"].clone(), r["score"]["timeSec"].as_f64().unwrap_or(0.)), (json!([[0.0, 0.0], [30.0, 1.0]]), 0.));
+    // Bob holds the bar in this cut only, and Ann looks at it.
+    s.svc.edit_score(req(json!({"placement_id": "bob", "cut_id": "c", "edits": [{"op": "add_prop", "prop": "bar"}]}))).unwrap();
+    let r = s.edit(json!({"cut_id": "Main", "edits": [{"op": "look", "at": {"prop": "Bob"}, "frame": 0}]})).unwrap();
+    assert_eq!(r["scoreNotPlayed"], json!([]));
+    assert_eq!(s.look(5.)["scoreNotPlayed"], json!([]));
 }
 
 #[test]

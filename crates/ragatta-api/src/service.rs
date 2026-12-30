@@ -1099,12 +1099,14 @@ impl Service {
             Ok(())
         };
         let mut drawn = draw();
-        if r.record && drawn.is_ok() && self.cut_files(&state, &r.cut_id)? != records[0].files {
-            drawn = Err(ApiError::new(409, "filesChanged", "a file of the models was changed while the frames were drawn, so they are not recorded"));
+        if r.record && self.cut_files(&state, &r.cut_id)? != records[0].files {
+            // A frame that failed says why itself.
+            drawn =
+                drawn.and(Err(ApiError::new(409, "filesChanged", "a file of the models was changed while the frames were drawn, so they are not recorded")));
             records.clear();
         }
         // The frames before a failure are whole, and a later call can add the rest.
-        let kept = if r.record { self.keep_records(&dir, frames, &mut records)? } else { vec![] };
+        let kept = if r.record { self.keep_records(&dir, frames, &mut records, false)? } else { vec![] };
         if !r.record {
             // Frames that came out the same are still what the record says.
             let same = |o: &film::Record, f: &u32, sum: &String| results.iter().any(|r| r.pass == o.pass && r.path == filename(*f, o.pass) && r.sha256 == *sum);
@@ -1112,9 +1114,7 @@ impl Service {
                 let all = old.clone();
                 old.frames.retain(|f, sum| same(&all, f, sum));
             }
-            // Another call can have started a new record meanwhile.
-            before.retain(|old| old.is_in(&dir));
-            self.keep_records(&dir, frames, &mut before)?;
+            self.keep_records(&dir, frames, &mut before, true)?;
         }
         if let Err(mut e) = drawn {
             e.body["framesWritten"] = json!(results.len());
@@ -1128,9 +1128,11 @@ impl Service {
         Ok(out)
     }
 
-    /// Adds new frames to the records in a folder.
-    fn keep_records(&self, dir: &Path, frames: u32, records: &mut [film::Record]) -> Result<Vec<Value>, ApiError> {
+    /// Adds new frames to the records in a folder. `old` ones only go back to a record about the same.
+    fn keep_records(&self, dir: &Path, frames: u32, records: &mut Vec<film::Record>, old: bool) -> Result<Vec<Value>, ApiError> {
         let _guard = self.capture_write.lock().unwrap();
+        // Another call can have started a new record meanwhile.
+        records.retain(|r| !old || r.is_in(dir));
         let mut out = vec![];
         for record in records.iter_mut().filter(|r| !r.frames.is_empty()) {
             // Another call can have recorded other frames in the meantime.

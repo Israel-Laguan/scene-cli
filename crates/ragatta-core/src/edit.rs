@@ -294,8 +294,11 @@ pub fn spread(scene: &SceneDoc, from: &CutDef, settings: &Value, to: &[&CutDef])
                 Place::Whole(name) => {
                     let new = source.get(name).cloned();
                     if out.get(name) != new.as_ref() {
-                        let old = out[name].clone();
-                        let shown = new.clone().unwrap_or_default();
+                        // The one setting of a whole cut that a scene can have as well.
+                        let of_scene = name == "postProcess";
+                        let base = if of_scene { json!(scene.post_process) } else { Value::Null };
+                        let old = out.get(name).unwrap_or(&base).clone();
+                        let shown = new.clone().unwrap_or(base);
                         rows.push(Row {
                             cut_id: cut.id.clone(),
                             placement_id: None,
@@ -303,8 +306,8 @@ pub fn spread(scene: &SceneDoc, from: &CutDef, settings: &Value, to: &[&CutDef])
                             anchor: None,
                             setting: name.clone(),
                             old,
+                            from_the_scene: of_scene && new.is_none(),
                             new: shown,
-                            from_the_scene: false,
                         });
                         put(&mut out, name, new);
                     }

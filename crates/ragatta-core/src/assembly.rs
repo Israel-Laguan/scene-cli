@@ -91,6 +91,14 @@ impl CharacterAssemblyDef {
         variants.get_key_value(id).map(|(k, c)| (k.as_str(), c))
     }
 
+    /// The material values of the worn variants, by slot: the choice, else the first variant.
+    pub fn worn_materials<'a>(&'a self, choices: &'a BTreeMap<String, String>) -> impl Iterator<Item = (&'a String, &'a String)> {
+        self.materials.iter().filter_map(|(slot, variants)| {
+            let id = choices.get(slot).filter(|v| variants.contains_key(*v)).or_else(|| variants.keys().next())?;
+            Some((slot, &variants[id]))
+        })
+    }
+
     /// Every skin component's file path, for resolving or rewriting.
     pub fn skin_uris_mut(&mut self) -> impl Iterator<Item = &mut String> {
         self.slots.values_mut().flat_map(|s| s.variants.values_mut()).filter_map(|c| match c {

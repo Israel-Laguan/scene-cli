@@ -133,9 +133,12 @@ fn a_set_has_four_passes_and_a_record_that_describes_them() {
     ] {
         assert_eq!(s.still(bad.clone()).unwrap_err().status, 400, "{bad}");
     }
-    // Without a name, each set gets a new one.
-    assert_eq!(s.still(json!({"set": true})).unwrap()["path"], json!(s.out("sets/wide-set-1.png")));
+    // Without a name, each set gets a new one, and none that a part of it has already.
+    s.still(json!({"out_path": "sets/wide-set-1.png.depth.png"})).unwrap();
     assert_eq!(s.still(json!({"set": true})).unwrap()["path"], json!(s.out("sets/wide-set-2.png")));
+    std::fs::remove_file(s.out("sets/wide-set-1.png.depth.png")).unwrap();
+    assert_eq!(s.still(json!({"set": true})).unwrap()["path"], json!(s.out("sets/wide-set-1.png")));
+    assert_eq!(s.still(json!({"set": true})).unwrap()["path"], json!(s.out("sets/wide-set-3.png")));
 }
 
 #[test]
@@ -200,6 +203,26 @@ fn a_sequence_that_stops_can_go_on_and_never_lies() {
     *s.painter.touches.lock().unwrap() = Some(s.dir.path().join("TEST-CESIUMMAN.glb"));
     assert_eq!(s.render(json!({})).unwrap_err().body["error"], "filesChanged");
     assert_eq!(record()["frames"], json!({}));
+    // Also if a later frame fails, which is what the error says then.
+    std::fs::write(s.dir.path().join("TEST-CESIUMMAN.glb"), "model").unwrap();
+    *s.painter.left.lock().unwrap() = Some(1);
+    let e = s.render(json!({})).unwrap_err();
+    assert_eq!((&e.body["error"], &e.body["records"]), (&json!("capture"), &json!([])));
+    assert_eq!(record()["frames"], json!({}));
+}
+
+/// A texture that only a worn variant names is one of the files that a set shows.
+#[test]
+fn a_worn_texture_that_changes_stops_a_set() {
+    let s = Stage::new();
+    let texture = s.dir.path().join("coat.png");
+    std::fs::write(&texture, "one").unwrap();
+    let mut asset = s.svc.bus.state().library["TEST-CESIUMMAN"].clone();
+    let hat = json!({"kind": "node", "node": "n", "provenance": {"author": "A", "sourceUrl": "u", "version": "1", "license": "CC0-1.0"}});
+    asset.assembly = Some(req(json!({"skeleton": "s", "slots": {"hat": {"variants": {"red": hat}}}, "materials": {"coat": {"wool": texture}}})));
+    s.svc.dispatch(Diff::ImportAsset { asset }).unwrap();
+    *s.painter.touches.lock().unwrap() = Some(texture);
+    assert_eq!(s.still(json!({"set": true, "out_path": "a.png"})).unwrap_err().body["error"], "filesChanged");
 }
 
 #[test]

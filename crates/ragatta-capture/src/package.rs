@@ -3,8 +3,8 @@
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
-const VARIANTS: [(&str, u8); 8] =
-    [("lowpoly", 0), ("lowpoly", 1), ("lowpoly", 2), ("midground", 0), ("midground", 1), ("midground", 2), ("highpoly", 0), ("highpoly", 1)];
+const VARIANTS: [(&str, u8); 9] =
+    [("lowpoly", 0), ("lowpoly", 1), ("lowpoly", 2), ("midground", 0), ("midground", 1), ("midground", 2), ("highpoly", 0), ("highpoly", 1), ("highpoly", 2)];
 const GARMENTS: [(&str, &str); 4] = [("top", "tunic"), ("top", "jacket"), ("bottom", "shorts"), ("bottom", "trousers")];
 
 /// Where a body is in its package.
@@ -129,6 +129,7 @@ mod tests {
             "midground/hair/hair_afro_lod1.glb",
             "midground/archetypes/body_old_mg_lod0.glb",
             "midground/archetypes/garments/old/garment_bottom_shorts.glb",
+            "highpoly/human_hp_lod2.glb",
             "elsewhere/chair.glb",
         ];
         for file in all {
@@ -138,7 +139,8 @@ mod tests {
         let found = find(&root.join("human.glb")).unwrap();
         assert_eq!((found.quality, found.lod), ("lowpoly", 0));
         let bodies: Vec<_> = found.bodies.iter().map(|b| (b.0, b.1)).collect();
-        assert_eq!(bodies, [("lowpoly", 0), ("lowpoly", 1), ("midground", 0), ("midground", 1)]);
+        assert_eq!(bodies, [("lowpoly", 0), ("lowpoly", 1), ("midground", 0), ("midground", 1), ("highpoly", 2)]);
+        assert_eq!(find(&root.join("highpoly/human_hp_lod2.glb")).map(|p| (p.quality, p.lod)), Some(("highpoly", 2)));
         assert_eq!(found.garments, [("top", "tunic", root.join("garment_top_tunic.glb"))]);
         assert_eq!((&found.accessories, &found.props), (&vec![root.join("hair/hair_afro.glb")], &vec![root.join("prop_baton.glb")]));
         assert_eq!(found.skins, [root.join("textures/skin_tan.png")]);

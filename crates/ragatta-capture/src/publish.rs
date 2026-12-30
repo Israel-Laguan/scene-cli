@@ -149,7 +149,12 @@ pub fn recover(picture: &Path) -> Result<()> {
     let journal: Journal = serde_json::from_slice(&bytes)?;
     journal.check()?;
     let dir = folder(picture);
-    let done = fs::read(record_path(picture)).is_ok_and(|b| sha256_hex(&b) == journal.record);
+    let done = match fs::read(record_path(picture)) {
+        Ok(bytes) => sha256_hex(&bytes) == journal.record,
+        Err(e) if e.kind() == ErrorKind::NotFound => false,
+        // It may be the new one. The journal stays, so that this can be tried again.
+        Err(e) => return Err(e),
+    };
     if !done {
         // The record is last in the list, so the old one comes back only after its pictures.
         for file in &journal.files {
@@ -299,6 +304,22 @@ mod tests {
     fn contents(dir: &Path) -> BTreeMap<String, Vec<u8>> {
         let files = fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.is_file());
         files.map(|p| (name(&p).unwrap(), fs::read(p).unwrap())).collect()
+    }
+
+    /// Whether the swap was done cannot be told then, so nothing is taken back.
+    #[test]
+    fn a_record_that_cannot_be_read_stops_the_recovery() {
+        let dir = tempfile::tempdir().unwrap();
+        let picture = dir.path().join("shot.png");
+        fs::write(&picture, "new").unwrap();
+        fs::create_dir(record_path(&picture)).unwrap();
+        let files = vec![Swap { name: "shot.png".into(), part: "shot.png.part".into(), backup: "shot.png.back".into(), existed: false }];
+        fs::write(journal_path(&picture), serde_json::to_vec(&Journal { files, record: "x".into() }).unwrap()).unwrap();
+        assert!(recover(&picture).is_err());
+        assert!(picture.is_file() && journal_path(&picture).is_file());
+        fs::remove_dir(record_path(&picture)).unwrap();
+        recover(&picture).unwrap();
+        assert!(!picture.exists() && !journal_path(&picture).exists());
     }
 
     /// Stop the swap after every possible rename, and check that the next use of the name finds one whole set.

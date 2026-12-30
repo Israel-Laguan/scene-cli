@@ -208,6 +208,14 @@ fn settings_go_to_other_cuts_and_values_of_the_scene_clear_theirs() {
         (true, &json!(false), &json!(scene(&s).placements["pl_observer"].visible), Some("start"))
     );
     assert_eq!(edit::spread(scene(&s), from, &settings, &[new]).unwrap(), (vec![], vec![]), "nothing is left to change");
+    // The finish of a cut comes from the scene, if it has none.
+    let mut finished = scene(&s).clone();
+    finished.post_process = Some(serde_json::from_value(json!({"preset": "cinematic"})).unwrap());
+    let mut own = to.clone();
+    own.post_process = Some(serde_json::from_value(json!({"preset": "portrait"})).unwrap());
+    let (cuts, rows) = edit::spread(&finished, from, &json!({"cut": ["postProcess"]}), &[&own]).unwrap();
+    assert_eq!((&cuts[0].post_process, rows[0].from_the_scene), (&None, true));
+    assert_eq!((&rows[0].old, &rows[0].new), (&json!({"preset": "portrait"}), &json!({"preset": "cinematic"})));
     for wrong in [
         json!({}),
         json!({"cut": ["name"]}),

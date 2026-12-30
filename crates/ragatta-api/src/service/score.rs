@@ -55,9 +55,15 @@ fn find(state: &AppState, placement: &str, cut: Option<&str>) -> Result<Found, A
     Ok(Found { score: start.unwrap_or_else(|| placement.score.clone()), scene, placement, cut: Some(cut), own })
 }
 
-/// The frame of the score at a frame of the cut.
-fn score_frame(found: &Found, frame: f32) -> f32 {
-    frame_at(found.score.as_ref().map_or(0., |s| s.time_sec) + frame / found.scene.fps.max(1) as f32)
+/// The frame of a score at a frame of the cut.
+fn score_frame(score: Option<&Acting>, scene: &SceneDoc, frame: f32) -> f32 {
+    frame_at(score.map_or(0., |s| s.time_sec) + frame / scene.fps.max(1) as f32)
+}
+
+/// The scene as the cut shows it at one of its frames, or as it is without a cut.
+fn shown(state: &AppState, found: &Found, frame: f32) -> SceneDoc {
+    let at = found.cut.as_ref().and_then(|cut| state_at(state, &cut.id, (frame.round() as u32).min(cut.duration_frames.max(1) - 1)).ok());
+    at.and_then(|at| at.active_scene().cloned()).unwrap_or_else(|| found.scene.clone())
 }
 
 struct Scene<'a> {
@@ -115,7 +121,7 @@ impl Surroundings for Scene<'_> {
     }
 
     fn blocks(&self, prop: &str) -> Result<(String, Vec<Block>), String> {
-        let scene = &self.found.scene;
+        let scene = shown(self.state, self.found, 0.);
         let placement = scene.placements.get(prop).ok_or_else(|| format!("there is no placement `{prop}`"))?;
         let asset = self.state.library.get(&placement.asset_id).ok_or_else(|| format!("there is no asset `{}`", placement.asset_id))?;
         let scale = scene.world_transform(prop).map_or(placement.transform.scale, |t| t.scale);
@@ -134,10 +140,10 @@ fn moved(edit: &Edit, to: impl Fn(f32) -> f32) -> Result<Edit, ApiError> {
 }
 
 impl Service {
-    fn not_played(&self, state: &AppState, found: &Found, score: Option<&Acting>) -> Vec<String> {
+    fn not_played(&self, state: &AppState, found: &Found, score: Option<&Acting>, frame: f32) -> Vec<String> {
         let mut p = found.placement.clone();
         p.score = score.cloned();
-        let all: Vec<_> = found.scene.placements.values().cloned().collect();
+        let all: Vec<_> = shown(state, found, frame).placements.into_values().collect();
         ragatta_capture::acting::problems(&p, &state.library, &all)
     }
 
@@ -164,7 +170,7 @@ impl Service {
         let around = Scene { svc: self, state: &state, found: &found };
         let mut score = found.score.clone();
         for (i, change) in r.edits.iter().enumerate() {
-            let mut change = if r.cut_frames { moved(change, |f| score_frame(&found, f))? } else { change.clone() };
+            let mut change = if r.cut_frames { moved(change, |f| score_frame(score.as_ref(), &found.scene, f))? } else { change.clone() };
             if let Edit::AddProp { prop } = &mut change {
                 *prop = found.scene.placement_named(prop).map_err(rejected)?.id.clone();
             }
@@ -183,7 +189,7 @@ impl Service {
             };
             self.dispatch_locked(diff)?;
         }
-        let missing = self.not_played(&state, &found, score.as_ref());
+        let missing = self.not_played(&state, &found, score.as_ref(), 0.);
         Ok(json!({"placementId": found.placement.id, "cutId": found.cut.map(|c| c.id), "score": score, "scoreNotPlayed": missing}))
     }
 
@@ -198,11 +204,11 @@ impl Service {
         let mut out = json!({"placementId": found.placement.id, "cutId": found.cut.as_ref().map(|c| &c.id),
             "from": if found.own { "cut" } else if found.score.is_some() { "scene" } else { "none" }, "score": found.score});
         let Some(acting) = &found.score else { return Ok(out) };
-        let frame = if found.cut.is_some() { score_frame(&found, given) } else { given };
+        let frame = if found.cut.is_some() { score_frame(found.score.as_ref(), &found.scene, given) } else { given };
         let names = state.library.get(&found.placement.asset_id).map(ragatta_capture::acting::model_names).unwrap_or_default();
         let score = Score::parse(&acting.data, &names).map_err(ApiError::bad)?;
         out["now"] = edit::inspect(&score, acting, frame);
-        out["scoreNotPlayed"] = json!(self.not_played(&state, &found, Some(acting)));
+        out["scoreNotPlayed"] = json!(self.not_played(&state, &found, Some(acting), given));
         if score.grip().is_some() && acting.prop.is_some() {
             let scene = Scene { svc: self, state: &state, found: &found };
             match scene.observe(acting, frame) {

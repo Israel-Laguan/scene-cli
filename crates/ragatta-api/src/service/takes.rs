@@ -89,7 +89,8 @@ pub(super) fn asset_files(at: &AppState) -> BTreeMap<String, String> {
                 }
             }
         }
-        all.extend(asset.material_slots.iter().chain(&p.material_overrides).filter_map(post::slot_file).map(PathBuf::from));
+        let worn = scene.assembly(asset).into_iter().flat_map(|a| a.worn_materials(&p.assembly_choices));
+        all.extend(asset.material_slots.iter().chain(worn).chain(&p.material_overrides).filter_map(post::slot_file).map(PathBuf::from));
     }
     let sum = |path: &PathBuf| std::fs::read(path).map_or_else(|_| "missing".into(), |b| sha256_hex(&b));
     let of = |paths: std::collections::BTreeSet<PathBuf>| {

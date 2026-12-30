@@ -54,10 +54,7 @@ pub(super) fn plan(asm: Option<&CharacterAssemblyDef>, p: &Placement, mut load: 
 
 /// Material values of the worn variants, under the asset's slots and the placement's own overrides.
 pub(super) fn materials<'a>(a: &'a AssetDef, asm: Option<&'a CharacterAssemblyDef>, p: &'a Placement) -> impl Iterator<Item = (&'a String, &'a String)> {
-    let worn = asm.into_iter().flat_map(|asm| asm.materials.iter()).filter_map(|(slot, variants)| {
-        let id = p.assembly_choices.get(slot).filter(|v| variants.contains_key(*v)).or_else(|| variants.keys().next())?;
-        Some((slot, &variants[id]))
-    });
+    let worn = asm.into_iter().flat_map(|asm| asm.worn_materials(&p.assembly_choices));
     a.material_slots.iter().chain(worn).chain(p.material_overrides.iter())
 }
 

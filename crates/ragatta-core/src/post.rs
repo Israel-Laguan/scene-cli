@@ -32,7 +32,8 @@ pub struct PostProcess {
 }
 
 /// A finish with every value. 0 is off.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Finish {
     pub aperture_f_stops: f32,
     pub focus_m: Option<f32>,

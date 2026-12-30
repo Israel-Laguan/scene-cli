@@ -48,7 +48,7 @@ def film(timeline):
             raise ValueError(f'{name} has no frames. Use render_sequence with record, and then export the timeline again')
         url = media['target_url_base']
         folder = Path(url2pathname(urlsplit(url).path)) if url.startswith('file:') else timeline.parent/unquote(url)
-        record = folder/(media['name_prefix'].removesuffix('-')+media['name_suffix'].removesuffix('.png')+'.sequence.json')
+        record = folder/(unquote(media['name_prefix']).removesuffix('-')+media['name_suffix'].removesuffix('.png')+'.sequence.json')
         (sequence, frames), part = read(record), clip['source_range']
         first, count = int(part['start_time']['value']), int(part['duration']['value'])
         frames = frames[first:first+count]

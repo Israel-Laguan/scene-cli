@@ -3,6 +3,7 @@ import bevy_pbr::render::{
     forward_io::{VertexOutput, FragmentOutput},
     pbr_fragment::pbr_input_from_standard_material,
     pbr_functions,
+    pbr_types::STANDARD_MATERIAL_FLAGS_UNLIT_BIT,
 };
 
 struct Sheen {
@@ -18,7 +19,17 @@ struct Sheen {
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
     var pbr_input = pbr_input_from_standard_material(in, is_front);
     var out: FragmentOutput;
-    out.color = pbr_functions::apply_pbr_lighting(pbr_input);
+    // As the plain material does it: holes stay holes, and a material without light stays so.
+    pbr_input.material.base_color = pbr_functions::alpha_discard(
+        pbr_input.material.flags,
+        pbr_input.material.alpha_cutoff,
+        pbr_input.material.base_color
+    );
+    if (pbr_input.material.flags & STANDARD_MATERIAL_FLAGS_UNLIT_BIT) == 0u {
+        out.color = pbr_functions::apply_pbr_lighting(pbr_input);
+    } else {
+        out.color = pbr_input.material.base_color;
+    }
 
     let n = normalize(pbr_input.N);
     let facing = clamp(dot(n, normalize(pbr_input.V)), 0.0, 1.0);

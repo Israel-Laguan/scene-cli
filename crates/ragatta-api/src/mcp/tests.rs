@@ -213,6 +213,30 @@ fn the_documentation_matches_the_tools() {
     assert_eq!((&saved["pose"]["keys"][0]["atSec"], &saved["pose"]["playOnce"]), (&json!(0.5), &json!(true)));
 }
 
+/// Parameters, operations, kinds and places that the page names beside the tools.
+const OTHER: [&str; 20] = [
+    "add_prop",
+    "anim_time_sec",
+    "bend_finger",
+    "bend_wrist",
+    "camera_follow",
+    "camera_shake",
+    "check_files",
+    "copy_from",
+    "eye_limits",
+    "from_scene",
+    "from_takes",
+    "hand_r",
+    "head_top",
+    "material_overrides",
+    "morph_weights",
+    "pick_up",
+    "pose_or_anim",
+    "pose_variation",
+    "remove_key",
+    "with_cuts",
+];
+
 /// Every operator of Il Teatrino 6309cab has a row that says what does the same, or that nothing does.
 #[test]
 fn every_operator_of_the_editor_has_a_row() {
@@ -234,9 +258,10 @@ fn every_operator_of_the_editor_has_a_row() {
                 || cells[1].contains("record that"),
             "{line}"
         );
-        // A word that looks like a tool has to be one.
-        for word in words(cells[1]).iter().filter(|w| ["_cut", "_score", "_take", "_placement", "_pose", "_scene"].iter().any(|end| w.ends_with(end))) {
-            assert!(tools.contains(word) || word == "from_scene", "{word} is no tool");
+        // A word with an underscore is a tool, or a parameter or place that is listed here.
+        let snake = |w: &&String| w.contains('_') && w.chars().all(|c| c.is_ascii_lowercase() || c == '_');
+        for word in words(cells[1]).iter().filter(snake) {
+            assert!(tools.contains(word) || OTHER.contains(&word.as_str()), "{word} is no tool");
         }
     }
     found.sort();

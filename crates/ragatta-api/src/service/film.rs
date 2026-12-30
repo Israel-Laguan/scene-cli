@@ -388,7 +388,11 @@ impl Service {
         let parent = self.output_directory(Path::new(dir))?;
         // One that is in the trash can still be named by a take that undo brings back.
         let trashed = self.trashed(Path::new(dir))?;
-        let taken = |f: &String| parent.join(f).symlink_metadata().is_ok() || trashed.contains(&f.to_lowercase());
+        // A picture can come with others and a record, whose names are its own.
+        let ends = publish::PARTS.iter().map(|p| p.1).chain([".sample.json", ".publish.json"]).skip(if ending == "png" { 0 } else { usize::MAX });
+        let ends: Vec<_> = std::iter::once("").chain(ends).collect();
+        let taken =
+            |f: &String| ends.iter().map(|end| format!("{f}{end}")).any(|f| parent.join(&f).symlink_metadata().is_ok() || trashed.contains(&f.to_lowercase()));
         let free = (1..100_000).map(|n| format!("{clean}-{n}.{ending}")).find(|f| !taken(f));
         Ok(Path::new(dir).join(free.ok_or_else(|| ApiError::new(409, "exists", "there is no free name left"))?))
     }

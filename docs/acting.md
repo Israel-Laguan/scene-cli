@@ -122,7 +122,7 @@ With `cut_id`, only this cut changes, at both anchors. Without it, the scene doe
 | `key`, `remove_key` | One key of a `channel`: a face shape, expression, viseme, gaze track or finger joint. `remove_key` also takes `look`, `gestures.L` and `gestures.R` |
 | `expressions` | Reaches a `mix` at the frame, in the `ease` frames before (10). All other expressions fade out |
 | `look`, `eye_limits` | What the actor looks at from this frame on, and how far its eyes turn |
-| `gesture` | A gesture for `left`, `right` or `both`. A hand with gesture tracks of an old score keeps using those |
+| `gesture` | A gesture for `left`, `right` or `both`. A hand that is `"mirror"` follows the edits of the other one, until it is edited itself. A hand with gesture tracks of an old score keeps using those |
 | `bend_finger`, `bend_wrist` | Angles in degrees on top of the pose, at all times. See below |
 | `add_prop` | Lays a placement in front of the actor, with its shapes and a grip point for each hand measured from its model |
 | `pick_up`, `hold`, `reposition`, `release`, `handoff` | What happens to the prop at this frame |
@@ -134,7 +134,7 @@ With `cut_id`, only this cut changes, at both anchors. Without it, the scene doe
 - `copy_from` starts with the score of another actor. Its prop stays there.
 - `inspect_score` says what plays at a frame, who carries the prop, how far each hand misses it, and what the model lacks. It changes nothing.
 
-**Bends** are saved in `score.bends`, by hand: `{"R": {"fingers": {"index": [base, middle, tip, spread, oppose]}, "wrist": [flexion, deviation, twist]}}`. The base of a finger goes from -20 to 90, its middle from 0 to 100, its tip from 0 to 80, the spread from -30 to 30, and the thumb swings in front of the palm by up to 45 (`oppose`). A wrist bends from -70 to 80 towards the palm, from -30 to 20 towards the thumb, and turns by up to 80. The forearm takes half of the turn. Bends count from a straight finger, and what a hand cannot do is limited when it plays. A gesture or a grip of full weight takes the place of those of the fingers. The wrist also turns on a grip, which moves the palm off the prop.
+**Bends** are saved in `score.bends`, by hand: `{"R": {"fingers": {"index": [base, middle, tip, spread, oppose]}, "wrist": [flexion, deviation, twist]}}`. The base of a finger goes from -20 to 90, its middle from 0 to 100, its tip from 0 to 80, the spread from -30 to 30, and the thumb swings in front of the palm by up to 45 (`oppose`). A wrist bends from -70 to 80 towards the palm, from -30 to 20 towards the thumb, and turns by up to 80. The forearm takes half of the turn. Bends count from a straight finger, and what a hand cannot do is limited when it plays. A gesture or a grip of full weight takes the place of those of the fingers. The wrist also turns on a grip, which moves the palm off the prop. There only the half of the turn that the hand takes counts, because the grip turns the forearm itself.
 
 ## Not played yet
 

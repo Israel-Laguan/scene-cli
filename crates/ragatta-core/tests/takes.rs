@@ -329,6 +329,10 @@ fn a_take_brings_its_finish_back() {
     let soft = with(&state, Some("portrait"));
     let portrait = freeze(&soft, "wide").unwrap();
     assert_ne!(plain.print, portrait.print);
+    // The same finish in other words is the same picture.
+    let post_process = serde_json::from_value(json!({"preset": "portrait", "bloom": 0.08})).unwrap();
+    let same = reconcile(&state, Diff::SetPostProcess { scene_id: id.clone(), post_process }).unwrap().0;
+    assert_eq!(freeze(&same, "wide").unwrap().print, portrait.print);
     for (now, take, wanted) in [(&state, &portrait, "portrait"), (&soft, &plain, "none"), (&with(&state, Some("action")), &portrait, "portrait")] {
         let loaded = thaw(now, "wide", take).unwrap();
         let finish = PostProcess { preset: Some(wanted.into()), ..PostProcess::default() }.finish().unwrap();

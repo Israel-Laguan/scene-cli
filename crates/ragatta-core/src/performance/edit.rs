@@ -3,7 +3,7 @@
 use super::bends::HandBends;
 use super::gestures::{self, HANDS, TRACKS};
 use super::grip::edit::{self as grips, Move, Stand, Touch};
-use super::{Acting, Names, Region, Score, look, num, number, upgraded, without};
+use super::{Acting, FPS, Names, Region, Score, look, num, number, upgraded, without};
 use crate::channels::{EXPRESSIONS, VISEMES};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -350,8 +350,9 @@ pub fn edit(old: Option<&Acting>, names: &dyn Names, change: &Edit, around: &dyn
                 return Err("the score has gripL, gripR, closeL or closeR tracks of another prop. Remove their keys first".into());
             }
             let (path, blocks) = around.blocks(prop)?;
-            let arms = around.stand(&acting, 0.)?.arms.ok_or("the actor has no shoulders and arms to hold a prop with")?;
-            v["grip"] = grips::lying_grip(&path, &blocks, arms.waist())?;
+            // A cut can start in the middle of the score, and has nothing before.
+            let arms = around.stand(&acting, acting.time_sec * FPS)?.arms.ok_or("the actor has no shoulders and arms to hold a prop with")?;
+            v["grip"] = grips::lying_grip(&path, &blocks, arms.waist(), arms.scale)?;
             v["version"] = json!(3);
             acting.prop = Some(prop.clone());
         }

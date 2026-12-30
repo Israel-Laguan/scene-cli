@@ -117,6 +117,15 @@ class Encode(unittest.TestCase):
         # Five green frames, and then the red ones 4 to 6. A video changes colours a little.
         for (red, green), wanted in zip(seen, [(0, 200)]*5+[(120, 0), (150, 0), (180, 0)], strict=True):
             self.assertTrue(abs(red-wanted[0]) < 15 and abs(green-wanted[1]) < 15, seen)
+        # The exporter escapes the id of a cut, too.
+        spaced = self.work/'c'
+        spaced.mkdir()
+        for i in range(5):
+            shutil.copy(self.frame(i), spaced/f'100% b-{i:05}-pbr.png')
+        (spaced/'100% b-pbr.sequence.json').write_text(json.dumps({**self.sequence, 'cutId': '100% b'}))
+        named = clip('../c/')
+        named['media_references']['X']['name_prefix'] = '100%25%20b-'
+        self.assertEqual(encode.encode(write(named), self.work/'spaced.mp4')['nb_read_frames'], '5')
         for words, bad in [('has no frames', clip('', schema='MissingReference.1')), ('needs 6 frames', clip('../shot-1/', 0, 6)), ('no record of a sequence', clip('../nobody/'))]:
             with self.assertRaisesRegex(ValueError, words):
                 encode.encode(write(bad), self.work/'other.mp4')

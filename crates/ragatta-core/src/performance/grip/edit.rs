@@ -103,7 +103,8 @@ impl Front {
         }
         .normalize();
         let turn = Quat::from_rotation_x(40f32.to_radians()) * turn;
-        Pose { at: self.middle - turn * ((points[0] + points[1]) / 2.), turn }
+        // Places count from the actor and grow with it, and points of the prop do not.
+        Pose { at: self.middle - turn * ((points[0] + points[1]) / (2. * self.scale)), turn }
     }
 }
 
@@ -358,8 +359,8 @@ fn lying(half: [f32; 3]) -> Quat {
 }
 
 /// A grip for a prop that lies in front of the actor, with the middle of its first block at `at`, in the actor's frame. The left hand
-/// gets the left half of a bar.
-pub fn lying_grip(path: &str, blocks: &[Block], at: Vec3) -> Result<Value, String> {
+/// gets the left half of a bar. `scale` is the size of the actor, which places in its frame grow with.
+pub fn lying_grip(path: &str, blocks: &[Block], at: Vec3, scale: f32) -> Result<Value, String> {
     let (half, middle) = *blocks.first().ok_or("the prop has no mesh to hold")?;
     let long = (0..3).max_by(|a, b| half[*a].total_cmp(&half[*b])).unwrap_or(0);
     // Two hands need about 9 cm each, and more room looks better.
@@ -367,7 +368,7 @@ pub fn lying_grip(path: &str, blocks: &[Block], at: Vec3) -> Result<Value, Strin
     let (middle, turn) = (Vec3::from(middle), lying(half));
     let point = |to: f32| numbers((middle + Vec3::AXES[long] * apart * to).to_array());
     let shapes: Vec<_> = blocks.iter().map(|(half, at)| json!({"type": "box", "half": numbers(*half), "position": numbers(*at)})).collect();
-    let grip = json!({"path": path, "shapes": shapes, "position": numbers((at - turn * middle).to_array()), "rotation": numbers(degrees(turn)),
+    let grip = json!({"path": path, "shapes": shapes, "position": numbers((at - turn * middle / scale).to_array()), "rotation": numbers(degrees(turn)),
         "L": point(1.), "R": point(-1.)});
     Grip::parse(&grip)?;
     Ok(grip)
@@ -482,13 +483,29 @@ mod tests {
 
     #[test]
     fn a_new_prop_has_a_point_for_each_hand() {
-        let bar = lying_grip("props/a.glb", &[([0.015, 0.015, 0.18], [0., 0., 0.05])], Vec3::new(0., 1., 0.4)).unwrap();
+        let bar = lying_grip("props/a.glb", &[([0.015, 0.015, 0.18], [0., 0., 0.05])], Vec3::new(0., 1., 0.4), 1.).unwrap();
         assert_eq!((&bar["L"], &bar["R"]), (&json!([0.0, 0.0, 0.15]), &json!([0.0, 0.0, -0.05])));
         let turn = super::super::turn(&bar["rotation"]).unwrap();
         assert!((vector(&bar["position"]).unwrap() + turn * Vec3::Z * 0.05).distance(Vec3::new(0., 1., 0.4)) < 1e-3);
-        let phone = lying_grip("props/a.glb", &[([0.035, 0.004, 0.075], [0.; 3])], Vec3::ZERO).unwrap();
+        let phone = lying_grip("props/a.glb", &[([0.035, 0.004, 0.075], [0.; 3])], Vec3::ZERO, 1.).unwrap();
         let turn = super::super::turn(&phone["rotation"]).unwrap();
         assert!(turn.angle_between(super::super::turn(&json!([-30, -30, 180])).unwrap()) < 1e-3);
-        assert!(lying_grip("props/a.glb", &[], Vec3::ZERO).is_err());
+        assert!(lying_grip("props/a.glb", &[], Vec3::ZERO, 1.).is_err());
+        // The place grows with the actor and the prop does not, and still the middle of the prop is where it should be.
+        let grip = lying_grip("props/a.glb", &[([0.2; 3], [0., 0.5, 0.])], Vec3::Y, 2.).unwrap();
+        let lies = Grip::parse(&grip).unwrap().for_size(2.);
+        assert!((lies.pose.at + lies.pose.turn * Vec3::Y * 0.5).distance(Vec3::Y * 2.) < 1e-3);
+    }
+
+    #[test]
+    fn hands_of_every_size_meet_in_front_of_the_chest() {
+        for scale in [1., 2.] {
+            let front =
+                Front { actor: Pose { at: Vec3::ZERO, turn: Quat::IDENTITY }, scale, middle: Vec3::new(0., 1.2, 0.3), arm: 0.5, turns: [Quat::IDENTITY; 2] };
+            let points = [Vec3::X * 0.3, Vec3::X * 0.1];
+            let to = front.meet(0, points);
+            let hands = points.map(|p| to.at * scale + to.turn * p);
+            assert!(((hands[0] + hands[1]) / 2.).distance(front.middle * scale) < 1e-4, "{hands:?}");
+        }
     }
 }

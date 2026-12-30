@@ -319,7 +319,9 @@ pub(super) fn arms(world: &World, root: Entity, placed: &Placed) -> Option<Arms>
 /// Where a placement has its position, and how it is turned.
 pub(super) fn stands(world: &World, root: Entity, placed: &Placed) -> Pose {
     let turn = turn_of(world, root);
-    Pose { at: place_of(world, root) + turn * placed.pivot, turn }
+    // What hangs on a model's socket grows with it, and its pivot too.
+    let size = world.get::<super::rig::SocketSize>(root).map_or(Vec3::ONE, |s| s.0);
+    Pose { at: place_of(world, root) + turn * (placed.pivot * size), turn }
 }
 
 fn hands(world: &mut World, a: &Actor) {

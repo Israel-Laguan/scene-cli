@@ -224,9 +224,10 @@ pub fn freeze(state: &AppState, cut_id: &str) -> Result<Take, ReconcileError> {
     let mut picture =
         json!([scene.fps, cut.duration_frames.max(1), cut.deterministic_seed, zoom, cameras, cut.beats, placements, of_groups, lights, rest, named]);
     // Only if there is one that shows, so that takes from before keep their print.
-    let post = cut.post_process.as_ref().or(scene.post_process.as_ref()).filter(|p| !p.finish().is_ok_and(|f| f.is_off()));
-    if let (Some(all), Some(post)) = (picture.as_array_mut(), post) {
-        all.push(json!({"postProcess": post}));
+    // Two ways to write the same finish are one. One that cannot be read counts as it is written.
+    let post = cut.post_process.as_ref().or(scene.post_process.as_ref()).map(|p| p.finish().map_err(|_| p));
+    if let (Some(all), Some(post)) = (picture.as_array_mut(), post.filter(|p| !p.is_ok_and(|f| f.is_off()))) {
+        all.push(json!({"postProcess": post.map_or_else(|raw| json!(raw), |f| json!(f))}));
     }
     let post_process = scene.post_process.clone();
     let unseen = scene.placements.keys().filter(|id| !in_shot(id)).cloned().collect();

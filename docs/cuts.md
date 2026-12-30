@@ -157,7 +157,6 @@ The first call lists them with a code. The call with that code moves them to `.t
 | `clip.name`, `clip.start_sec` | An `object_clip` beat |
 | `CutOrder` | `order` |
 | 30 frames a second | `fps` of the scene. Set it to 30 |
-
 | `cut.capture` with `cel` | `capture_still` with `set`, and its `.sample.json` |
 | `cut.export`, `export_stop` | `render_sequence` with `record`, in parts with `from` and `to` |
 | `animation.play_all` | `scene-cli film`, and a video of it |

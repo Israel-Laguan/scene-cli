@@ -320,6 +320,8 @@ impl Service {
     /// Pictures of the open scene that nothing uses. First a list with a code. With the code, they move to `.trash`.
     pub fn clean_files(&self, r: CleanFilesReq) -> ApiResult {
         let _guard = self.capture_write.lock().unwrap();
+        // A redo could bring a take back that names one of the pictures.
+        let _transition = self.transition.lock().unwrap();
         let uses = self.uses(&r.scene_dirs)?;
         let files = walk(&self.out_dir, false, |p| title(p).starts_with('.'))?;
         let all = things(&files, &uses.scene);
@@ -402,6 +404,8 @@ impl Service {
     /// Deletes what is in the trash for good. First a list with a code. What a take or a file names again stays.
     pub fn empty_trash(&self, r: EmptyTrashReq) -> ApiResult {
         let _guard = self.capture_write.lock().unwrap();
+        // A redo could bring a take back that names one of the pictures.
+        let _transition = self.transition.lock().unwrap();
         let uses = self.uses(&r.scene_dirs)?;
         let mut files = vec![];
         for folder in self.trash_folders()? {

@@ -5,12 +5,24 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-/// Length and date of a file. None if it is not there.
-type Stamp = Option<(u64, Option<SystemTime>)>;
+/// Length and date of a file, and what tells of a change that keeps both. None if it is not there.
+type Stamp = Option<(u64, Option<SystemTime>, [i64; 3])>;
 
 fn stamp(path: &Path) -> Stamp {
     let about = std::fs::metadata(path).ok()?;
-    Some((about.len(), about.modified().ok()))
+    Some((about.len(), about.modified().ok(), inner(&about)))
+}
+
+/// Which file it is, and when the system last changed anything of it. Nobody can set that date.
+#[cfg(unix)]
+fn inner(about: &std::fs::Metadata) -> [i64; 3] {
+    use std::os::unix::fs::MetadataExt;
+    [about.ino() as i64, about.ctime(), about.ctime_nsec()]
+}
+
+#[cfg(not(unix))]
+fn inner(_: &std::fs::Metadata) -> [i64; 3] {
+    [0; 3]
 }
 
 /// The file of a resident entry. Clips have their own entries beside their model.
@@ -56,5 +68,21 @@ mod tests {
         for (key, path) in [("a/b.glb", "/a/b.glb"), ("\0clip\0a/b#1.glb#Animation0", "/a/b#1.glb"), ("/a/c.png", "/a/c.png")] {
             assert_eq!(file(key), Path::new(path));
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn other_bytes_of_the_same_length_and_date_are_noticed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.png");
+        std::fs::write(&path, "one").unwrap();
+        let (was, date) = (stamp(&path), std::fs::metadata(&path).unwrap().modified().unwrap());
+        assert_eq!(stamp(&path), was);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(&path, "two").unwrap();
+        std::fs::File::options().write(true).open(&path).unwrap().set_modified(date).unwrap();
+        let now = stamp(&path);
+        assert_eq!((now.unwrap().0, now.unwrap().1), (was.unwrap().0, was.unwrap().1));
+        assert_ne!(now, was);
     }
 }

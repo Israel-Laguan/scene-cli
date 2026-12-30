@@ -25,10 +25,10 @@ impl Service {
             _ => return Err(ApiError::bad("pass exactly one of `asset_id` or `path`")),
         };
         let bytes = std::fs::read(&path).map_err(|e| ApiError::bad(format!("{}: {e}", path.display())))?;
-        let known = ingest::gltf_dependency_paths(&path).unwrap_or_default();
         let near = path.parent().unwrap_or(Path::new("."));
-        // Only files that an import would take, so nothing outside of the model's folder.
-        let resolve = |uri: &str| known.iter().find(|p| **p == near.join(uri)).and_then(|p| std::fs::read(p).ok());
+        // Only files that an import would take, so nothing outside of the model's folder. One that is refused does not hide the others.
+        let inside = |uri: &str| Path::new(uri).components().all(|c| matches!(c, Component::Normal(_) | Component::CurDir));
+        let resolve = |uri: &str| inside(uri).then(|| std::fs::read(near.join(uri)).ok()).flatten();
         let report = il_teatrino_model::inspect(&bytes, &resolve).map_err(ApiError::bad)?;
         let verified: Vec<_> = report.capabilities.iter().filter(|(_, c)| c.status == Status::Verified).map(|(name, _)| *name).collect();
         let mut out = json!({"path": path, "assetId": r.asset_id, "kind": report.claim.kind, "passed": report.passed, "verified": verified,

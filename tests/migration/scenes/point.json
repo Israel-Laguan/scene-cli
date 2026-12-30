@@ -1,0 +1,403 @@
+{
+ "schemaVersion": 2,
+ "id": "demo-point",
+ "name": "A child follows a pointing hand",
+ "fps": 30,
+ "renderWidth": 600,
+ "renderHeight": 600,
+ "placements": {
+  "Actor0": {
+   "id": "Actor0",
+   "name": "Actor0",
+   "assetId": "Male_Adult_01",
+   "transform": {
+    "pos": [
+     -0.15,
+     0,
+     0
+    ],
+    "rot": [
+     0,
+     0.0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ]
+   },
+   "poseOrAnim": "point-Actor0",
+   "score": {
+    "data": {
+     "version": 3,
+     "faceLimits": true,
+     "look": [
+      {
+       "frame": 0,
+       "at": {
+        "eyes": "Actor1"
+       },
+       "head": 0.5
+      },
+      {
+       "frame": 32,
+       "at": {
+        "object": "Sign"
+       },
+       "head": 0.7
+      },
+      {
+       "frame": 88,
+       "at": {
+        "eyes": "Actor1"
+       },
+       "head": 0.5
+      }
+     ],
+     "gestures": {
+      "R": [
+       {
+        "frame": 0,
+        "pose": "open"
+       },
+       {
+        "frame": 38,
+        "pose": "point",
+        "ease": 14
+       }
+      ]
+     },
+     "tracks": {
+      "autoBlink": [
+       [
+        0,
+        1
+       ]
+      ],
+      "saccade": [
+       [
+        0,
+        1
+       ]
+      ],
+      "happy": [
+       [
+        29,
+        0
+       ],
+       [
+        44,
+        0.6
+       ]
+      ]
+     }
+    },
+    "seed": 0
+   }
+  },
+  "Actor1": {
+   "id": "Actor1",
+   "name": "Actor1",
+   "assetId": "Female_Child_01",
+   "transform": {
+    "pos": [
+     0.26,
+     0,
+     0.2
+    ],
+    "rot": [
+     0,
+     0.0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ]
+   },
+   "poseOrAnim": "idle_breathe",
+   "score": {
+    "data": {
+     "version": 3,
+     "faceLimits": true,
+     "look": [
+      {
+       "frame": 0,
+       "at": {
+        "eyes": "Actor0"
+       },
+       "head": 0.7
+      },
+      {
+       "frame": 50,
+       "at": {
+        "object": "Sign"
+       },
+       "head": 0.8
+      }
+     ],
+     "gestures": {
+      "R": [
+       {
+        "frame": 0,
+        "pose": "relaxed"
+       }
+      ],
+      "L": [
+       {
+        "frame": 0,
+        "pose": "relaxed"
+       },
+       {
+        "frame": 70,
+        "pose": "open"
+       }
+      ]
+     },
+     "tracks": {
+      "autoBlink": [
+       [
+        0,
+        1
+       ]
+      ],
+      "saccade": [
+       [
+        0,
+        1
+       ]
+      ],
+      "surprised": [
+       [
+        54,
+        0
+       ],
+       [
+        66,
+        0.55
+       ]
+      ],
+      "happy": [
+       [
+        54,
+        0
+       ],
+       [
+        66,
+        0.4
+       ]
+      ]
+     }
+    },
+    "seed": 5
+   }
+  },
+  "Sign": {
+   "id": "Sign",
+   "name": "Sign",
+   "assetId": "BATON",
+   "transform": {
+    "pos": [
+     -1.32,
+     1.3,
+     0.15
+    ],
+    "rot": [
+     0,
+     0.0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ]
+   }
+  }
+ },
+ "lights": {
+  "Key": {
+   "id": "Key",
+   "kind": "directional",
+   "pos": [
+    2.51748,
+    4.51028,
+    2.51798
+   ],
+   "target": [
+    0,
+    1,
+    0
+   ],
+   "colorHex": "#ffffff",
+   "intensity": 1.75,
+   "castShadow": false
+  },
+  "Fill": {
+   "id": "Fill",
+   "kind": "directional",
+   "pos": [
+    -3.93637,
+    3.27524,
+    2.08044
+   ],
+   "target": [
+    0,
+    1,
+    0
+   ],
+   "colorHex": "#ffffff",
+   "intensity": 0.55,
+   "castShadow": false
+  }
+ },
+ "cuts": [
+  {
+   "id": "point",
+   "order": 1,
+   "name": "A child follows a pointing hand",
+   "durationFrames": 121,
+   "deterministicSeed": 0,
+   "start": {
+    "camera": {
+     "id": "point-start",
+     "name": "start",
+     "pos": [
+      -0.44,
+      1.4,
+      2.3
+     ],
+     "target": [
+      -0.44,
+      1.22,
+      0
+     ],
+     "focalLengthMm": 28.27023,
+     "sensorHeightMm": 24,
+     "rollDeg": 0
+    },
+    "placements": {
+     "Actor0": {
+      "transform": {
+       "pos": [
+        -0.15,
+        0,
+        0
+       ],
+       "rot": [
+        0,
+        0.0,
+        0
+       ],
+       "scale": [
+        1,
+        1,
+        1
+       ]
+      },
+      "animTimeSec": 0.0
+     },
+     "Actor1": {
+      "transform": {
+       "pos": [
+        0.26,
+        0,
+        0.2
+       ],
+       "rot": [
+        0,
+        0.0,
+        0
+       ],
+       "scale": [
+        1,
+        1,
+        1
+       ]
+      },
+      "animTimeSec": 0.961175
+     }
+    }
+   },
+   "end": {
+    "camera": {
+     "id": "point-end",
+     "name": "end",
+     "pos": [
+      -0.44,
+      1.4,
+      2.3
+     ],
+     "target": [
+      -0.44,
+      1.22,
+      0
+     ],
+     "focalLengthMm": 28.27023,
+     "sensorHeightMm": 24,
+     "rollDeg": 0
+    },
+    "placements": {
+     "Actor0": {
+      "transform": {
+       "pos": [
+        -0.15,
+        0,
+        0
+       ],
+       "rot": [
+        0,
+        0.0,
+        0
+       ],
+       "scale": [
+        1,
+        1,
+        1
+       ]
+      },
+      "animTimeSec": 4.0
+     },
+     "Actor1": {
+      "transform": {
+       "pos": [
+        0.26,
+        0,
+        0.2
+       ],
+       "rot": [
+        0,
+        0.0,
+        0
+       ],
+       "scale": [
+        1,
+        1,
+        1
+       ]
+      },
+      "animTimeSec": 4.961175
+     }
+    }
+   }
+  }
+ ],
+ "poseOverrides": {
+  "Male_Adult_01": {
+   "point-Actor0": {
+    "id": "point-Actor0",
+    "label": "point-Actor0",
+    "sourceClip": "idle_breathe",
+    "boneOverrides": {
+     "upper_arm.R": [
+      0.0,
+      0.0,
+      -80.0
+     ]
+    }
+   }
+  }
+ }
+}

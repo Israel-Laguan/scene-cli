@@ -1,0 +1,279 @@
+{
+ "schemaVersion": 2,
+ "id": "demo-news",
+ "name": "Good news turns bad",
+ "fps": 30,
+ "renderWidth": 600,
+ "renderHeight": 600,
+ "placements": {
+  "Actor0": {
+   "id": "Actor0",
+   "name": "Actor0",
+   "assetId": "Male_Adult_01",
+   "transform": {
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "rot": [
+     0,
+     0.0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ]
+   },
+   "poseOrAnim": "talk",
+   "score": {
+    "data": {
+     "version": 3,
+     "faceLimits": true,
+     "look": [
+      {
+       "frame": 0,
+       "at": "camera"
+      },
+      {
+       "frame": 80,
+       "at": [
+        0.15,
+        0.4,
+        1.0
+       ],
+       "head": 0.8,
+       "follow": 22
+      }
+     ],
+     "gestures": {
+      "R": [
+       {
+        "frame": 0,
+        "pose": "talk"
+       },
+       {
+        "frame": 44,
+        "pose": "open"
+       },
+       {
+        "frame": 84,
+        "pose": "fist",
+        "ease": 24
+       }
+      ],
+      "L": "mirror"
+     },
+     "tracks": {
+      "autoBlink": [
+       [
+        0,
+        1
+       ]
+      ],
+      "saccade": [
+       [
+        0,
+        1
+       ]
+      ],
+      "broad_smile": [
+       [
+        8,
+        0
+       ],
+       [
+        22,
+        0.9
+       ],
+       [
+        38,
+        0.9
+       ],
+       [
+        46,
+        0
+       ]
+      ],
+      "surprised": [
+       [
+        38,
+        0
+       ],
+       [
+        46,
+        0.8
+       ],
+       [
+        58,
+        0.8
+       ],
+       [
+        72,
+        0
+       ]
+      ],
+      "worried": [
+       [
+        58,
+        0
+       ],
+       [
+        72,
+        0.9
+       ],
+       [
+        86,
+        0.9
+       ],
+       [
+        104,
+        0
+       ]
+      ],
+      "sad": [
+       [
+        86,
+        0
+       ],
+       [
+        104,
+        1
+       ]
+      ]
+     }
+    },
+    "seed": 0
+   }
+  }
+ },
+ "lights": {
+  "Key": {
+   "id": "Key",
+   "kind": "directional",
+   "pos": [
+    2.51748,
+    4.51028,
+    2.51798
+   ],
+   "target": [
+    0,
+    1,
+    0
+   ],
+   "colorHex": "#ffffff",
+   "intensity": 1.75,
+   "castShadow": false
+  },
+  "Fill": {
+   "id": "Fill",
+   "kind": "directional",
+   "pos": [
+    -3.93637,
+    3.27524,
+    2.08044
+   ],
+   "target": [
+    0,
+    1,
+    0
+   ],
+   "colorHex": "#ffffff",
+   "intensity": 0.55,
+   "castShadow": false
+  }
+ },
+ "cuts": [
+  {
+   "id": "news",
+   "order": 1,
+   "name": "Good news turns bad",
+   "durationFrames": 121,
+   "deterministicSeed": 0,
+   "start": {
+    "camera": {
+     "id": "news-start",
+     "name": "start",
+     "pos": [
+      0.2,
+      1.55,
+      1.5
+     ],
+     "target": [
+      0,
+      1.36,
+      0.05
+     ],
+     "focalLengthMm": 34.85053,
+     "sensorHeightMm": 24,
+     "rollDeg": 0
+    },
+    "placements": {
+     "Actor0": {
+      "transform": {
+       "pos": [
+        0,
+        0,
+        0
+       ],
+       "rot": [
+        0,
+        0.0,
+        0
+       ],
+       "scale": [
+        1,
+        1,
+        1
+       ]
+      },
+      "animTimeSec": 9.0
+     }
+    }
+   },
+   "end": {
+    "camera": {
+     "id": "news-end",
+     "name": "end",
+     "pos": [
+      0.2,
+      1.55,
+      1.5
+     ],
+     "target": [
+      0,
+      1.36,
+      0.05
+     ],
+     "focalLengthMm": 34.85053,
+     "sensorHeightMm": 24,
+     "rollDeg": 0
+    },
+    "placements": {
+     "Actor0": {
+      "transform": {
+       "pos": [
+        0,
+        0,
+        0
+       ],
+       "rot": [
+        0,
+        0.0,
+        0
+       ],
+       "scale": [
+        1,
+        1,
+        1
+       ]
+      },
+      "animTimeSec": 13.0
+     }
+    }
+   }
+  }
+ ]
+}

@@ -1,0 +1,207 @@
+{
+ "schemaVersion": 2,
+ "id": "demo-wave",
+ "name": "Look, smile and wave",
+ "fps": 30,
+ "renderWidth": 600,
+ "renderHeight": 600,
+ "placements": {
+  "Actor0": {
+   "id": "Actor0",
+   "name": "Actor0",
+   "assetId": "Female_Adult_01",
+   "transform": {
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "rot": [
+     0,
+     0.0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ]
+   },
+   "poseOrAnim": "wave",
+   "score": {
+    "data": {
+     "version": 3,
+     "faceLimits": true,
+     "look": [
+      {
+       "frame": 0,
+       "at": [
+        1.5,
+        1.2,
+        2
+       ],
+       "head": 0.7
+      },
+      {
+       "frame": 28,
+       "at": "camera",
+       "head": 0.7
+      }
+     ],
+     "tracks": {
+      "autoBlink": [
+       [
+        0,
+        1
+       ]
+      ],
+      "saccade": [
+       [
+        0,
+        1
+       ]
+      ],
+      "broad_smile": [
+       [
+        22,
+        0
+       ],
+       [
+        40,
+        1
+       ]
+      ]
+     }
+    },
+    "seed": 0
+   }
+  }
+ },
+ "lights": {
+  "Key": {
+   "id": "Key",
+   "kind": "directional",
+   "pos": [
+    2.51748,
+    4.51028,
+    2.51798
+   ],
+   "target": [
+    0,
+    1,
+    0
+   ],
+   "colorHex": "#ffffff",
+   "intensity": 1.75,
+   "castShadow": false
+  },
+  "Fill": {
+   "id": "Fill",
+   "kind": "directional",
+   "pos": [
+    -3.93637,
+    3.27524,
+    2.08044
+   ],
+   "target": [
+    0,
+    1,
+    0
+   ],
+   "colorHex": "#ffffff",
+   "intensity": 0.55,
+   "castShadow": false
+  }
+ },
+ "cuts": [
+  {
+   "id": "wave",
+   "order": 1,
+   "name": "Look, smile and wave",
+   "durationFrames": 121,
+   "deterministicSeed": 0,
+   "start": {
+    "camera": {
+     "id": "wave-start",
+     "name": "start",
+     "pos": [
+      0.02,
+      1.6,
+      1.6
+     ],
+     "target": [
+      -0.17,
+      1.56,
+      0
+     ],
+     "focalLengthMm": 33.88695,
+     "sensorHeightMm": 24,
+     "rollDeg": 0
+    },
+    "placements": {
+     "Actor0": {
+      "transform": {
+       "pos": [
+        0,
+        0,
+        0
+       ],
+       "rot": [
+        0,
+        0.0,
+        0
+       ],
+       "scale": [
+        1,
+        1,
+        1
+       ]
+      },
+      "animTimeSec": 0.3
+     }
+    }
+   },
+   "end": {
+    "camera": {
+     "id": "wave-end",
+     "name": "end",
+     "pos": [
+      0.02,
+      1.6,
+      1.6
+     ],
+     "target": [
+      -0.17,
+      1.56,
+      0
+     ],
+     "focalLengthMm": 33.88695,
+     "sensorHeightMm": 24,
+     "rollDeg": 0
+    },
+    "placements": {
+     "Actor0": {
+      "transform": {
+       "pos": [
+        0,
+        0,
+        0
+       ],
+       "rot": [
+        0,
+        0.0,
+        0
+       ],
+       "scale": [
+        1,
+        1,
+        1
+       ]
+      },
+      "animTimeSec": 4.3
+     }
+    }
+   }
+  }
+ ]
+}

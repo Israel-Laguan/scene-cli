@@ -1,0 +1,276 @@
+{
+ "schemaVersion": 2,
+ "id": "demo-phone-read",
+ "name": "Pick up a phone and read",
+ "fps": 30,
+ "renderWidth": 600,
+ "renderHeight": 600,
+ "placements": {
+  "Prop": {
+   "id": "Prop",
+   "name": "Prop",
+   "assetId": "PHONE",
+   "transform": {
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "rot": [
+     0,
+     0.0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ]
+   }
+  },
+  "Actor0": {
+   "id": "Actor0",
+   "name": "Actor0",
+   "assetId": "Female_Adult_01",
+   "transform": {
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "rot": [
+     0,
+     0.0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ]
+   },
+   "poseOrAnim": "phone_text",
+   "score": {
+    "data": {
+     "version": 3,
+     "faceLimits": true,
+     "look": [
+      {
+       "frame": 0,
+       "at": "camera"
+      },
+      {
+       "frame": 14,
+       "at": "prop",
+       "head": 0.4
+      }
+     ],
+     "grip": {
+      "path": "models/rocketbox/acting_phone.glb",
+      "half": [
+       0.036,
+       0.006,
+       0.073
+      ],
+      "R": [
+       0,
+       0,
+       -0.02
+      ],
+      "holds": [
+       {
+        "hand": "R",
+        "start": 40,
+        "approach": 22
+       }
+      ],
+      "carry": [
+       {
+        "frame": 0,
+        "by": "world",
+        "position": [
+         -0.12,
+         1.1,
+         0.34
+        ],
+        "rotation": [
+         -30,
+         -30,
+         180
+        ]
+       },
+       {
+        "frame": 42,
+        "by": "R",
+        "settle": 24,
+        "position": [
+         -0.12,
+         1.1,
+         0.34
+        ],
+        "rotation": [
+         -30,
+         -30,
+         180
+        ]
+       }
+      ]
+     },
+     "tracks": {
+      "autoBlink": [
+       [
+        0,
+        1
+       ]
+      ],
+      "saccade": [
+       [
+        0,
+        1
+       ]
+      ],
+      "concentrating": [
+       [
+        76,
+        0
+       ],
+       [
+        96,
+        0.6
+       ]
+      ]
+     }
+    },
+    "seed": 0,
+    "prop": "Prop"
+   }
+  }
+ },
+ "lights": {
+  "Key": {
+   "id": "Key",
+   "kind": "directional",
+   "pos": [
+    2.51748,
+    4.51028,
+    2.51798
+   ],
+   "target": [
+    0,
+    1,
+    0
+   ],
+   "colorHex": "#ffffff",
+   "intensity": 1.75,
+   "castShadow": false
+  },
+  "Fill": {
+   "id": "Fill",
+   "kind": "directional",
+   "pos": [
+    -3.93637,
+    3.27524,
+    2.08044
+   ],
+   "target": [
+    0,
+    1,
+    0
+   ],
+   "colorHex": "#ffffff",
+   "intensity": 0.55,
+   "castShadow": false
+  }
+ },
+ "cuts": [
+  {
+   "id": "phone-read",
+   "order": 1,
+   "name": "Pick up a phone and read",
+   "durationFrames": 121,
+   "deterministicSeed": 0,
+   "start": {
+    "camera": {
+     "id": "phone-read-start",
+     "name": "start",
+     "pos": [
+      -0.75,
+      1.5,
+      1.45
+     ],
+     "target": [
+      -0.06,
+      1.27,
+      0.15
+     ],
+     "focalLengthMm": 34.85053,
+     "sensorHeightMm": 24,
+     "rollDeg": 0
+    },
+    "placements": {
+     "Actor0": {
+      "transform": {
+       "pos": [
+        0,
+        0,
+        0
+       ],
+       "rot": [
+        0,
+        0.0,
+        0
+       ],
+       "scale": [
+        1,
+        1,
+        1
+       ]
+      },
+      "animTimeSec": 0.0
+     }
+    }
+   },
+   "end": {
+    "camera": {
+     "id": "phone-read-end",
+     "name": "end",
+     "pos": [
+      -0.75,
+      1.5,
+      1.45
+     ],
+     "target": [
+      -0.06,
+      1.27,
+      0.15
+     ],
+     "focalLengthMm": 34.85053,
+     "sensorHeightMm": 24,
+     "rollDeg": 0
+    },
+    "placements": {
+     "Actor0": {
+      "transform": {
+       "pos": [
+        0,
+        0,
+        0
+       ],
+       "rot": [
+        0,
+        0.0,
+        0
+       ],
+       "scale": [
+        1,
+        1,
+        1
+       ]
+      },
+      "animTimeSec": 4.0
+     }
+    }
+   }
+  }
+ ]
+}

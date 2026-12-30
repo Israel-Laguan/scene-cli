@@ -35,6 +35,14 @@ For transform tracks, the converter samples LINEAR, STEP and CUBICSPLINE curves 
 
 Models without a measurable humanoid use one metre per unit. Simplification protects seams, heads and hands. It locks both ends of edges where skin indices or weights differ. A densely blended mesh may exceed the triangle budget even at the gentlest setting. In that case omit `--simplify` to optimize clips and textures alone. KTX2 resizing uses existing mip levels. The optimizer reopens the exported bytes and checks capabilities, morph counts, clip names, joint motion, texture properties and triangle budgets before writing.
 
+## Measure faces
+
+```sh
+cargo run --locked --release -p model-tools --example faces -- target/models/rocketbox/v2/*.glb
+```
+
+It prints how far lips and lids go through each other in 14 expressions, with and without `faceLimits`. `--list` adds every head, and `--only facs` or `--only sranipal` uses the shapes of one convention alone.
+
 ## Verify
 
 ```sh

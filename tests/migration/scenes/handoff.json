@@ -1,0 +1,330 @@
+{
+ "schemaVersion": 2,
+ "id": "demo-handoff",
+ "name": "From hand to hand and down",
+ "fps": 30,
+ "renderWidth": 600,
+ "renderHeight": 600,
+ "placements": {
+  "Prop": {
+   "id": "Prop",
+   "name": "Prop",
+   "assetId": "BATON",
+   "transform": {
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "rot": [
+     0,
+     0.0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ]
+   }
+  },
+  "Actor0": {
+   "id": "Actor0",
+   "name": "Actor0",
+   "assetId": "Female_Adult_01",
+   "transform": {
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "rot": [
+     0,
+     0.0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ]
+   },
+   "poseOrAnim": "idle_breathe",
+   "score": {
+    "data": {
+     "version": 3,
+     "faceLimits": true,
+     "look": [
+      {
+       "frame": 0,
+       "at": "prop",
+       "head": 0.8
+      },
+      {
+       "frame": 112,
+       "at": "camera"
+      }
+     ],
+     "grip": {
+      "path": "models/canonical/prop_baton.glb",
+      "half": [
+       0.015,
+       0.015,
+       0.18
+      ],
+      "L": [
+       0,
+       0,
+       0.24
+      ],
+      "R": [
+       0,
+       0,
+       0.08
+      ],
+      "holds": [
+       {
+        "hand": "R",
+        "start": 30,
+        "end": 68,
+        "approach": 20
+       },
+       {
+        "hand": "L",
+        "start": 62,
+        "end": 98,
+        "approach": 18,
+        "release": 14
+       }
+      ],
+      "carry": [
+       {
+        "frame": 0,
+        "by": "world",
+        "position": [
+         -0.34,
+         1.16,
+         0.37
+        ],
+        "rotation": [
+         15,
+         90,
+         0
+        ]
+       },
+       {
+        "frame": 34,
+        "by": "world",
+        "position": [
+         -0.34,
+         1.16,
+         0.37
+        ],
+        "rotation": [
+         15,
+         90,
+         0
+        ]
+       },
+       {
+        "frame": 58,
+        "by": "world",
+        "position": [
+         -0.16,
+         1.35,
+         0.37
+        ],
+        "rotation": [
+         15,
+         90,
+         0
+        ]
+       },
+       {
+        "frame": 70,
+        "by": "world",
+        "position": [
+         -0.16,
+         1.35,
+         0.37
+        ],
+        "rotation": [
+         15,
+         90,
+         0
+        ]
+       },
+       {
+        "frame": 94,
+        "by": "world",
+        "position": [
+         0.02,
+         1.16,
+         0.37
+        ],
+        "rotation": [
+         15,
+         90,
+         0
+        ]
+       }
+      ]
+     },
+     "tracks": {
+      "autoBlink": [
+       [
+        0,
+        1
+       ]
+      ],
+      "saccade": [
+       [
+        0,
+        1
+       ]
+      ],
+      "subtle_smile": [
+       [
+        98,
+        0
+       ],
+       [
+        110,
+        1
+       ]
+      ]
+     }
+    },
+    "seed": 0,
+    "prop": "Prop"
+   }
+  }
+ },
+ "lights": {
+  "Key": {
+   "id": "Key",
+   "kind": "directional",
+   "pos": [
+    2.51748,
+    4.51028,
+    2.51798
+   ],
+   "target": [
+    0,
+    1,
+    0
+   ],
+   "colorHex": "#ffffff",
+   "intensity": 1.75,
+   "castShadow": false
+  },
+  "Fill": {
+   "id": "Fill",
+   "kind": "directional",
+   "pos": [
+    -3.93637,
+    3.27524,
+    2.08044
+   ],
+   "target": [
+    0,
+    1,
+    0
+   ],
+   "colorHex": "#ffffff",
+   "intensity": 0.55,
+   "castShadow": false
+  }
+ },
+ "cuts": [
+  {
+   "id": "handoff",
+   "order": 1,
+   "name": "From hand to hand and down",
+   "durationFrames": 121,
+   "deterministicSeed": 0,
+   "start": {
+    "camera": {
+     "id": "handoff-start",
+     "name": "start",
+     "pos": [
+      0,
+      1.5,
+      1.7
+     ],
+     "target": [
+      0,
+      1.28,
+      0.15
+     ],
+     "focalLengthMm": 34.85053,
+     "sensorHeightMm": 24,
+     "rollDeg": 0
+    },
+    "placements": {
+     "Actor0": {
+      "transform": {
+       "pos": [
+        0,
+        0,
+        0
+       ],
+       "rot": [
+        0,
+        0.0,
+        0
+       ],
+       "scale": [
+        1,
+        1,
+        1
+       ]
+      },
+      "animTimeSec": 0.0
+     }
+    }
+   },
+   "end": {
+    "camera": {
+     "id": "handoff-end",
+     "name": "end",
+     "pos": [
+      0,
+      1.5,
+      1.7
+     ],
+     "target": [
+      0,
+      1.28,
+      0.15
+     ],
+     "focalLengthMm": 34.85053,
+     "sensorHeightMm": 24,
+     "rollDeg": 0
+    },
+    "placements": {
+     "Actor0": {
+      "transform": {
+       "pos": [
+        0,
+        0,
+        0
+       ],
+       "rot": [
+        0,
+        0.0,
+        0
+       ],
+       "scale": [
+        1,
+        1,
+        1
+       ]
+      },
+      "animTimeSec": 4.0
+     }
+    }
+   }
+  }
+ ]
+}

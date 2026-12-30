@@ -62,3 +62,13 @@ The tests generate five bodies into a temporary folder.
 - `test_face_parts` checks that eyes, mouths and hair lie on the skin in every face shape.
 
 The scripts come from Il Teatrino `6309cab`. The complete output, 544 files, and both props matched it byte for byte with NumPy 2.5.5 and Pillow 13.0.0. Other versions can encode images differently.
+
+## Look at them
+
+From the `tools` folder, with a built scene-cli and `pillow`:
+
+```bash
+python -m rendering.mannequin_sheets ../target/generated/models/canonical ../target/sheets --quality midground --sheets bodies faces
+```
+
+The sheets are `heads`, `shapes`, `faces`, `eyes`, `mouths`, `hair` and `bodies`. After a change, draw them again elsewhere, and `mannequin_sheets compare BEFORE AFTER OUT` puts both side by side. A person has to judge them.

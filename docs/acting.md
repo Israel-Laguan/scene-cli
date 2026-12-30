@@ -97,7 +97,7 @@ The grip decides where the prop is, and the position and rotation of its placeme
 - A hand with all five digits wraps a thin bar palm first, and lays its palm on other props. The digits close until the skin of that hand touches. Other hands close by the length of their bones.
 - The arms bend after `lookAt`, `aimAt` and `contacts`, and the prop follows before anything that hangs on it or looks at it.
 
-`frame_report` has `contacts` for each hand on its way or there, and no such field if there is none: `target`, `achieved`, the distance between them (`missM`) and `outOfReach`. An arm reaches as far as it can and never breaks. `gripProblems` names wrists beyond what a wrist can do, and hands in each other. It is missing if there are none.
+`frame_report` has `contacts` for each hand on its way or there, next to those of the placement itself, such as feet. Without either, the field is missing. Each entry has `target`, `achieved`, the distance between them (`missM`) and `outOfReach`. An arm reaches as far as it can and never breaks. `gripProblems` names wrists beyond what a wrist can do, and hands in each other. It is missing if there are none.
 
 ## Not played yet
 

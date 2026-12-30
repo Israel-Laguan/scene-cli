@@ -319,7 +319,8 @@ fn solve(world: &mut World, roots: &HashMap<String, (Entity, Placed)>, root: Ent
     if !solved.is_empty() {
         world.entity_mut(root).insert(SolvedContacts(solved));
     }
-    if !before.is_empty() {
+    // A grip can move a prop without any joint of the actor.
+    if !before.is_empty() || world.get::<super::grip::Holding>(root).is_some() {
         let turns = before.into_iter().map(|(e, before)| (e, before, turn_at(world, e))).collect();
         world.entity_mut(root).insert(Solved(turns));
     }

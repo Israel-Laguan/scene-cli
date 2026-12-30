@@ -323,6 +323,28 @@ fn an_actor_in_a_small_seat_is_fitted_at_its_size() {
 }
 
 #[test]
+fn a_carried_actor_without_arms_keeps_its_prop() {
+    // The model has none of the arm's joints under these names, so nothing but the prop moves.
+    let mut armless = asset("SEAT", &avatar());
+    for joint in ["upper_arm.L", "forearm.L", "hand.L"] {
+        armless.legacy_map.insert(joint.into(), ragatta_core::BoneTarget::Node(format!("no {joint}")));
+    }
+    let look = json!({"data": {"version": 3, "look": [{"frame": 0, "at": [9, 1.6, 0], "head": 1}]}});
+    let more = json!({
+        "a": {"assetId": "SEAT", "contacts": []},
+        "b": {"id": "b", "assetId": "F", "transform": {"pos": ACTOR, "rot": [0, YAW, 0], "scale": [1, 1, 1]}, "score": look,
+            "sockets": [{"joint": "head", "placementId": "a", "offsetM": [0.4, -1.5, 0]}]}
+    });
+    let grip = json!({"path": "props/bar.glb", "half": [0.015, 0.015, 0.2], "L": [0, 0, 0], "position": [0, 1.1, 0.4]});
+    let mut stage = Stage::new();
+    stage.show(&scene_with(armless, grip, more));
+    let [root, bar] = ["a", "bar"].map(|id| stage.root(id)).map(|e| stage.matrix(e));
+    let (place, found) = (root.transform_point3(Vec3::new(0., 1.1, 0.4)), bar.transform_point3(Vec3::Y * 0.5));
+    assert!(root.w_axis.truncate().distance(ACTOR.into()) > 0.2, "the actor is somewhere else");
+    assert!(found.distance(place) < 1e-3, "{found} instead of {place}");
+}
+
+#[test]
 fn who_aims_at_a_prop_aims_at_where_it_ends_up() {
     // A doll is the prop of an actor who is carried on a head that turns. Someone points at the hand of the doll.
     let look = json!({"data": {"version": 3, "look": [{"frame": 0, "at": [9, 1.6, 0], "head": 1}]}});

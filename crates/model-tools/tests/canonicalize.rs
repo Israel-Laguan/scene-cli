@@ -392,6 +392,10 @@ fn vrm_mappings_are_checked_and_completed_from_names() {
         list_mut(&mut eyes.doc, "nodes").push(json!({"name": name}));
         list_mut(&mut eyes.doc["nodes"][head], "children").push(json!(eye));
     }
+    let mut conflict = eyes.clone();
+    let n = list(&eyes.doc, "nodes").len();
+    conflict.doc["extensions"]["VRM"] = json!({"humanoid":{"humanBones":[{"bone":"leftEye","node":n-1},{"bone":"leftEye","node":n-2}]}});
+    assert!(canonicalize(&mut conflict, &[]).err().unwrap().contains("eye.L could be"));
     assert!(canonicalize(&mut eyes, &[]).err().unwrap().contains("eye.L could be"));
     source.doc["extensions"]["VRMC_vrm"]["humanoid"]["humanBones"]["neck"]["node"] = json!(999);
     assert!(canonicalize(&mut source, &[]).err().unwrap().contains("uses node 999 for neck"));

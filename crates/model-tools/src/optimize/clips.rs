@@ -33,7 +33,8 @@ pub fn error(a: (&Model, &Value), b: (&Model, &Value), tree: &Tree, metres: f64)
     let mut times = a.times();
     times.extend(b.times());
     times.sort_by(f64::total_cmp);
-    let between: Vec<_> = times.windows(2).filter(|w| w[1] - w[0] > 1e-3).map(|w| (w[0] + w[1]) / 2.).collect();
+    times.dedup();
+    let between: Vec<_> = times.windows(2).flat_map(|w| [0.25, 0.5, 0.75].map(|f| w[0] + f * (w[1] - w[0]))).collect();
     times.extend(between);
     let mut worst = 0f64;
     for t in times {
@@ -87,9 +88,11 @@ fn thin(model: &mut Model, animation: &Value, tolerance: Option<(f64, bool)>, me
     let mut out = animation.clone();
     let length = |s: &Value| model.array(&s["input"]).map_or(0., |a| a.bounds().1[0]);
     // One sampler with its last key keeps the clip's length.
-    let longest = list(animation, "samplers").iter().map(length).fold(0., f64::max);
-    let mut keeper = list(animation, "samplers").iter().position(|s| length(s) == longest && !model.array(&s["output"]).is_ok_and(constant));
-    keeper = keeper.or_else(|| list(animation, "samplers").iter().position(|s| length(s) == longest));
+    let used = |i: usize| list(animation, "channels").iter().any(|c| c["sampler"] == i);
+    let lengths = list(animation, "samplers").iter().enumerate().filter(|(i, _)| used(*i));
+    let longest = lengths.clone().map(|(_, s)| length(s)).fold(0., f64::max);
+    let mut keeper = lengths.clone().find(|(_, s)| length(s) == longest && !model.array(&s["output"]).is_ok_and(constant)).map(|(i, _)| i);
+    keeper = keeper.or_else(|| lengths.filter(|(_, s)| length(s) == longest).map(|(i, _)| i).next());
     for (s, sampler) in list(animation, "samplers").iter().enumerate() {
         let paths: BTreeSet<_> = list(animation, "channels").iter().filter(|c| c["sampler"] == s).filter_map(|c| c["target"]["path"].as_str()).collect();
         let (times, values) = (model.array(&sampler["input"])?.clone(), model.array(&sampler["output"])?.clone());
@@ -142,6 +145,10 @@ pub fn reduce(model: &mut Model, tree: &Tree, budget: f64, metres: f64) -> Resul
     for a in 0..list(&model.doc, "animations").len() {
         let original = model.doc["animations"][a].clone();
         let before = keys(model, &original);
+        if list(&original, "channels").iter().any(|c| crate::document::index(&c["target"]["node"]).is_none_or(|i| !tree.order.contains(&i))) {
+            changes.push(Change { name: original["name"].as_str().map_or_else(|| a.to_string(), str::to_owned), keys: (before, before), error: 0. });
+            continue;
+        }
         // Short values for rotations first, then full precision when those are too coarse.
         let attempts = [(1., true), (0.5, true), (0.2, true), (0.05, true), (0.5, false), (0.2, false), (0.05, false)];
         let attempts = attempts.map(|(share, short)| Some((share * budget, short))).into_iter().filter(|_| budget > 0.).chain([None]);

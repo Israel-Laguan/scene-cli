@@ -62,6 +62,12 @@ def node(doc, name):
 
 
 class AnatomyTests(unittest.TestCase):
+    def test_uneven_toes(self):
+        doc = skeleton()
+        node(doc, "R Toe0")["translation"][1] += 0.25
+        with self.assertRaisesRegex(UnsupportedAnatomy, "asymmetric toe heights"):
+            measure(doc)
+
     def test_ambiguous_family_is_rejected(self):
         with patch.dict(FAMILY_LEG_M, {"overlap": 0.8345}):
             with self.assertRaises(UnsupportedAnatomy):

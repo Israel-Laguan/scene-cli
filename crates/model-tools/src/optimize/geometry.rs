@@ -133,7 +133,27 @@ pub fn simplify(model: &mut Model, tree: &Tree, limits: &Reduction, metres: f64)
             let key = |v: u32| points[v as usize * 3..][..3].iter().map(|x: &f32| x.to_bits()).collect::<Vec<_>>();
             let of = |set: &[&[u32; 3]]| set.iter().flat_map(|t| t.iter().map(|v| key(*v))).collect::<BTreeSet<_>>();
             let (a, b) = (of(&fine), of(&coarse));
-            let locks: Vec<_> = (0..count as u32).map(|v| a.contains(&key(v)) && b.contains(&key(v))).collect();
+            let mut locks: Vec<_> = (0..count as u32).map(|v| a.contains(&key(v)) && b.contains(&key(v))).collect();
+            // Pin both ends of every skin transition, including coincident seam copies.
+            let mut seams = BTreeSet::new();
+            for (name, accessor) in primitive["attributes"].as_object().into_iter().flatten() {
+                if !(name.starts_with("JOINTS_") || name.starts_with("WEIGHTS_")) {
+                    continue;
+                }
+                let values = model.array(accessor)?;
+                for tri in indices.as_chunks::<3>().0 {
+                    for (i, j) in [(0, 1), (1, 2), (2, 0)] {
+                        let (u, v) = (tri[i], tri[j]);
+                        if (0..values.width).any(|c| values.get(u as usize, c) != values.get(v as usize, c)) {
+                            seams.insert(key(u));
+                            seams.insert(key(v));
+                        }
+                    }
+                }
+            }
+            for (i, lock) in locks.iter_mut().enumerate() {
+                *lock |= seams.contains(&key(i as u32));
+            }
             let shape = shape(model, &primitive, count)?;
             let mut kept: Vec<u32> = Vec::new();
             for (triangles, share, total) in [(coarse, limits.body, &mut change.body), (fine, limits.detail, &mut change.detail)] {

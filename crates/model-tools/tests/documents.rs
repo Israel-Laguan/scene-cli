@@ -150,3 +150,20 @@ fn damaged_entries_are_errors() {
     let huge = json!({"count": 1u64 << 40, "byteStride": 4, "mode": "ATTRIBUTES"});
     assert!(meshopt_view::decode(&huge, &[], 1 << 42).unwrap_err().contains("wrong size"));
 }
+
+#[test]
+fn metadata_is_not_a_buffer_reference() {
+    let dir = tempfile::tempdir().unwrap();
+    let model = parse(json!({"extras":{"bufferView":0}}), dir.path()).unwrap();
+    assert_eq!(model.doc["extras"]["bufferView"], 0);
+    assert!(parse(json!({"extensions":{"VENDOR_data":{"bufferView":0}}}), dir.path()).is_err());
+}
+
+#[test]
+fn singular_transforms_keep_their_matrix() {
+    let mut node = json!({"rotation":[0,0,0,1]});
+    let m = glam::DMat4::from_scale(glam::DVec3::new(0., 1., 1.));
+    model_tools::scene::set_local(&mut node, &m);
+    assert!(node.get("rotation").is_none());
+    assert_eq!(model_tools::scene::local(&node), m);
+}

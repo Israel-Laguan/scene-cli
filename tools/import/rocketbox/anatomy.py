@@ -85,6 +85,9 @@ def measure(doc):
     pos = world_positions(doc)
     p = lambda name: pos["Bip01 " + name]
     hip = float(p("Pelvis")[1] - p("L Toe0")[1])
+    right = float(p("Pelvis")[1] - p("R Toe0")[1])
+    if not np.isfinite(right) or right <= 0.05 or abs(hip - right) > 0.02 * max(hip, right):
+        problems.append(f"asymmetric toe heights: hip distances {hip} and {right} m")
     leg = float(np.linalg.norm(p("Pelvis") - p("L Foot")))
     limbs = [
         float(sum(np.linalg.norm(p(f"{side} {a}") - p(f"{side} {b}")) for a, b in CHAINS[:2]))

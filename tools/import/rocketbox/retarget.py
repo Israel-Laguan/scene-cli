@@ -78,7 +78,7 @@ def retarget_multi(
     # First pass: compute global bounding box across all meshes for consistent scale/origin
     all_v_min_y, all_v_max_y = float("inf"), float("-inf")
     left_vec = src_canon_pos["upper_arm.L"] - src_canon_pos["upper_arm.R"]
-    yaw = -math.atan2(left_vec[2], left_vec[0])
+    yaw = math.atan2(left_vec[2], left_vec[0])
     cy, sy = math.cos(yaw), math.sin(yaw)
     R_y = np.array([[cy, 0.0, sy], [0.0, 1.0, 0.0], [-sy, 0.0, cy]], dtype=np.float64)
     p_rot = {k: R_y @ v for k, v in src_canon_pos.items()}
@@ -116,7 +116,7 @@ def retarget_multi(
                 else None
             )
             idx = read_accessor(gltf, bin_blob, prim["indices"]).astype(np.uint32)
-            raw_prims.append((V_r, N_r, j0, w0, uv, tan, idx, prim.get("material", 0)))
+            raw_prims.append((V_r, N_r, j0, w0, uv, tan, idx, prim.get("material")))
 
     scale = 1.72 / max(all_v_max_y - all_v_min_y, 1e-5)
     pelvis_xz = np.array([p_rot["pelvis"][0], all_v_min_y, p_rot["pelvis"][2]], dtype=np.float64)
@@ -163,7 +163,13 @@ def retarget_multi(
         new_j = np.zeros((nv, 4), dtype=np.uint16)
         new_w = np.zeros((nv, 4), dtype=np.float32)
         vn_h = np.hstack([V_n, np.ones((nv, 1), dtype=np.float64)])
-        T_r = (R_y @ tan[:, :3].T).T if tan is not None else None
+        T_r = None
+        if tan is not None:
+            tangent = np.zeros_like(tan[:, :3])
+            for k in range(4):
+                linear = skin_mats[j0[:, k], :3, :3]
+                tangent += w0[:, k : k + 1] * np.einsum("nij,nj->ni", linear, tan[:, :3])
+            T_r = (R_y @ tangent.T).T
 
         for i in range(nv):
             acc_w = {}
@@ -219,7 +225,9 @@ def retarget_multi(
         chunks.append(idx.astype(np.uint32).tobytes())
         idx_acc = len(accessors)
         accessors.append({"bufferView": bv_idx, "componentType": 5125, "count": len(idx), "type": "SCALAR"})
-        out_prims.append({"attributes": attrs, "indices": idx_acc, "material": mat_idx})
+        out_prims.append({"attributes": attrs, "indices": idx_acc})
+        if mat_idx is not None:
+            out_prims[-1]["material"] = mat_idx
 
     # Embed images
     images_out = []

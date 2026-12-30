@@ -258,7 +258,14 @@ impl Model {
                 remove(&mut model.doc, key);
             }
         }
-        if model.doc.to_string().contains("\"bufferView\":") {
+        fn binary(v: &Value) -> bool {
+            match v {
+                Value::Object(o) => o.iter().any(|(k, v)| k == "bufferView" || (k != "extras" && binary(v))),
+                Value::Array(a) => a.iter().any(binary),
+                _ => false,
+            }
+        }
+        if binary(&model.doc) {
             return Err("an extension stores its own binary data, which these tools cannot keep".into());
         }
         Ok(model)

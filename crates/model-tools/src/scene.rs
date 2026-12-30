@@ -35,6 +35,13 @@ pub fn uniform_scale(m: &DMat4) -> Option<f64> {
 
 /// Store a transform as translation, rotation and scale, which animation needs. Only a sheared one stays a matrix.
 pub fn set_local(node: &mut Value, m: &DMat4) {
+    if m.determinant() == 0. {
+        for key in ["translation", "rotation", "scale"] {
+            remove(node, key);
+        }
+        node["matrix"] = json!(m.to_cols_array());
+        return;
+    }
     remove(node, "matrix");
     let (s, r, t) = m.to_scale_rotation_translation();
     node["translation"] = json!(t.to_array());

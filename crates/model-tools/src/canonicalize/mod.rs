@@ -92,7 +92,12 @@ fn tag(model: &mut Model, tree: &Tree, rig: &Rig, worlds: &[glam::DMat4], contro
     bindings["height_m"] = json!(round(top - floor));
     let mut aliases = json!(face::aliases(&model.doc));
     if let (Some(all), Some(own)) = (aliases.as_object_mut(), bindings["aliases"].as_object()) {
-        all.extend(own.clone());
+        let names: std::collections::BTreeSet<_> = crate::document::list(&model.doc, "meshes")
+            .iter()
+            .flat_map(|m| crate::document::list(&m["extras"], "targetNames"))
+            .filter_map(Value::as_str)
+            .collect();
+        all.extend(own.iter().filter(|(_, v)| !names.contains(v.as_str().unwrap_or_default())).map(|(k, v)| (k.clone(), v.clone())));
     }
     bindings["aliases"] = aliases;
     bindings["fingers"] = json!(controls.fingers);

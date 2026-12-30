@@ -159,13 +159,18 @@ fn vrm_extension(doc: &Value, tree: &Tree) -> Result<BTreeMap<CanonicalBone, Vec
     let mut best = BTreeMap::new();
     for (name, node) in one.chain(zero) {
         if let (Some((bone, fit)), Some(node)) = (vrm(&name), node)
-            && best.get(&bone).is_none_or(|b| *b < fit)
+            && best.get(&bone).is_none_or(|b| *b <= fit)
         {
             if !tree.order.contains(&node) {
                 return Err(format!("the VRM extension uses node {node} for {}, which is not in the scene", bone.crosswalk_name()));
             }
-            best.insert(bone, fit);
-            out.insert(bone, vec![node]);
+            let candidates = out.entry(bone).or_default();
+            if best.insert(bone, fit) != Some(fit) {
+                candidates.clear();
+            }
+            if !candidates.contains(&node) {
+                candidates.push(node);
+            }
         }
     }
     Ok(out)

@@ -79,20 +79,33 @@ def load_asset(path: Path):
 
 def read_accessor(gltf, bin_blob, idx):
     acc = gltf["accessors"][idx]
-    bv = gltf["bufferViews"][acc["bufferView"]]
-    dt = COMP_DTYPE[acc["componentType"]]
-    ncomp = TYPE_COUNT[acc["type"]]
     count = acc["count"]
-    byte_off = bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
-    item_size = np.dtype(dt).itemsize * ncomp
-    stride = bv.get("byteStride", item_size)
-    if stride == item_size:
-        arr = np.frombuffer(bin_blob, dtype=dt, count=count * ncomp, offset=byte_off).copy()
-        return arr.reshape((count, ncomp)) if ncomp > 1 else arr
-    out = np.empty((count, ncomp), dtype=dt)
-    for i in range(count):
-        out[i] = np.frombuffer(bin_blob, dtype=dt, count=ncomp, offset=byte_off + i * stride)
-    return out if ncomp > 1 else out[:, 0]
+    width = TYPE_COUNT[acc["type"]]
+    dtype = np.dtype(COMP_DTYPE[acc["componentType"]])
+
+    def read(spec, rows, columns, dt):
+        view = gltf["bufferViews"][spec["bufferView"]]
+        start = view.get("byteOffset", 0)
+        data = memoryview(bin_blob)[start : start + view["byteLength"]]
+        stride = view.get("byteStride", dt.itemsize * columns)
+        return np.ndarray(
+            (rows, columns), dtype=dt, buffer=data, offset=spec.get("byteOffset", 0),
+            strides=(stride, dt.itemsize),
+        ).copy()
+
+    out = read(acc, count, width, dtype) if "bufferView" in acc else np.zeros((count, width), dtype)
+    if "sparse" in acc:
+        sparse = acc["sparse"]
+        indices = sparse["indices"]
+        if indices["componentType"] not in (5121, 5123, 5125):
+            raise ValueError("Invalid sparse index type")
+        ids = read(indices, sparse["count"], 1, np.dtype(COMP_DTYPE[indices["componentType"]]))[:, 0]
+        if np.any(ids >= count) or np.any(ids[1:] <= ids[:-1]):
+            raise ValueError("Invalid sparse indices")
+        out[ids] = read(sparse["values"], sparse["count"], width, dtype)
+    if acc.get("normalized"):
+        out = np.maximum(out.astype(np.float32) / float(np.iinfo(dtype).max), -1)
+    return out if width > 1 else out[:, 0]
 
 
 def node_mat(node):

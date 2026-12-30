@@ -10,6 +10,7 @@ import numpy as np
 from .gltf import CANON_JOINTS, load_asset, read_accessor
 from .import_cmu import BONES, sample
 from .retarget import retarget_multi
+from .rocketbox_pack import textures
 from .rocketbox_profile import ROOT
 
 
@@ -56,3 +57,35 @@ class AdapterTests(unittest.TestCase):
             for part in primitives:
                 weights = read_accessor(doc, blob, part["attributes"]["WEIGHTS_0"])
                 np.testing.assert_allclose(weights.sum(axis=1), 1, atol=1e-6)
+
+
+class AccessorTests(unittest.TestCase):
+    def test_sparse_normalized_uvs(self):
+        doc = {
+            "bufferViews": [{"byteLength": 1}, {"byteOffset": 1, "byteLength": 2}],
+            "accessors": [{
+                "count": 2, "type": "VEC2", "componentType": 5121, "normalized": True,
+                "sparse": {
+                    "count": 1, "indices": {"bufferView": 0, "componentType": 5121},
+                    "values": {"bufferView": 1},
+                },
+            }],
+        }
+        uv = read_accessor(doc, bytes([1, 255, 51]), 0)
+        np.testing.assert_allclose(uv, [[0, 0], [1, 0.2]])
+
+
+class TextureTests(unittest.TestCase):
+    def test_rebuild_replaces_corrupt_texture(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+
+            def rebuild():
+                doc = {"materials": [], "images": [{"bufferView": 0, "mimeType": "image/png"}]}
+                textures(doc, [b"original"], root, root, None)
+                return root / doc["images"][0]["uri"]
+
+            target = rebuild()
+            target.write_bytes(b"truncated")
+            self.assertEqual(rebuild(), target)
+            self.assertEqual(target.read_bytes(), b"original")

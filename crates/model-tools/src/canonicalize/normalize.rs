@@ -135,7 +135,7 @@ pub fn bake(model: &mut Model, tree: &Tree, rest: &[DMat4], rig: &Rig, space: &S
 }
 
 fn vertices(model: &mut Model, binds: &[DMat4]) -> Result<()> {
-    let mut done: BTreeMap<usize, DMat4> = BTreeMap::new();
+    let mut done = BTreeMap::new();
     let mut meshes: BTreeMap<usize, DMat4> = BTreeMap::new();
     // Other scenes may use the same meshes, so this looks at every node.
     let nodes = list(&model.doc, "nodes");
@@ -155,11 +155,19 @@ fn vertices(model: &mut Model, binds: &[DMat4]) -> Result<()> {
         // Leave vertices that are already in place bit for bit as they were.
         let still = difference(&bind, &DMat4::IDENTITY) < 1e-6;
         let turn = DMat3::from_mat4(bind) / DMat3::from_mat4(bind).determinant().cbrt();
-        let primitives = list(&model.doc["meshes"][mesh], "primitives").to_vec();
-        for (set, morph) in primitives.iter().flat_map(|p| std::iter::once((&p["attributes"], false)).chain(list(p, "targets").iter().map(|t| (t, true)))) {
+        let mut primitives = list(&model.doc["meshes"][mesh], "primitives").to_vec();
+        for (set, morph) in primitives.iter_mut().flat_map(|p| {
+            p.as_object_mut().into_iter().flatten().flat_map(|(key, v)| match key.as_str() {
+                "attributes" => vec![(v, false)],
+                "targets" => v.as_array_mut().into_iter().flatten().map(|t| (t, true)).collect(),
+                _ => vec![],
+            })
+        }) {
             for name in ["POSITION", "NORMAL", "TANGENT"] {
                 let Some(a) = index(&set[name]) else { continue };
-                if let Some(old) = done.insert(a, bind) {
+                let role = (a, name == "POSITION", name == "POSITION" && morph);
+                if let Some(&(old, slot)) = done.get(&role) {
+                    set[name] = serde_json::json!(slot);
                     if difference(&old, &bind) > BIND_TOLERANCE {
                         return Err("two skins place the same vertices differently. Export a separate mesh for each".into());
                     }
@@ -171,7 +179,11 @@ fn vertices(model: &mut Model, binds: &[DMat4]) -> Result<()> {
                 if plain.contains(&a) {
                     return Err("a mesh with a skin shares its vertices with one without. Export a separate mesh for each".into());
                 }
-                let array = model.arrays.get_mut(a).filter(|a| a.width >= 3).ok_or("a mesh names a missing accessor")?;
+                let original = model.arrays.get(a).ok_or("missing accessor")?.clone();
+                let slot = model.push(if original.width == 4 { "VEC4" } else { "VEC3" }, original);
+                set[name] = serde_json::json!(slot);
+                done.insert(role, (bind, slot));
+                let array = model.arrays.get_mut(slot).filter(|a| a.width >= 3).ok_or("a mesh names a missing accessor")?;
                 let mut values = array.to_floats();
                 for v in values.chunks_exact_mut(array.width) {
                     let p = DVec3::new(v[0].into(), v[1].into(), v[2].into());
@@ -184,6 +196,7 @@ fn vertices(model: &mut Model, binds: &[DMat4]) -> Result<()> {
                 *array = Array::floats(array.width, values);
             }
         }
+        model.doc["meshes"][mesh]["primitives"] = Value::Array(primitives);
     }
     Ok(())
 }

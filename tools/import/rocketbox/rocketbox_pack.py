@@ -98,7 +98,8 @@ def textures(doc, images, folder, tmp, encoder):
         mode = "srgb" if i in color else "linear"
         name = digest(data + mode.encode()) + (".ktx2" if encoder else ".png")
         target = folder / name
-        if not target.exists():
+        with tempfile.TemporaryDirectory(dir=folder) as stage:
+            output = Path(stage) / name
             if encoder:
                 png = tmp / "image.png"
                 png.write_bytes(data)
@@ -113,14 +114,14 @@ def textures(doc, images, folder, tmp, encoder):
                         mode,
                         "--threads",
                         "2",
-                        str(tmp / name),
+                        str(output),
                         str(png),
                     ],
                     check=True,
                 )
-                shutil.copyfile(tmp / name, target)
             else:
-                target.write_bytes(data)
+                output.write_bytes(data)
+            output.replace(target)
         img.pop("bufferView")
         img.pop("mimeType")
         img["uri"] = name

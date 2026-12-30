@@ -45,6 +45,7 @@ class PackTests(unittest.TestCase):
                         self.assertGreater(int.from_bytes((OUT / path).read_bytes()[40:44], "little"), 1)
 
     def test_motion(self):
+        self.assertEqual(set(self.catalog["clips"]), {"female", "male", "female_child", "male_child"})
         for family, clips in self.catalog["clips"].items():
             self.assertEqual(len(clips), 29)
             for key, meta in clips.items():

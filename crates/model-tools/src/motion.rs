@@ -91,7 +91,12 @@ impl<'a> Body<'a> {
 
     /// The clip with this body's bone lengths, and its pelvis travel scaled by hip height.
     pub fn perform(&'a self, source: &'a Body<'a>, animation: &Value) -> Result<Performance<'a>> {
-        Ok(Performance { body: self, source, clip: Clip::new(source.model, animation)?, ratio: self.hip() / source.hip() })
+        Ok(Performance {
+            body: self,
+            source,
+            clip: Clip::new(source.model, animation)?,
+            ratio: self.hip() / source.hip() * (source.space.x_axis.length() / self.space.x_axis.length()),
+        })
     }
 
     /// A clip that was made for this body.

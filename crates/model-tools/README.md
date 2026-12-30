@@ -33,7 +33,7 @@ For transform tracks, the converter samples LINEAR, STEP and CUBICSPLINE curves 
 | midground | 1024 px | 0.5 mm | 50% / 85% |
 | background | 512 px | 2 mm | 20% / 50% |
 
-Models without a measurable humanoid use one metre per unit. Simplification protects seams, heads and hands. KTX2 resizing uses existing mip levels. The optimizer reopens the exported bytes and checks capabilities, morph counts, clip names, joint motion, texture properties and triangle budgets before writing.
+Models without a measurable humanoid use one metre per unit. Simplification protects seams, heads and hands. It locks both ends of edges where skin indices or weights differ. A densely blended mesh may exceed the triangle budget even at the gentlest setting. In that case omit `--simplify` to optimize clips and textures alone. KTX2 resizing uses existing mip levels. The optimizer reopens the exported bytes and checks capabilities, morph counts, clip names, joint motion, texture properties and triangle budgets before writing.
 
 ## Verify
 

@@ -39,7 +39,7 @@ Tracks, looks and gestures count frames, and visemes count seconds. **A score al
 - **Expressions, visemes and shapes** as `tracks`. Keys are a frame and a weight. They ease from key to key, and hold before the first and after the last.
 - **`visemes`** come over `anticipation` (0.04 s) and go over 0.045 s. Of a cue and a track for one shape, the larger counts. Above 1 together, they share it. `offsetSec` shifts them and `intensity` scales them.
 - **`look`** turns eyes and head to `"camera"`, `[x, y, z]`, `{"eyes": name}`, `{"object": name}`, `{"prop": name}` or `"none"`. A name is the id of a placement, or a `name` that only one has. `"prop"` is the prop of a grip, or else what a socket on a hand holds. Hidden targets count too.
-- **`gestures`** and the older tracks such as `fistR` need finger joints in the model's tag. In `gestures`, fists, pinches and the like close until the skin of that hand touches, if the model has the skin of a whole hand. The older tracks have fixed angles.
+- **`gestures`** and the older tracks such as `fistR` need finger joints in the model's tag. In `gestures`, fists, pinches and the like close until the skin of that hand touches, if the model has the skin of a whole hand. Otherwise they use preset angles, and the skin may not touch. The older tracks always have fixed angles.
 - **`faceLimits`** keeps shapes from working against each other, measured on each face.
 
 An expression adds to the weights of the pose and its keys. A track for a shape itself replaces them. Joints that the score does not name stay as the pose has them. If a `lookAt` aims the head, it keeps it, and only the eyes follow the score.
@@ -97,7 +97,7 @@ The grip decides where the prop is, and the position and rotation of its placeme
 - A hand with all five digits wraps a thin bar palm first, and lays its palm on other props. The digits close until the skin of that hand touches. Other hands close by the length of their bones.
 - The arms bend after `lookAt`, `aimAt` and `contacts`, and the prop follows before anything that hangs on it or looks at it.
 
-`frame_report` has `contacts` for each hand on its way or there, and no such field if there is none: `target`, `achieved`, the distance between them (`missM`) and `outOfReach`. An arm reaches as far as it can and never breaks. `gripProblems` names wrists beyond what a wrist can do, and hands in each other.
+`frame_report` has `contacts` for each hand on its way or there, and no such field if there is none: `target`, `achieved`, the distance between them (`missM`) and `outOfReach`. An arm reaches as far as it can and never breaks. `gripProblems` names wrists beyond what a wrist can do, and hands in each other. It is missing if there are none.
 
 ## Not played yet
 

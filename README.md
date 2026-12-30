@@ -26,7 +26,7 @@ Inspect a model before importing it, convert a skinned humanoid to the canonical
 cargo run --locked -p model-tools --bin inspect -- assets/test/CesiumMan.glb
 ```
 
-See [Model tools](crates/model-tools/README.md) for conversion and optimization, [Rocketbox](tools/import/README.md) for motion libraries and [CMU](docs/CMU.md) for FBX sampling.
+See [Model tools](crates/model-tools/README.md) for conversion and optimization, [Rocketbox](tools/import/README.md) for motion libraries and [CMU](docs/CMU.md) for FBX sampling. The same tools run [in a browser](browser/README.md), without uploading the model. [Generators](tools/generators/README.md) make bodies, fitted clothes, hair, faces and props without source models.
 
 ## What is new
 

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*"]
+members = ["crates/*", "browser/wasm"]
 
 [workspace.package]
 version = "0.1.0"
@@ -28,6 +28,12 @@ gltf = { version = "1", default-features = false, features = ["names", "extras",
 image = { version = "0.25", default-features = false, features = ["png"] }
 percent-encoding = "2.3"
 tempfile = "3"
+
+# The WebAssembly build of the model tools. See browser/README.md.
+[profile.browser]
+inherits = "release"
+lto = true
+codegen-units = 1
 
 [profile.dev]
 # Bevy test binaries are ~500 MB each with debug info; keep target/ small.

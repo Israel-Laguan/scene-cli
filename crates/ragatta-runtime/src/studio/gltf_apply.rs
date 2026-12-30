@@ -480,10 +480,14 @@ fn restart_replaced(world: &mut World) -> bool {
         world.entity_mut(root).insert(*applied.retry);
         unsolved.extend(world.get::<Placed>(root).filter(|p| effects::constrained(&p.placement)).map(|p| p.id.clone()));
     }
-    // The rig pass was over: solve these placements again, and no other.
-    if !unsolved.is_empty() && !world.contains_resource::<rig::RigPending>() {
-        world.insert_resource(rig::RigPending);
-        world.insert_resource(effects::RigSubset(unsolved));
+    if !unsolved.is_empty() {
+        if !world.contains_resource::<rig::RigPending>() {
+            // The rig pass was over: solve these placements again, and no other.
+            world.insert_resource(rig::RigPending);
+            world.insert_resource(effects::RigSubset(unsolved));
+        } else if let Some(mut pending) = world.get_resource_mut::<effects::RigSubset>() {
+            pending.0.extend(unsolved);
+        }
     }
     !replaced.is_empty()
 }
@@ -619,6 +623,61 @@ fn spawn_tag(world: &mut World, all: &[Entity], tag: &BoneTag, node_name: &str) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_replaced_model_joins_the_rig_pass_that_is_waiting() {
+        let mut world = World::new();
+        let gone = world.spawn_empty().id();
+        world.entity_mut(gone).despawn();
+        let placement: Placement = serde_json::from_value(serde_json::json!({"id": "a", "assetId": "A", "lookAt": {"target": [0, 1, 1]}})).unwrap();
+        let retry = PendingGltf {
+            handle: UntypedHandle::Uuid { type_id: std::any::TypeId::of::<WorldAsset>(), uuid: bevy::asset::uuid::Uuid::nil() },
+            source_node: None,
+            pose: BTreeMap::new(),
+            root_offset: [0.0; 3],
+            colors: BTreeMap::new(),
+            mask: None,
+            bind_reset: false,
+            tags: vec![],
+            clip: None,
+            rigged: true,
+            assembly: Default::default(),
+            morph_weights: BTreeMap::new(),
+            face: BTreeMap::new(),
+            key_nodes: vec![],
+            canonical_pose: None,
+            wanted: None,
+            canonical_root_delta: None,
+        };
+        let placed = Placed {
+            id: "a".into(),
+            landmarks: vec![],
+            pivot: Vec3::ZERO,
+            forward: Vec3::Z,
+            bone_map: BTreeMap::new(),
+            rig_profile: None,
+            sockets: BTreeMap::new(),
+            unit_scale: 1.0,
+            placement,
+        };
+        let lose = |world: &mut World| {
+            world.spawn((Applied { retry: Box::new(retry.clone()), entities: vec![gone] }, placed.clone()));
+            assert!(restart_replaced(world) && !restart_replaced(world));
+        };
+        let subset = |world: &World| world.get_resource::<effects::RigSubset>().map(|s| s.0.iter().cloned().collect::<std::collections::BTreeSet<_>>());
+        // Another placement waits already.
+        world.insert_resource(rig::RigPending);
+        world.insert_resource(effects::RigSubset(["b".to_string()].into()));
+        lose(&mut world);
+        assert_eq!(subset(&world), Some(["a", "b"].map(String::from).into()));
+        // A pass for everything has no list, and needs none.
+        world.remove_resource::<effects::RigSubset>();
+        lose(&mut world);
+        assert_eq!(subset(&world), None);
+        world.remove_resource::<rig::RigPending>();
+        lose(&mut world);
+        assert_eq!(subset(&world), Some(["a".to_string()].into()));
+    }
 
     #[test]
     fn a_colour_replaces_dark_and_light_textures_alike() {

@@ -78,6 +78,7 @@ impl Face {
         let f = now.frame;
         let get = |k: &str| score.get(k, f);
         let speech = score.speech(f);
+        let speaks = !score.cues.is_empty() || VISEMES.iter().any(|v| score.has(v));
         let (strength, closure) = (speech[1..].iter().sum::<f32>(), speech[1]);
         let expressions: Vec<f32> = EXPRESSIONS.iter().map(|(name, _)| get(name).max(0.)).collect();
         let total = expressions.iter().sum::<f32>().max(1.);
@@ -102,7 +103,8 @@ impl Face {
                 "EyeLookDownLeft" | "EyeLookDownRight" | "EyeLookDown" => (-gy).max(0.),
                 _ => 0.,
             };
-            if let Some(j) = VISEMES.iter().position(|v| *v == n) {
+            // Without speech of its own, a score leaves the mouth of the pose alone.
+            if let Some(j) = VISEMES.iter().position(|v| *v == n).filter(|_| speaks) {
                 x = speech[j];
             } else if let Some(keys) = score.curves.get(n) {
                 x = sample(keys, f);
@@ -131,7 +133,13 @@ impl Face {
     /// Set the shapes that turn the eyes, and bring the lids down with them.
     pub fn look(&self, shapes: &[(&str, f32)], lids: Lids, weights: &mut [f32]) {
         for (name, slot) in self.channels.iter().zip(weights.iter_mut()) {
-            if name.starts_with("EyeLook") && !lids.keyed[usize::from(name.ends_with("Right") && base(name) != name)] {
+            // A shape for both eyes belongs to a track for either of them.
+            let keyed = match name.strip_prefix(base(name)) {
+                Some("Left") => lids.keyed[0],
+                Some("Right") => lids.keyed[1],
+                _ => lids.keyed[0] || lids.keyed[1],
+            };
+            if name.starts_with("EyeLook") && !keyed {
                 *slot = shapes.iter().filter(|(n, _)| n == name).map(|(_, w)| *w).fold(0., f32::max);
             }
         }

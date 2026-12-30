@@ -1,7 +1,7 @@
 //! Which slot of a body a garment is for, from the tags of both files, and whether it really fits. The tags name the slot, the
 //! variant and the regions. The joints and inverse binds of the files decide.
 
-use crate::canonical::{ExtractedSkeleton, extract_skeleton};
+use crate::{canonical::load_gltf_with_buffers, character::drawn_nodes};
 use glam::Mat4;
 use il_teatrino_model::tag::{self, IlTeatrinoTag};
 use ragatta_core::assembly::IBM_TOLERANCE;
@@ -20,23 +20,43 @@ pub struct Fit {
     pub unknown_regions: Vec<String>,
 }
 
-fn tags(path: &Path) -> Result<(Vec<IlTeatrinoTag>, Vec<String>), String> {
-    let doc = gltf::Gltf::open(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-    let scenes = doc.scenes().filter_map(|s| s.extras().as_ref().and_then(|e| tag::parse_extras_json(e.get())));
-    let nodes = doc.nodes().filter_map(|n| n.extras().as_ref().and_then(|e| tag::parse_extras_json(e.get())));
-    Ok((scenes.chain(nodes).collect(), doc.nodes().filter_map(|n| n.name().map(str::to_owned)).collect()))
+type Tags = (Vec<IlTeatrinoTag>, Vec<String>);
+
+/// The tags and the node names of the scene that is drawn.
+fn tags(doc: &gltf::Document) -> Tags {
+    let nodes = drawn_nodes(doc);
+    let scenes = doc.scenes().take(1).filter_map(|s| s.extras().as_ref().and_then(|e| tag::parse_extras_json(e.get())));
+    let own = nodes.iter().filter_map(|n| n.extras().as_ref().and_then(|e| tag::parse_extras_json(e.get())));
+    (scenes.chain(own).collect(), nodes.iter().filter_map(|n| n.name().map(str::to_owned)).collect())
 }
 
-fn binds(skeleton: &ExtractedSkeleton) -> HashMap<&str, Mat4> {
-    skeleton.inverse_bind_matrices.iter().filter_map(|(i, m)| Some((skeleton.nodes.get(*i)?.name.as_str(), *m))).collect()
+/// Every joint of every skinned mesh that is drawn, with its inverse bind. Skins can share a joint and disagree about it.
+fn binds(doc: &gltf::Document, buffers: &[Vec<u8>]) -> Result<Vec<(String, Mat4)>, String> {
+    let mut out = vec![];
+    for skin in drawn_nodes(doc).iter().filter(|n| n.mesh().is_some()).filter_map(|n| n.skin()) {
+        let joints: Vec<_> = skin.joints().collect();
+        let reader = skin.reader(|b| buffers.get(b.index()).map(Vec::as_slice));
+        // glTF takes identity where the file has none.
+        let own = reader.read_inverse_bind_matrices().map(|all| all.map(|m| Mat4::from_cols_array_2d(&m)).collect::<Vec<_>>());
+        let own = own.unwrap_or_else(|| vec![Mat4::IDENTITY; joints.len()]);
+        if own.len() != joints.len() {
+            return Err("joints and inverse binds differ in number".into());
+        }
+        for (joint, bind) in joints.iter().zip(own) {
+            out.push((joint.name().ok_or("a joint has no name")?.to_owned(), bind));
+        }
+    }
+    Ok(out)
 }
 
 /// What `garment` is on `body`, or why it does not fit.
 pub fn fit(body: &Path, garment: &Path) -> Result<Fit, String> {
-    let (of_body, nodes) = tags(body)?;
+    let (body, body_data) = load_gltf_with_buffers(body)?;
+    let (cloth, cloth_data) = load_gltf_with_buffers(garment)?;
+    let (of_body, nodes) = tags(&body);
     let slots = of_body.into_iter().find_map(|t| if let IlTeatrinoTag::CanonicalHumanoid { skeleton, slots, .. } = t { Some((skeleton, slots)) } else { None });
     let (skeleton, slots) = slots.ok_or("the body has no tag that names its slots")?;
-    let worn = tags(garment)?.0.into_iter().find_map(|t| match t {
+    let worn = tags(&cloth).0.into_iter().find_map(|t| match t {
         IlTeatrinoTag::Garment { skeleton, slot, variant, hide_body_regions } => Some((skeleton, slot, variant, hide_body_regions)),
         _ => None,
     });
@@ -47,16 +67,14 @@ pub fn fit(body: &Path, garment: &Path) -> Result<Fit, String> {
     if !slots.contains(&slot) {
         return Err(format!("the body has no slot `{slot}`, only {}", if slots.is_empty() { "none".into() } else { slots.join(", ") }));
     }
-    let (base, own) = (extract_skeleton(body)?, extract_skeleton(garment)?);
-    let (base, own) = (binds(&base), binds(&own));
+    let base: HashMap<_, _> = binds(&body, &body_data)?.into_iter().collect();
+    let own = binds(&cloth, &cloth_data)?;
     if own.is_empty() {
         return Err("it has no skinned mesh".into());
     }
-    let mut names: Vec<_> = own.keys().copied().collect();
-    names.sort_unstable();
-    for name in names {
+    for (name, own) in &own {
         let bind = base.get(name).ok_or_else(|| format!("missing base joint `{name}`"))?;
-        if !bind.abs_diff_eq(own[name], IBM_TOLERANCE) {
+        if !bind.abs_diff_eq(*own, IBM_TOLERANCE) {
             return Err(format!("inverse bind pose mismatch on joint `{name}`: it was made for another body"));
         }
     }

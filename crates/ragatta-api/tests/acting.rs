@@ -86,8 +86,35 @@ fn a_capture_names_what_a_score_asks_for_in_vain() {
     add(&svc, json!({"id": "b", "name": "lamp", "asset_id": "BODY", "score": {"data": talk["scores"][0]}}));
     let found = warnings(&svc);
     assert!(!found.iter().any(|w| w.contains("lamp")) && found.contains(&"scoreNotPlayed right gestures: finger joints".into()), "{found:?}");
+    // Targets that the renderer cannot use, although their names exist.
+    let look = |at: Value| json!({"score": {"data": {"version": 3, "look": [{"frame": 0, "at": at}]}}});
+    let only = |at: Value| {
+        update(&svc, "w", look(at)).unwrap();
+        warnings(&svc).into_iter().filter(|w| w.contains("gaze target") && !w.contains("joints")).collect::<Vec<_>>()
+    };
+    update(&svc, "b", json!({"score": null})).unwrap();
+    assert_eq!(only(json!("prop")), ["scoreNotPlayed gaze target: `w` holds nothing that shows"]);
+    assert_eq!(only(json!({"prop": "b"})), ["scoreNotPlayed gaze target: `b` holds nothing that shows"]);
+    assert_eq!(only(json!({"eyes": "w"})), ["scoreNotPlayed gaze target: `w` cannot look at itself"]);
+    add(&svc, json!({"id": "cup", "asset_id": "BODY"}));
+    update(&svc, "b", json!({"sockets": [{"joint": "hand_r", "placementId": "cup"}]})).unwrap();
+    assert!(only(json!({"prop": "b"})).is_empty() && only(json!({"object": "b"})).is_empty());
     // What only the model can refuse has its reason here, before anything is drawn.
     update(&svc, "b", json!({"visible": false})).unwrap();
     update(&svc, "w", json!({"score": {"data": {"tracks": {"AK_25_JawOpen": [[0, 1]], "JawOpen": [[0, 1]]}}}})).unwrap();
     assert!(warnings(&svc)[0].contains("another track plays the same channel"));
+}
+
+#[test]
+fn only_the_scene_that_is_drawn_counts() {
+    let d = tempfile::tempdir().unwrap();
+    let svc = service(d.path());
+    let file = body::body().write(&d.path().join("body.gltf"));
+    let mut doc: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    doc["nodes"].as_array_mut().unwrap().push(json!({"name": "tail"}));
+    let last = doc["nodes"].as_array().unwrap().len() - 1;
+    doc["scenes"].as_array_mut().unwrap().push(json!({"nodes": [last]}));
+    std::fs::write(&file, doc.to_string()).unwrap();
+    let imported = import(&svc, "BODY", &file);
+    assert!(imported["asset"]["modelSockets"].get("tail").is_none(), "that joint is in the second scene");
 }

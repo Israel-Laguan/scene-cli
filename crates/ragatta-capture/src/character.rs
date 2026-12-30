@@ -21,6 +21,17 @@ pub fn profile_asset(asset: &mut AssetDef) -> Result<(), String> {
     asset.upgrade_poses()
 }
 
+/// Nodes of the first scene, the only one that is drawn.
+pub(crate) fn drawn_nodes(doc: &gltf::Document) -> Vec<gltf::Node<'_>> {
+    let mut out: Vec<_> = doc.scenes().next().into_iter().flat_map(|s| s.nodes()).collect();
+    let mut i = 0;
+    while i < out.len() {
+        out.extend(out[i].children().collect::<Vec<_>>());
+        i += 1;
+    }
+    out
+}
+
 /// Reads Il Teatrino's skeleton tag (`extras.il_teatrino`): a tagged humanoid is a character, and its rig bindings name the
 /// fingers and eyes. The 17 body joints have standard names. Its sockets are kept if the file has their joints.
 pub fn read_skeleton_tag(asset: &mut AssetDef, set_kind: bool) {
@@ -45,7 +56,7 @@ pub fn read_skeleton_tag(asset: &mut AssetDef, set_kind: bool) {
         }
     }
     for s in tag::sockets(&value) {
-        if doc.nodes().any(|n| n.name() == Some(&s.joint)) {
+        if drawn_nodes(&doc).iter().any(|n| n.name() == Some(&s.joint)) {
             let socket = ragatta_core::rig::ModelSocket { joint: s.joint, offset_m: s.offset_m, rot_deg: s.rot_deg, scale: s.scale };
             asset.model_sockets.entry(s.name).or_insert(socket);
         }

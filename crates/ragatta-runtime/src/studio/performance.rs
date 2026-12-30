@@ -11,7 +11,8 @@ use il_teatrino_model::rig::RigProfile;
 use ragatta_core::HandProfile;
 use ragatta_core::performance::face::{Face, Part};
 use ragatta_core::performance::look::{self, Ball, Target};
-use ragatta_core::performance::{Names, Now, Score, named};
+use ragatta_core::performance::{Names, Now, Score, held, named};
+use std::collections::HashSet;
 
 /// Where the camera stands, for actors that look into it.
 #[derive(Resource)]
@@ -179,10 +180,17 @@ pub(super) fn play(world: &mut World) -> Result<(), RuntimeError> {
     for (a, turn) in &turns {
         turn_head(world, a, *turn);
     }
+    // Mouths, heads and replaced models carry what hangs on them, and an eye can look at that.
+    let acting: HashSet<String> = actors.iter().map(|a| a.id.clone()).collect();
+    let mut moved = subset.unwrap_or_default();
+    moved.extend(acting.iter().cloned());
+    if !moved.is_empty() {
+        super::rig::follow(world, &moved, &acting)?;
+    }
     for (a, _) in &turns {
         eyes(world, a);
     }
-    if turns.is_empty() { Ok(()) } else { super::rig::follow(world, &turns.iter().map(|(a, _)| a.id.clone()).collect()) }
+    if turns.is_empty() { Ok(()) } else { super::rig::follow(world, &turns.iter().map(|(a, _)| a.id.clone()).collect(), &acting) }
 }
 
 /// The joints of a hand at rest, in its own frame.
@@ -272,12 +280,9 @@ fn find(world: &World, a: &Actor, target: &Target) -> Option<Vec3> {
     // An actor cannot look at itself.
     let head = |(root, placed): (Entity, &Placed)| (root != a.root).then(|| place_of(world, joint(world, root, placed, "head").unwrap_or(root)));
     let prop = |placed: &Placed| {
-        let hand = |s: &&ragatta_core::Socket| {
-            let joint = placed.sockets.get(&s.joint).map_or(s.joint.as_str(), |own| own.joint.as_str());
-            joint.starts_with("hand.")
-        };
-        let (prop, own) = other(&placed.placement.sockets.iter().find(hand)?.placement_id)?;
-        Some(place_of(world, prop) + turn_of(world, prop) * own.pivot)
+        let (prop, own) = other(held(&placed.placement, &placed.sockets)?)?;
+        let size = world.get::<super::rig::SocketSize>(prop).map_or(Vec3::ONE, |s| s.0);
+        Some(place_of(world, prop) + turn_of(world, prop) * (own.pivot * size))
     };
     match target {
         Target::None => None,

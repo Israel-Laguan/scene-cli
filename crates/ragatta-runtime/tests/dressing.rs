@@ -204,6 +204,49 @@ fn a_prop_sits_in_the_models_own_socket_after_every_pose() {
 }
 
 #[test]
+fn sizes_and_chains_of_sockets_survive_a_reload() {
+    let w = Wardrobe::new();
+    let mut a = asset("B", &w.write("B", body()));
+    a.poses.insert("up".into(), serde_json::from_value(json!({"id": "up", "label": "up", "boneOverrides": {"forearm.R": [0, 0, -90]}})).unwrap());
+    // The same body from another file, so that only one of them loads again.
+    let doll = asset("D", &w.write("D", body()));
+    let head = doll.rig_profile.as_ref().unwrap().head_size_m;
+    let cube: AssetDef = serde_json::from_value(json!({"id": "BOX", "name": "box", "sourceUri": "builtin:box"})).unwrap();
+    let s = state(
+        [a, doll, cube],
+        json!({"placements": {
+        "a": {"id": "a", "assetId": "B", "poseOrAnim": "up", "sockets": [{"joint": "hand_r", "placementId": "doll"}]},
+        "doll": {"id": "doll", "assetId": "D", "sockets": [{"joint": "head", "placementId": "hat", "offsetMode": "headSize", "offsetM": [0, 1, 0]}]},
+        "hat": {"id": "hat", "assetId": "BOX"}}}),
+    );
+    let mut stage = Stage::new();
+    stage.show(&s);
+    let hat = |stage: &mut Stage| {
+        let (joint, hat) = (stage.node("doll", "head"), stage.root("hat"));
+        let (joint, hat) = (stage.matrix(joint).w_axis.truncate(), stage.matrix(hat).w_axis.truncate());
+        (hat, (hat.distance(joint) - head * 0.5).abs())
+    };
+    let (at, away) = hat(&mut stage);
+    assert!(away < 1e-4, "the doll has half its size, and so has its head: {away}");
+    // The first body comes back without its pose for a moment, and everything on it has to follow twice.
+    for _ in 0..5 {
+        stage.app.update();
+    }
+    let (root, doll) = (stage.root("a"), stage.root("doll"));
+    stage.app.world_mut().get_mut::<Transform>(doll).unwrap().translation = Vec3::ZERO;
+    let id = stage.app.world().get::<bevy::world_serialization::WorldAssetRoot>(root).unwrap().0.id();
+    stage.app.world_mut().resource_mut::<Assets<bevy::world_serialization::WorldAsset>>().get_mut(id).unwrap().into_inner();
+    let hats = stage.root("hat");
+    stage.app.world_mut().get_mut::<Transform>(hats).unwrap().translation = Vec3::ZERO;
+    for _ in 0..5 {
+        stage.app.update();
+    }
+    stage.settle().unwrap();
+    let (again, away) = hat(&mut stage);
+    assert!(again.distance(at) < 1e-4 && away < 1e-4, "{again} instead of {at}");
+}
+
+#[test]
 fn one_pair_of_hands_shows_and_a_slot_can_choose_the_other() {
     let w = Wardrobe::new();
     let gloves = w.write("gloves", garment("top", "gloves", &["hands"]));

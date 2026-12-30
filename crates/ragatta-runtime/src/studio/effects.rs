@@ -75,11 +75,13 @@ pub fn apply_effects(world: &mut World, resident: &mut Resident, state: &AppStat
     }
     let wanted: HashSet<_> = all.iter().zip(&needed).filter(|(_, n)| **n).map(|(p, _)| &p.id).collect();
     changed.extend(old.keys().filter(|id| !wanted.contains(*id)).cloned());
+    let before: Vec<Placement> = old.values().map(|(_, p)| (*p).clone()).collect();
     // Include both graphs so removing a socket also restores its former child's transform.
     loop {
-        let before = changed.len();
+        let count = changed.len();
         for p in all.iter().chain(old.values().map(|(_, p)| *p)).filter(|p| constrained(p)) {
-            let watched = performance::watched(p, &all);
+            // A target that is gone or renamed can only be found among the old placements.
+            let watched = [&all, &before].map(|all| performance::watched(p, all)).concat();
             for id in links(p).chain(watched.iter().map(String::as_str)) {
                 if changed.contains(&p.id) || changed.contains(id) {
                     changed.insert(p.id.clone());
@@ -87,7 +89,7 @@ pub fn apply_effects(world: &mut World, resident: &mut Resident, state: &AppStat
                 }
             }
         }
-        if before == changed.len() {
+        if count == changed.len() {
             break;
         }
     }

@@ -207,6 +207,36 @@ fn a_score_is_played_on_top_of_what_the_pose_has() {
     assert!((at("MouthSmileLeft") - 0.66).abs() < 1e-6 && at("JawOpen") == 0.2 && at("EyeBlinkLeft") == 0.3);
 }
 
+#[test]
+fn a_score_without_speech_leaves_the_mouth_of_the_pose_alone() {
+    let (face, names) = face(false);
+    let pp = names.iter().position(|n| n == "PP").unwrap();
+    let play = |v: Value, sec: f32| {
+        let mut w = vec![0.; names.len()];
+        w[pp] = 0.6;
+        face.play(&score(&v), Now { frame: frame_at(sec), phase: 0. }, None, &mut w);
+        w[pp]
+    };
+    assert_eq!(play(json!({"tracks": {"autoBlink": [[0, 1]]}}), 0.), 0.6);
+    // A key of zero, or a cue at any time, takes it over.
+    assert_eq!(play(json!({"tracks": {"PP": [[0, 0]]}}), 0.), 0.);
+    assert_eq!(play(json!({"visemes": [{"startSec": 1, "endSec": 2, "viseme": "aa", "weight": 1}]}), 0.), 0.);
+}
+
+#[test]
+fn a_track_for_either_eye_keeps_a_shape_for_both() {
+    let names = ["EyeLookUp".to_string()];
+    let face = Face::new(&names, &Plain, false, &[]);
+    for side in ["Left", "Right"] {
+        let s = score(&json!({"version": 3, "look": [{"frame": 0, "at": "none"}], "tracks": {format!("EyeLookUp{side}"): [[0, 0.8]]}}));
+        let mut w = [0.];
+        face.play(&s, Now::default(), None, &mut w);
+        let eyes = Default::default();
+        face.look(&[], s.lids(&eyes, [glam::Vec3::Z; 2]), &mut w);
+        assert_eq!(w, [0.4], "{side}");
+    }
+}
+
 fn scene(score: Option<Value>, fps: u32) -> AppState {
     let camera = json!({"pos": [0, 1, 3], "target": [0, 1, 0], "focalLengthMm": 50});
     let mut actor = json!({"id": "a", "assetId": "BOX"});

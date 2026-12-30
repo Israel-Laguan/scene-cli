@@ -70,7 +70,8 @@ pub fn without(data: &Value, names: &dyn Names, region: Region) -> Result<Option
             all.remove("gestures");
         }
     }
-    if !["tracks", "visemes", "look", "eyes", "gaze", "grip", "gestures"].iter().any(|k| all.contains_key(*k)) {
+    // Limits also work on the face of the pose.
+    if !["tracks", "visemes", "faceLimits", "look", "eyes", "gaze", "grip", "gestures"].iter().any(|k| all.contains_key(*k)) {
         return Ok(None);
     }
     Score::parse(&v, names)?;
@@ -116,6 +117,8 @@ mod tests {
         assert!(left("face").get("faceLimits").is_none() && left("eyes")["faceLimits"] == true);
         // A mirror of nothing does not wait for the next gesture.
         assert_eq!(without(&json!({"version":3,"gestures":{"R":"mirror"}}), &model, Region::Hand(0)).unwrap(), None);
+        let limits = json!({"version":3,"faceLimits":true,"look":[{"frame":0,"at":"camera"}]});
+        assert_eq!(without(&limits, &model, Region::Eyes).unwrap(), Some(json!({"version":3,"faceLimits":true})));
         // The old gaze belongs to the eyes, and a score with nothing left is no score.
         assert_eq!(without(&json!({"version":1,"gaze":"camera"}), &model, Region::Eyes).unwrap(), None);
         assert!(without(&json!({"version":7}), &model, Region::Eyes).is_err() && Region::parse("mouth").is_none());

@@ -59,9 +59,14 @@ impl Service {
             fits.push(found);
         }
         self.dispatch_with(|state| {
-            let now = state.active_scene().zip(state.library.get(&asset_id)).and_then(|(scene, asset)| scene.assembly(asset)).cloned();
-            if now != before {
-                return Err(ReconcileError::Invalid(format!("the assembly of `{asset_id}` changed while the garments were checked; try again")));
+            let now = state.active_scene().zip(state.library.get(&asset_id));
+            let same = now.is_some_and(|(s, a)| {
+                s.id == scene.id && (&a.source_uri, &a.content_hash) == (&asset.source_uri, &asset.content_hash) && s.assembly(a) == before.as_ref()
+            });
+            if !same {
+                return Err(ReconcileError::Invalid(format!(
+                    "the scene, the body or the assembly of `{asset_id}` changed while the garments were checked; try again"
+                )));
             }
             Ok(Diff::UpsertAssembly { asset_id: asset_id.clone(), assembly: assembly.clone() })
         })?;

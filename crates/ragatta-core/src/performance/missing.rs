@@ -78,7 +78,8 @@ pub fn missing(s: &Score, names: &dyn Names, shapes: &[String], has_joint: &dyn 
         out.push("grip: kept, but not played yet".into());
     }
     let mut need = |control: &str, channels: &[&str]| out.push(format!("{control}: {}", channels.join(", ")));
-    if let Some(gaze) = &s.look {
+    // Limits alone leave the eyes to the clip.
+    if let Some(gaze) = s.aims() {
         if !has_joint("head") {
             need("look", &["head joint"]);
         }
@@ -90,7 +91,7 @@ pub fn missing(s: &Score, names: &dyn Names, shapes: &[String], has_joint: &dyn 
         if !jointed && gaze.limits.converge > 0. && !GAZE[4..].iter().all(|k| own(k)) {
             need("converge", &["eye joints, or shapes for each eye"]);
         }
-    } else if s.gaze.is_some() {
+    } else if s.old_target().is_some() {
         let absent: Vec<_> = GAZE.into_iter().filter(|k| !turns(k)).collect();
         if !absent.is_empty() {
             need("gaze target", &absent);
@@ -154,6 +155,7 @@ mod tests {
         let each = "eye joints, or shapes for each eye";
         assert_eq!(run(one.clone(), &model, &both, &["head"]), [format!("gazeXL: {each}"), format!("converge: {each}")]);
         assert!(run(one, &model, &[], &["head", "eye.a", "eye.b"]).is_empty());
+        assert!(run(json!({"version":3,"eyes":{"up":9},"tracks":{"JawOpen":[[0,1]]}}), &model, &shapes, &[]).is_empty(), "limits without a look move nothing");
         let alone = json!({"version":3,"tracks":{"gazeXL":[[0,1]]}});
         assert_eq!(run(alone, &model, &shapes, &["head", "eye.a", "eye.b"]), ["gazeXL: eyes or look in the performance"]);
     }

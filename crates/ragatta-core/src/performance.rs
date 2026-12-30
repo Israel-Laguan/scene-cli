@@ -81,6 +81,12 @@ pub fn named<'a>(name: &str, all: impl Iterator<Item = &'a crate::Placement> + C
     })
 }
 
+/// Id of the placement that `p` holds: the one in the first socket on a hand. `sockets` are those of its model.
+pub fn held<'a>(p: &'a crate::Placement, sockets: &BTreeMap<String, crate::rig::ModelSocket>) -> Option<&'a str> {
+    let joint = |s: &'a crate::Socket| sockets.get(&s.joint).map_or(s.joint.clone(), |own| own.joint.clone());
+    p.sockets.iter().find(|s| joint(s).starts_with("hand.")).map(|s| s.placement_id.as_str())
+}
+
 /// A moment of a score.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Now {

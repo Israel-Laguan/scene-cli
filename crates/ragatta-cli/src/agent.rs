@@ -2,7 +2,7 @@
 
 use ragatta_api::{
     mcp::RagattaMcp,
-    service::{LoadSceneReq, Service},
+    service::{ExportOtioReq, LoadSceneReq, RenderSequenceReq, Service},
 };
 use ragatta_capture::{CaptureRequest, CaptureResult, Capturer, RuntimeError};
 use ragatta_core::{AppState, Diff};
@@ -51,6 +51,60 @@ pub fn status(files: &Files, scene: PathBuf) -> Result<serde_json::Value, String
     let svc = Service::new(NoRenderer, PathBuf::from("renders"), files.blob_dir.clone()).map_err(|e| e.to_string())?;
     load(&svc, files, Some(scene))?;
     svc.get_scene_summary().map_err(|e| e.body.to_string())
+}
+
+/// Draws every frame of all cuts in the order of the film, and writes a timeline of them.
+pub fn film(
+    files: &Files,
+    scene: PathBuf,
+    passes: &[String],
+    out_dir: PathBuf,
+    size: (Option<u32>, Option<u32>),
+    from: Option<String>,
+) -> Result<serde_json::Value, String> {
+    let said = |e: ragatta_api::service::ApiError| e.body.to_string();
+    let svc = Service::new(ragatta_runtime::CaptureEngine::spawn(24), out_dir, files.blob_dir.clone()).map_err(|e| e.to_string())?;
+    let run = || -> Result<serde_json::Value, String> {
+        load(&svc, files, Some(scene))?;
+        let state = svc.bus.state();
+        let scene = state.active_scene().ok_or("no active scene")?;
+        let first = from.map(|name| scene.cut_named(&name).map(|c| c.id.clone())).transpose().map_err(|e| e.to_string())?;
+        let cuts: Vec<_> = scene.film().into_iter().skip_while(|c| first.as_ref().is_some_and(|id| *id != c.id)).collect();
+        if cuts.is_empty() {
+            return Err("the scene has no cuts".into());
+        }
+        // One request draws a limited number of images.
+        let step = (ragatta_api::service::MAX_SEQUENCE_IMAGES / passes.len().max(1) as u32).max(1);
+        let mut frames = 0;
+        for cut in &cuts {
+            let last = cut.duration_frames.max(1) - 1;
+            for from in (0..=last).step_by(step as usize) {
+                let to = (from + step - 1).min(last);
+                let own = (!passes.is_empty()).then(|| passes.to_vec());
+                let r = RenderSequenceReq {
+                    cut_id: cut.id.clone(),
+                    passes: own,
+                    from: Some(from),
+                    to: Some(to),
+                    width: size.0,
+                    height: size.1,
+                    out_dir: None,
+                    record: true,
+                };
+                svc.render_sequence(r).map_err(said)?;
+                eprintln!("{}: frames {from} to {to} of {last}", cut.id);
+            }
+            frames += last + 1;
+        }
+        let pass = passes.first().cloned();
+        let mut out = svc.export_otio(ExportOtioReq { pass, ..Default::default() }).map_err(said)?;
+        out["drawnCuts"] = serde_json::json!(cuts.iter().map(|c| &c.id).collect::<Vec<_>>());
+        out["drawnFrames"] = frames.into();
+        Ok(out)
+    };
+    let out = run();
+    svc.shutdown();
+    out
 }
 
 /// Serves MCP over stdin and stdout. Every change is logged to stderr, and to `log` if given, as one JSON object per line.

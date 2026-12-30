@@ -159,3 +159,44 @@ fn sequence_holds_a_clip_at_equal_anchor_samples() {
     let hold = hashes(&cli(&held, &["--cut", "CUT-01", "--pass", "pbr", "--out-dir", d.path().join("h").to_str().unwrap()])).unwrap();
     assert!(hold.iter().all(|h| *h == play[2]), "every held frame shows 0.5 s, which the playing run reaches at frame 2: {hold:?} vs {play:?}");
 }
+
+/// All cuts in the order of the film, each frame like the one of `sequence`, and a timeline that has all of them.
+#[test]
+fn a_film_has_every_cut_in_its_order() {
+    let d = tempfile::tempdir().unwrap();
+    let path = moving_scene(d.path());
+    let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let mut first = m["cuts"][0].clone();
+    (first["id"], first["name"], first["order"], first["durationFrames"]) = ("opening".into(), "Opening".into(), 0.into(), 2.into());
+    m["cuts"].as_array_mut().unwrap().push(first);
+    std::fs::write(&path, m.to_string()).unwrap();
+    let out = d.path().join("film");
+    let film = |more: &[&str]| {
+        let args = ["film", "--library", "assets/test/test-library.json", "--software", "--width", "160", "--height", "90", "--pass", "pbr", "--scene", &path];
+        Command::new(env!("CARGO_BIN_EXE_scene-cli"))
+            .current_dir(ROOT)
+            .args(args)
+            .args(["--out-dir", out.to_str().unwrap(), "--blob-dir"])
+            .arg(d.path().join("blobs"))
+            .args(more)
+            .output()
+            .unwrap()
+    };
+    let o = film(&[]);
+    if String::from_utf8_lossy(&o.stderr).contains("render engine unavailable") {
+        return eprintln!("SKIP: no Vulkan adapter");
+    }
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(v["withoutFrames"], serde_json::json!([]), "{v}");
+    let mut wanted: Vec<_> = m["cuts"].as_array().unwrap().iter().map(|c| (c["order"].as_u64().unwrap(), c["id"].as_str().unwrap())).collect();
+    wanted.sort();
+    assert_eq!(v["drawnCuts"], serde_json::json!(wanted.iter().map(|w| w.1).collect::<Vec<_>>()));
+    let film_file: serde_json::Value = serde_json::from_slice(&std::fs::read(v["path"].as_str().unwrap()).unwrap()).unwrap();
+    assert_eq!(film_file["tracks"]["children"][0]["children"].as_array().unwrap().len(), wanted.len());
+    let same = hashes(&cli(&path, &["--cut", "CUT-01", "--pass", "pbr", "--out-dir", d.path().join("one").to_str().unwrap()])).unwrap();
+    let last = std::fs::read(out.join("sequence-CUT-01/CUT-01-00004-pbr.png")).unwrap();
+    assert_eq!(ragatta_capture::blob::sha256_hex(&last), same[4]);
+    let o = film(&["--from", "nobody"]);
+    assert!(!o.status.success() && String::from_utf8_lossy(&o.stderr).contains("nobody"));
+}

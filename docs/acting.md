@@ -99,10 +99,45 @@ The grip decides where the prop is, and the position and rotation of its placeme
 
 `frame_report` has `contacts` for each hand on its way or there, next to those of the placement itself, such as feet. Without either, the field is missing. Each entry has `target`, `achieved`, the distance between them (`missM`) and `outOfReach`. An arm reaches as far as it can and never breaks. `gripProblems` names wrists beyond what a wrist can do, and hands in each other. It is missing if there are none.
 
+## Editing a score
+
+`edit_score` changes the score of one actor, all `edits` in one undo step or none of them:
+
+```json
+{"placement_id": "ann", "cut_id": "wide", "cut_frames": true, "edits": [
+  {"op": "expressions", "mix": {"happy": 0.6, "surprised": 0.3}, "frame": 24},
+  {"op": "look", "at": {"eyes": "bob"}, "frame": 30, "head": 0.6},
+  {"op": "gesture", "side": "left", "gesture": "present", "frame": 40},
+  {"op": "add_prop", "prop": "baton"},
+  {"op": "pick_up", "side": "right", "frame": 48},
+  {"op": "handoff", "frame": 72, "lift": true},
+  {"op": "release", "side": "left", "frame": 96}
+]}
+```
+
+With `cut_id`, only this cut changes, at both anchors. Without it, the scene does, and every cut without a score of its own follows. Frames count from the start of the score, 30 a second. With `cut_frames` they are those of the cut.
+
+| `op` | What it does |
+| --- | --- |
+| `key`, `remove_key` | One key of a `channel`: a face shape, expression, viseme, gaze track or finger joint. `remove_key` also takes `look`, `gestures.L` and `gestures.R` |
+| `expressions` | Reaches a `mix` at the frame, in the `ease` frames before (10). All other expressions fade out |
+| `look`, `eye_limits` | What the actor looks at from this frame on, and how far its eyes turn |
+| `gesture` | A gesture for `left`, `right` or `both`. A hand with gesture tracks of an old score keeps using those |
+| `bend_finger`, `bend_wrist` | Angles in degrees on top of the pose, at all times. See below |
+| `add_prop` | Lays a placement in front of the actor, with its shapes and a grip point for each hand measured from its model |
+| `pick_up`, `hold`, `reposition`, `release`, `handoff` | What happens to the prop at this frame |
+| `reset` | Clears a `region`: `face`, `eyes`, `left_hand`, `right_hand` or `grip`. Without one, the actor has no score any more |
+
+- **A prop is taken where the frame shows it.** So `pick_up` and the others need the renderer, and with a cut the frame has to be in it. The first one turns a prop that follows the actor into one that stays in the scene, and it waits there from frame 0 on.
+- **Use `lift` when the arm that carries the prop hangs down.** Then the hands meet in front of the chest. Without it, the other hand can end up short of the prop.
+- `pick_up`, `hold` and `handoff` also take `approach` and `strength`, and `point`, another grip point in metres of the prop.
+- `copy_from` starts with the score of another actor. Its prop stays there.
+- `inspect_score` says what plays at a frame, who carries the prop, how far each hand misses it, and what the model lacks. It changes nothing.
+
+**Bends** are saved in `score.bends`, by hand: `{"R": {"fingers": {"index": [base, middle, tip, spread, oppose]}, "wrist": [flexion, deviation, twist]}}`. The base of a finger goes from -20 to 90, its middle from 0 to 100, its tip from 0 to 80, the spread from -30 to 30, and the thumb swings in front of the palm by up to 45 (`oppose`). A wrist bends from -70 to 80 towards the palm, from -30 to 20 towards the thumb, and turns by up to 80. The forearm takes half of the turn. Bends count from a straight finger, and what a hand cannot do is limited when it plays. A gesture or a grip of full weight takes the place of those of the fingers. The wrist also turns on a grip, which moves the palm off the prop.
+
 ## Not played yet
 
-- **Commands that write a grip.** Il Teatrino picks up, hands over and releases a prop at the playhead. Write `holds` and `carry` here. The commands come with those for single keys in [#26](https://github.com/Israel-Laguan/scene-cli/issues/26).
-- **Editing single keys.** Write the whole `data`.
 - One actor cannot pass a prop to another.
 - **From a pose with the arms straight out**, a wrist can be half a turn from the grip. It then takes the other way around at one frame. Start from a pose with the arms down.
 - Clothes and hair in files of their own do not follow a face.

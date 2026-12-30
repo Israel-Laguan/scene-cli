@@ -178,3 +178,34 @@ async fn pose_test_sheet_renders_every_probe_without_touching_the_session() {
         assert!(schema(tool)["properties"]["pose_variation"].is_object(), "{tool}");
     }
 }
+
+/// Every operator of Il Teatrino 6309cab has a row that says what does the same, or that nothing does.
+#[test]
+fn every_operator_of_the_editor_has_a_row() {
+    let d = tempfile::tempdir().unwrap();
+    let mcp = RagattaMcp::new(Arc::new(Service::new(NoFile, d.path().join("out"), d.path().join("blobs")).unwrap()));
+    let tools: Vec<_> = mcp.tool_router.list_all().iter().map(|t| t.name.to_string()).collect();
+    let page = include_str!("../../../../docs/il-teatrino-operators.md");
+    let words = |cell: &str| cell.split('`').skip(1).step_by(2).map(str::to_owned).collect::<Vec<_>>();
+    let mut found = vec![];
+    for line in page.lines().filter(|l| l.starts_with("| `")) {
+        let cells: Vec<_> = line.trim_matches('|').splitn(2, " | ").collect();
+        found.extend(words(cells[0]));
+        let named = words(cells[1]).iter().any(|w| tools.contains(w));
+        assert!(
+            named
+                || cells[1].contains("ot needed")
+                || cells[1].contains("Not supported")
+                || cells[1].contains("scene-cli film")
+                || cells[1].contains("record that"),
+            "{line}"
+        );
+        // A word that looks like a tool has to be one.
+        for word in words(cells[1]).iter().filter(|w| ["_cut", "_score", "_take", "_placement", "_pose", "_scene"].iter().any(|end| w.ends_with(end))) {
+            assert!(tools.contains(word) || word == "from_scene", "{word} is no tool");
+        }
+    }
+    found.sort();
+    let source: Vec<_> = include_str!("../../tests/fixtures/source_operators.txt").lines().map(str::to_owned).collect();
+    assert_eq!(found, source);
+}

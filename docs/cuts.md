@@ -158,4 +158,13 @@ The first call lists them with a code. The call with that code moves them to `.t
 | `CutOrder` | `order` |
 | 30 frames a second | `fps` of the scene. Set it to 30 |
 
-Crossfades between two clips, layers and masks of an actor are not here. The editor's playback of all cuts, its preview and its panels are not either.
+| `cut.capture` with `cel` | `capture_still` with `set`, and its `.sample.json` |
+| `cut.export`, `export_stop` | `render_sequence` with `record`, in parts with `from` and `to` |
+| `animation.play_all` | `scene-cli film`, and a video of it |
+| `files.list`, `files.clean`, `files.empty_trash` | `clean_files`, `empty_trash` |
+| `post.set_preset`, `post.set_params` | `set_post_process`, or `postProcess` of a cut |
+| `canonical.set_sheen` | `skin:sheen` in `material_overrides` |
+
+[Il Teatrino's operators](il-teatrino-operators.md) has every command of the editor with its tool here.
+
+Crossfades between two clips, layers and masks of an actor are not here. The editor's panels are not either. Its preview is not needed: `capture_still` shows any frame of any cut, and nothing in the scene changes.

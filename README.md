@@ -45,9 +45,13 @@ See [Model tools](crates/model-tools/README.md) for conversion and optimization,
 - An imported model lost its textures: a colour was put over each one, and texture files beside a `.glb` were not found.
 - An imported model was gone after a restart.
 
+## Coming from Il Teatrino
+
+[This page](docs/il-teatrino-operators.md) has every operator of the editor with the tool that does the same, or why there is none.
+
 ## Limits
 
-- Imported models are remembered in `<blob-dir>/generated-library.json`. `photo`, `cuts` and `sequence` find them there if they get the same `--blob-dir`, which is `.ragatta/blobs` by default.
+- Imported models are remembered in `<blob-dir>/generated-library.json`. `photo`, `cuts`, `sequence` and `film` find them there if they get the same `--blob-dir`, which is `.ragatta/blobs` by default.
 - A model with files beside it is used where it is. Do not move it.
 - A keyframe on the face needs the avatar's own file or a shared clip; animation from a separate face file is not read.
 - No blend between two poses, no USD, no window, no REST.

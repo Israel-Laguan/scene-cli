@@ -196,6 +196,14 @@ impl Studio {
             .iter(world)
             .map(|(entity, placed)| (placed.id.clone(), world_matrix(world, entity).w_axis.truncate().to_array()))
             .collect();
+        let placed: Vec<_> = world.query::<(Entity, &Placed)>().iter(world).map(|(e, p)| (e, p.clone())).collect();
+        let mut stood: HashMap<_, _> = placed
+            .iter()
+            .map(|(e, p)| {
+                let at = performance::stands(world, *e, p);
+                (p.id.clone(), ((at.at.to_array(), at.turn.to_array()), performance::arms(world, *e, p)))
+            })
+            .collect();
         let mut accuracy: HashMap<_, _> = world.query::<(&Placed, &tags::PoseAccuracy)>().iter(world).map(|(p, a)| (p.id.clone(), a.0.clone())).collect();
         let mut out = Vec::new();
         let lone = placements.len() == 1;
@@ -214,7 +222,10 @@ impl Studio {
             let contacts = self.world().query::<(&Placed, &rig::SolvedContacts)>().iter(self.world()).find(|(pl, _)| pl.id == p.id).map(|(_, sc)| sc.0.clone());
             let pose_accuracy = accuracy.remove(&p.id);
             let problems = self.world().query::<(&Placed, &grip::GripProblems)>().iter(self.world()).find(|(pl, _)| pl.id == p.id).map(|(_, g)| g.0.clone());
+            let (stands, arms) = stood.remove(&p.id).unzip();
             out.push(PlacementObservation {
+                stands,
+                arms: arms.flatten(),
                 pose_accuracy,
                 world_position: world_positions.get(&p.id).copied(),
                 landmarks: landmarks.remove(&p.id),

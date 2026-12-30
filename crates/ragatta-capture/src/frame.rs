@@ -41,6 +41,12 @@ pub struct PlacementObservation {
     /// World-space origin of the placement after rig constraints and sockets have been applied.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub world_position: Option<[f32; 3]>,
+    /// Where its position is and how it is turned in the world (a quaternion), for commands that place a prop.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stands: Option<([f32; 3], [f32; 4])>,
+    /// The arms of an actor with a score.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arms: Option<ragatta_core::performance::grip::edit::Arms>,
     /// Pixels of this placement in the full frame (what survives occlusion).
     pub visible_px: u32,
     /// Pixels of this placement rendered alone (its in-frame silhouette).

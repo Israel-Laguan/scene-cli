@@ -36,6 +36,8 @@ fn figure(head_y: f32) -> PlacementObservation {
         contacts: None,
         grip_problems: vec![],
         pose_accuracy: None,
+        stands: None,
+        arms: None,
     }
 }
 
@@ -189,6 +191,8 @@ fn overlay_boxes_and_ids_come_from_the_report() {
                 contacts: None,
                 grip_problems: vec![],
                 pose_accuracy: None,
+                stands: None,
+                arms: None,
             },
         ],
     );

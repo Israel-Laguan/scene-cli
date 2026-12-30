@@ -3,8 +3,6 @@ use super::gestures::{HANDS, TRACKS};
 use super::{Names, Score, upgraded};
 use serde_json::Value;
 
-const NAMES: [&str; 5] = ["face", "eyes", "left_hand", "right_hand", "grip"];
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Region {
     Face,
@@ -15,8 +13,10 @@ pub enum Region {
 }
 
 impl Region {
+    pub const NAMES: [&str; 5] = ["face", "eyes", "left_hand", "right_hand", "grip"];
+
     pub fn parse(name: &str) -> Option<Self> {
-        Some([Self::Face, Self::Eyes, Self::Hand(0), Self::Hand(1), Self::Grip][NAMES.iter().position(|n| *n == name)?])
+        Some([Self::Face, Self::Eyes, Self::Hand(0), Self::Hand(1), Self::Grip][Self::NAMES.iter().position(|n| *n == name)?])
     }
 
     /// The region that a track belongs to.

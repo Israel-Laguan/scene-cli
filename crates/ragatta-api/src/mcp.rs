@@ -329,6 +329,13 @@ impl RagattaMcp {
         self.blocking(move |s| s.inspect_asset(r)).await
     }
 
+    #[tool(
+        description = "Report what a model file has and can do (asset_id or path): kind, verified capabilities, problems with a way to fix each, the same text as the `inspect` command, which of the 17 shared controls an asset binds, and for a generated body the files beside it: other qualities, garments, hair, props and skins. full=true adds every mesh, joint, shape and channel. Changes nothing."
+    )]
+    async fn inspect_model(&self, Parameters(r): Parameters<InspectModelReq>) -> Result<CallToolResult, ErrorData> {
+        self.blocking(move |s| s.inspect_model(r)).await
+    }
+
     #[tool(description = "Return the active SceneDoc, active cut, Photo-Mode camera, render pass and effective placements and lights.")]
     async fn get_scene(&self) -> Result<CallToolResult, ErrorData> {
         out(self.svc.get_scene())
@@ -372,6 +379,20 @@ impl RagattaMcp {
     )]
     async fn update_placement(&self, Parameters(r): Parameters<UpdatePlacementTool>) -> Result<CallToolResult, ErrorData> {
         out(self.svc.update_placement(r.id, r.update))
+    }
+
+    #[tool(
+        description = "Change the silent acting of one actor (placement_id) as one undo step, all edits or none. With cut_id, only what this cut shows. edits is a list of {op, ...}: key {channel, frame, weight}, remove_key {channel | 'look' | 'gestures.L' | 'gestures.R', frame}, expressions {mix: {happy: 0.6}, frame, ease?}, look {at, frame, head?, ease?, follow?}, eye_limits {inward?, outward?, up?, down?, converge?}, gesture {side: left|right|both, gesture, frame, weight?, ease?}, bend_finger {side, finger, base?, middle?, tip?, spread?, oppose?}, bend_wrist {side, flexion?, deviation?, twist?}, add_prop {prop}, pick_up {side, frame}, hold {side, frame, frames?, lift?}, reposition {frame, position, rotation?, frames?}, release {side, frame, frames?}, handoff {frame, overlap?, lift?}, reset {region?: face|eyes|left_hand|right_hand|grip}. Frames are those of the score, 30 a second, or with cut_frames=true those of the cut. pick_up, hold and handoff also take approach, strength and point; they need the renderer, because the prop is taken where that frame shows it. copy_from starts with the score of another actor. Returns the new score, and scoreNotPlayed for what the model lacks."
+    )]
+    async fn edit_score(&self, Parameters(r): Parameters<EditScoreReq>) -> Result<CallToolResult, ErrorData> {
+        self.blocking(move |s| s.edit_score(r)).await
+    }
+
+    #[tool(
+        description = "Read the silent acting of one actor (placement_id), as a cut shows it with cut_id, and what it does at a frame: tracks, speech, the look, for each hand its gesture, bends, hold and grip phase, and who carries the prop. With a prop, also where it is, how far each hand misses it, and grip problems. from says whether the cut or the scene has the score. Changes nothing."
+    )]
+    async fn inspect_score(&self, Parameters(r): Parameters<InspectScoreReq>) -> Result<CallToolResult, ErrorData> {
+        self.blocking(move |s| s.inspect_score(r)).await
     }
 
     #[tool(

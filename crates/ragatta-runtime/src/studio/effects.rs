@@ -139,13 +139,13 @@ mod tests {
         state = reconcile(&state, Diff::LoadScene { scene }).unwrap().0;
         let mut studio = {
             let _lock = crate::device_lifecycle();
-            let Ok(studio) = std::panic::catch_unwind(|| Studio::new(24)) else { return eprintln!("SKIP: no render engine") };
+            let Ok(studio) = std::panic::catch_unwind(|| Studio::new(24, TIMEOUT)) else { return eprintln!("SKIP: no render engine") };
             studio
         };
         let mut cache = Resident::default();
         project(studio.world(), &mut cache, &state).unwrap();
         let settled = |studio: &mut Studio| {
-            for _ in 0..MAX_LOAD_FRAMES {
+            for _ in 0..2000 {
                 if apply_ready_gltfs(studio.world()).unwrap() {
                     let w = studio.world();
                     return w.query::<(&Placed, &Transform, &Visibility)>().iter(w).map(|(p, t, v)| (p.id.clone(), (*t, *v))).collect::<BTreeMap<_, _>>();

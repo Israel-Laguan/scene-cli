@@ -17,7 +17,8 @@ pub mod live {
     pub use crate::studio::{Placed, Resident, apply_effects, apply_ready_gltfs, evaluated_bounds, face_sprites, project};
 }
 // The contract lives in the Bevy-free `ragatta-capture`; re-exported so existing paths keep working.
-pub use ragatta_capture::{CaptureRequest, CaptureResult, Capturer, RuntimeError, blob};
+pub use ragatta_capture::{CaptureRequest, CaptureResult, Capturer, RuntimeError, blob, publish};
+pub use studio::TIMEOUT;
 
 type Reply<T> = mpsc::Sender<Result<T, RuntimeError>>;
 enum Job {
@@ -52,6 +53,11 @@ pub struct CaptureEngine {
 
 impl CaptureEngine {
     pub fn spawn(fps: u32) -> Self {
+        Self::spawn_with_timeout(fps, TIMEOUT)
+    }
+
+    /// `timeout` is how long one picture may wait for its models, and then for the renderer.
+    pub fn spawn_with_timeout(fps: u32, timeout: std::time::Duration) -> Self {
         // `None` is the stop message, so any clone can shut the thread down.
         let (tx, rx) = mpsc::channel::<Option<Job>>();
         let gpu: Arc<Mutex<Option<(u64, u64)>>> = Arc::default();
@@ -61,7 +67,7 @@ impl CaptureEngine {
             .spawn(move || {
                 // No GPU adapter makes Bevy panic during init; report it to every caller instead.
                 let lifecycle = device_lifecycle();
-                let mut studio = std::panic::catch_unwind(|| studio::Studio::new(fps)).map_err(|e| {
+                let mut studio = std::panic::catch_unwind(|| studio::Studio::new(fps, timeout)).map_err(|e| {
                     e.downcast_ref::<String>()
                         .cloned()
                         .or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()))

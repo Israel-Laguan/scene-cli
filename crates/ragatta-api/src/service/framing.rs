@@ -90,6 +90,8 @@ impl Service {
             overlay_placements: None,
             overlay_kinds: None,
             take: false,
+            set: false,
+            replace: false,
             photo: Default::default(),
         };
         let (state, frame_no) = still.evaluate(&live)?;

@@ -313,3 +313,31 @@ fn a_take_comes_back_without_what_is_gone_or_taken() {
     assert!(a.sockets.is_none() && a.look_at.as_ref().is_some_and(Option::is_some), "what still goes comes back on its own: {a:?}");
     assert!(!problems.iter().any(|p| p.contains("lookAt")), "{problems:?}");
 }
+
+/// A finish of the scene belongs to the picture of a take, and a cut keeps the one it had.
+#[test]
+fn a_take_brings_its_finish_back() {
+    let scene: SceneDoc = serde_json::from_str(include_str!("../../../docs/schemas/storyboard.example.json")).unwrap();
+    let state = reconcile(&AppState::default(), Diff::LoadScene { scene }).unwrap().0;
+    let id = state.active_scene_id.clone().unwrap();
+    let with = |s: &AppState, preset: Option<&str>| {
+        let post_process = preset.map(|p| PostProcess { preset: Some(p.into()), ..PostProcess::default() });
+        reconcile(s, Diff::SetPostProcess { scene_id: id.clone(), post_process }).unwrap().0
+    };
+    let plain = freeze(&state, "wide").unwrap();
+    let soft = with(&state, Some("portrait"));
+    let portrait = freeze(&soft, "wide").unwrap();
+    assert_ne!(plain.print, portrait.print);
+    for (now, take, wanted) in [(&state, &portrait, "portrait"), (&soft, &plain, "none"), (&with(&state, Some("action")), &portrait, "portrait")] {
+        let loaded = thaw(now, "wide", take).unwrap();
+        let finish = PostProcess { preset: Some(wanted.into()), ..PostProcess::default() }.finish().unwrap();
+        assert_eq!((loaded.cut.post_process.unwrap_or_default().finish().unwrap(), loaded.problems), (finish, vec![]));
+    }
+    // Every evaluated frame has the finish of its cut.
+    let mut cut = soft.active_scene().unwrap().cuts[0].clone();
+    cut.post_process = Some(PostProcess { bloom: Some(0.5), ..PostProcess::default() });
+    let own = reconcile(&soft, Diff::UpsertCut { cut: cut.clone() }).unwrap().0;
+    assert_eq!(state_at(&own, &cut.id, 0).unwrap().post_process(), cut.post_process.as_ref());
+    cut.post_process = Some(PostProcess { bloom: Some(5.), ..PostProcess::default() });
+    assert!(reconcile(&soft, Diff::UpsertCut { cut }).is_err());
+}

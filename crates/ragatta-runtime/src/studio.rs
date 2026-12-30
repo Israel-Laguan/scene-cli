@@ -21,23 +21,26 @@ use bevy::{
     window::ExitCondition,
     world_serialization::WorldAssetRoot,
 };
-use ragatta_capture::frame::{HEAD_TOP, PlacementObservation, observed_landmarks};
+use ragatta_capture::frame::{HEAD_TOP, PlacementObservation, mask_rgb, observed_landmarks};
 use ragatta_core::{AppState, BoneTag, BoneTarget, Placement, RenderPassMode, SceneDoc, Vec3Arr};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 mod assembly;
 mod bind;
 mod cel;
 mod clip;
+mod draw_order;
 mod effects;
+mod files;
 mod gltf_apply;
 mod grip;
 pub use effects::apply_effects;
 mod particles;
 mod performance;
 mod rig;
+mod sheen;
 mod sprite;
 mod tags;
 mod util;
@@ -45,14 +48,14 @@ pub use util::evaluated_bounds;
 
 pub use gltf_apply::apply_ready_gltfs;
 pub use sprite::face as face_sprites;
-use util::{box_color, hex_color, mask_collision, mask_color, mask_rgb};
+use util::{box_color, hex_color, mask_collision, mask_color};
 
-const MAX_LOAD_FRAMES: u32 = 2000;
+/// How long one picture may take to load its models, and then to come back from the renderer.
+pub const TIMEOUT: Duration = Duration::from_secs(30);
 // S-004: the first two frames compile pipelines; one settle frame is byte-identical on every cut tested. 0 renders an empty frame.
 const SETTLE_FRAMES: u32 = 1;
 // A scene with no glTF placement skips the load wait, so its meshes reach the GPU one frame later: 1 settle frame renders only the background.
 const SETTLE_FRAMES_NO_GLTF: u32 = 2;
-const MAX_CAPTURE_FRAMES: u32 = 30;
 // Depth pass: 16-bit grey PNG, value = 1 - distance / DEPTH_FAR_M (near white, far black), linear. Ray distance from the eye, not view-space z.
 // shortcut: fixed 30 m range (~0.5 mm per level); make it per-scene if a scene is larger.
 const DEPTH_FAR_M: f32 = 30.0;
@@ -69,6 +72,9 @@ pub type Resident = HashMap<String, UntypedHandle>;
 pub struct Studio {
     apps: SubApps,
     resident: Resident,
+    /// The files behind `resident` as they were read, so that a changed one is read again.
+    read: files::Read,
+    timeout: Duration,
     /// While set, only this placement is projected (T-060 silhouette pass).
     only: Option<String>,
     /// T-085: disabled for the cel PBR input pass to avoid ±1 dither speckling near SHADE_THRESHOLD.
@@ -124,7 +130,7 @@ fn tally(png: &[u8]) -> Result<Tally, RuntimeError> {
 }
 
 impl Studio {
-    pub fn new(fps: u32) -> Self {
+    pub fn new(fps: u32, timeout: Duration) -> Self {
         let mut app = App::new();
         app.add_plugins(
             DefaultPlugins
@@ -137,12 +143,14 @@ impl Studio {
                 .build(),
         );
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / fps.max(1) as f64)));
+        draw_order::install(&mut app);
+        sheen::install(&mut app);
         app.finish();
         app.cleanup();
         // Bevy sizes its light lists from the readback of earlier frames when it sorts lights on the GPU, so the first picture
         // could miss a light. On the CPU they depend on this frame only.
         app.world_mut().resource_mut::<bevy::light::cluster::GlobalClusterSettings>().gpu_clustering = None;
-        Self { apps: std::mem::take(app.sub_apps_mut()), resident: HashMap::new(), only: None, dither: true }
+        Self { apps: std::mem::take(app.sub_apps_mut()), resident: HashMap::new(), read: Default::default(), timeout, only: None, dither: true }
     }
 
     fn update(&mut self) {
@@ -167,7 +175,7 @@ impl Studio {
         if let Some(dir) = req.out_path.parent().filter(|d| !d.as_os_str().is_empty()) {
             std::fs::create_dir_all(dir)?;
         }
-        std::fs::write(&req.out_path, &png)?;
+        crate::publish::write(&req.out_path, &png)?;
         Ok(CaptureResult { path: req.out_path.clone(), width: req.width, height: req.height, pass: req.pass, sha256: sha256_hex(&png) })
     }
 
@@ -277,18 +285,68 @@ impl Studio {
         Ok(buf.into_inner())
     }
 
-    /// One pass: rebuild from state, wait for residency, apply poses, settle, read back as PNG bytes.
+    /// One pass. After a failure, nothing of it stays in the world, so that the next picture is like one of a new engine.
     fn render(&mut self, state: &AppState, req: &CaptureRequest) -> Result<Vec<u8>, RuntimeError> {
+        self.forget_changed_files();
+        let result = self.draw(state, req);
+        if result.is_err() {
+            self.clean_up();
+        }
+        result
+    }
+
+    /// Models and textures whose file is another one by now are read again. Bevy would show the old one as long as it is resident.
+    fn forget_changed_files(&mut self) {
+        let changed = self.read.changed(&self.resident);
+        if changed.is_empty() {
+            return;
+        }
+        clear_projected(self.world());
+        self.resident.retain(|key, _| !changed.contains(key));
+        // The first update drops the handles of the world, and the second what only hung on them.
+        self.update();
+        self.update();
+    }
+
+    fn clean_up(&mut self) {
+        let world = self.apps.main.world_mut();
+        clear_projected(world);
+        let shots: Vec<Entity> = world.query_filtered::<Entity, With<Screenshot>>().iter(world).collect();
+        for e in shots {
+            world.despawn(e);
+        }
+        // What did not load is asked for again next time.
+        let server = world.resource::<AssetServer>().clone();
+        self.resident.retain(|_, handle| server.is_loaded(&*handle));
+    }
+
+    /// What a picture still waits for: files that are not read, and placements whose model does not have what they need.
+    fn waits_for(&mut self) -> String {
+        let world = self.apps.main.world_mut();
+        let mut names: Vec<_> = world.query_filtered::<&Placed, With<gltf_apply::PendingGltf>>().iter(world).map(|p| format!("placement `{}`", p.id)).collect();
+        let server = world.resource::<AssetServer>();
+        let unread = self.resident.values().filter(|h| !server.is_loaded_with_dependencies(*h));
+        names.extend(unread.filter_map(|h| Some(format!("/{}", h.path()?.path().display()))));
+        names.sort();
+        names.dedup();
+        if names.is_empty() { "the models of the scene".into() } else { names.join(", ") }
+    }
+
+    /// Rebuild from state, wait for residency, apply poses, settle, read back as PNG bytes.
+    fn draw(&mut self, state: &AppState, req: &CaptureRequest) -> Result<Vec<u8>, RuntimeError> {
         let scene = state.active_scene().ok_or(RuntimeError::NoActiveScene)?;
         // Mask and depth are both flat unlit passes: no lights, no textures, black background, no tonemapping.
         let mask = matches!(req.pass, RenderPassMode::SemanticMask | RenderPassMode::Depth);
-        let target = self.rebuild(state, scene, req, mask)?;
+        let target = self.rebuild(state, scene, req, mask);
+        self.read.note(&self.resident);
+        let target = target?;
 
+        let started = Instant::now();
         let mut frames = 0;
         while !gltf_apply::apply_ready_gltfs(self.world())? {
             frames += 1;
-            if frames > MAX_LOAD_FRAMES {
-                return Err(RuntimeError::Timeout("glTF residency".into()));
+            if started.elapsed() > self.timeout {
+                return Err(RuntimeError::Timeout(self.waits_for()));
             }
             self.update();
         }
@@ -315,13 +373,14 @@ impl Studio {
             });
             *slot.lock().unwrap() = Some(png);
         });
-        for _ in 0..MAX_CAPTURE_FRAMES {
+        let asked = Instant::now();
+        while asked.elapsed() < self.timeout {
             self.update();
             if let Some(result) = captured.lock().unwrap().take() {
                 return result.map_err(RuntimeError::Encode);
             }
         }
-        Err(RuntimeError::Timeout("screenshot readback".into()))
+        Err(RuntimeError::Timeout("the picture to come back from the renderer".into()))
     }
 
     fn rebuild(&mut self, state: &AppState, scene: &SceneDoc, req: &CaptureRequest, mask: bool) -> Result<Handle<Image>, RuntimeError> {
@@ -351,6 +410,8 @@ impl Studio {
                 ..default()
             }),
             Msaa::Off,
+            // The order of draws inside an indirect one is private to Bevy, see `draw_order`.
+            bevy::render::view::NoIndirectDrawing,
             // Mask colours must reach the PNG unaltered; cel PBR input disables dither (T-085).
             if mask { Tonemapping::None } else { Tonemapping::default() },
             if self.dither && !mask { DebandDither::Enabled } else { DebandDither::Disabled },
@@ -359,6 +420,11 @@ impl Studio {
         ));
         if req.pass == RenderPassMode::Depth {
             camera.insert(DistanceFog { color: Color::BLACK, falloff: FogFalloff::Linear { start: 0.0, end: DEPTH_FAR_M }, ..default() });
+        }
+
+        if let Some(post) = state.post_process().filter(|_| !mask) {
+            let finish = post.finish().map_err(RuntimeError::Asset)?;
+            finish_picture(&mut camera, &finish, Vec3::from(cam.pos).distance(Vec3::from(cam.target)));
         }
 
         spawn_content(world, &mut self.resident, state, scene, req.pass, self.only.as_deref())?;
@@ -442,6 +508,28 @@ impl Studio {
             }
         }
         Ok(())
+    }
+}
+
+/// Adds the effects of a finish to a camera. `aim` is how far away the target of the camera is.
+fn finish_picture(camera: &mut EntityWorldMut, finish: &ragatta_core::post::Finish, aim: f32) {
+    use bevy::post_process::{
+        bloom::Bloom,
+        dof::{DepthOfField, DepthOfFieldMode},
+        effect_stack::{ChromaticAberration, Vignette},
+    };
+    if finish.bloom > 0. {
+        camera.insert((bevy::camera::Hdr, Bloom { intensity: finish.bloom, ..Bloom::NATURAL }));
+    }
+    if finish.aperture_f_stops > 0. {
+        let focal_distance = finish.focus_m.unwrap_or(aim.max(0.25));
+        camera.insert(DepthOfField { mode: DepthOfFieldMode::Bokeh, focal_distance, aperture_f_stops: finish.aperture_f_stops, ..default() });
+    }
+    if finish.vignette > 0. {
+        camera.insert(Vignette { intensity: finish.vignette, smoothness: finish.vignette_smoothness, ..default() });
+    }
+    if finish.chromatic_aberration > 0. {
+        camera.insert(ChromaticAberration { intensity: finish.chromatic_aberration, ..default() });
     }
 }
 

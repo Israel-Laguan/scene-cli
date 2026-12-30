@@ -35,6 +35,8 @@ impl Service {
             overlay_placements: None,
             overlay_kinds: None,
             take: false,
+            set: false,
+            replace: false,
             photo: CapturePhotoReq { width, height, ..Default::default() },
         };
         let (state, frame) = still.evaluate(&self.bus.state())?;

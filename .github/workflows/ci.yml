@@ -103,3 +103,9 @@ jobs:
           source "$RUNNER_TEMP/generators/bin/activate"
           python -m pip install -r import/requirements.txt
           python -m unittest generators.test_package generators.test_body_parts generators.test_face_parts
+      - name: Make a video of recorded frames
+        working-directory: tools
+        run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg
+          source "$RUNNER_TEMP/generators/bin/activate"
+          python -m unittest rendering.test_encode

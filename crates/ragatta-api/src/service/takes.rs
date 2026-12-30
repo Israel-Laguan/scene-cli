@@ -89,7 +89,7 @@ pub(super) fn asset_files(at: &AppState) -> BTreeMap<String, String> {
                 }
             }
         }
-        all.extend(asset.material_slots.values().chain(p.material_overrides.values()).filter(|v| !v.starts_with('#')).map(PathBuf::from));
+        all.extend(asset.material_slots.iter().chain(&p.material_overrides).filter_map(post::slot_file).map(PathBuf::from));
     }
     let sum = |path: &PathBuf| std::fs::read(path).map_or_else(|_| "missing".into(), |b| sha256_hex(&b));
     let of = |paths: std::collections::BTreeSet<PathBuf>| {

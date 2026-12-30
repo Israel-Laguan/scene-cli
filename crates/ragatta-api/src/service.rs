@@ -2,7 +2,7 @@
 //! Every mutation is a `Diff` through `DiffBus` (policy gate + reconcile + undo history).
 
 use ragatta_bus::{DiffBus, DispatchError};
-use ragatta_capture::{CaptureRequest, Capturer, RuntimeError, blob::BlobStore, ingest};
+use ragatta_capture::{CaptureRequest, CaptureResult, Capturer, RuntimeError, blob::BlobStore, ingest, publish};
 use ragatta_core::*;
 use ragatta_sysmon::Monitor;
 use schemars::JsonSchema;
@@ -79,6 +79,7 @@ mod poses;
 mod scene;
 mod sheet;
 mod takes;
+mod unused;
 pub use actions::UpsertActionReq;
 pub use assembly::{FitGarmentsReq, SetAssemblyChoiceReq, SetLicenseAllowlistReq};
 pub use authoring::*;
@@ -99,6 +100,7 @@ pub use poses::UpsertPoseReq;
 pub use scene::InspectSceneReq;
 pub use sheet::ContactSheetReq;
 pub use takes::{CompareTakesReq, InspectTakeReq, LoadTakeReq, MarkTakeReq};
+pub use unused::{CleanFilesReq, EmptyTrashReq};
 
 pub type ApiResult = Result<Value, ApiError>;
 
@@ -302,6 +304,12 @@ pub struct SetCameraReq {
     pub sensor_height_mm: Option<f32>,
     /// pbr | cel | depth | mask
     pub render_pass: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct SetPostProcessReq {
+    /// `{preset?, apertureFStops?, focusM?, bloom?, vignette?, vignetteSmoothness?, chromaticAberration?}`, or null for none.
+    pub post_process: Option<PostProcess>,
 }
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
@@ -908,6 +916,15 @@ impl Service {
         Ok(json!({ "camera": camera, "verticalFovDeg": camera.vertical_fov_rad().to_degrees(), "renderPass": self.bus.state().render_pass }))
     }
 
+    /// The finish of the whole scene. `change_cut` gives a cut its own.
+    pub fn set_post_process(&self, r: SetPostProcessReq) -> ApiResult {
+        self.dispatch_with(|state| {
+            let scene_id = state.active_scene_id.clone().ok_or(ReconcileError::NoActiveScene)?;
+            Ok(Diff::SetPostProcess { scene_id, post_process: r.post_process.clone() })
+        })?;
+        Ok(json!({ "postProcess": r.post_process }))
+    }
+
     pub fn switch_cut(&self, id: String, r: CutAnchorReq) -> ApiResult {
         self.dispatch(Diff::SwitchCut { cut_id: id.clone(), anchor: anchor(&r.anchor)?, hard_cut: true })?;
         Ok(json!({ "activeCutId": id, "camera": self.bus.state().active_camera }))
@@ -1029,38 +1046,91 @@ impl Service {
             for &pass in &passes {
                 Self::check_destination(&dir.join(film::Record::file(&r.cut_id, pass)))?;
                 let (cut_id, print, files) = (r.cut_id.clone(), print.clone(), files.clone());
-                let new = film::Record { cut_id, print, pass, fps: scene.fps, duration_frames: frames, width: w, height: h, files, frames: BTreeMap::new() };
+                let new = film::Record {
+                    cut_id,
+                    scene_id: Some(scene.id.clone()),
+                    print,
+                    pass,
+                    fps: scene.fps,
+                    duration_frames: frames,
+                    width: w,
+                    height: h,
+                    files,
+                    frames: BTreeMap::new(),
+                };
                 records.push(new);
             }
         }
-        let mut results = Vec::new();
-        for frame in first..=last {
-            let at = self.dressed(state_at(&state, &r.cut_id, frame).map_err(rejected)?)?;
+        let mut before = vec![];
+        {
+            let _guard = self.capture_write.lock().unwrap();
             for &pass in &passes {
-                let out_path = filename(frame, pass);
-                let _guard = self.capture_write.lock().unwrap();
-                let res = self.engine.capture(at.clone(), CaptureRequest { width: w, height: h, pass, out_path })?;
-                self.bus.log.push("info", "sequence frame", json!({ "cutId": r.cut_id, "frame": frame, "last": last, "path": res.path, "sha256": res.sha256 }));
-                if let Some(record) = records.iter_mut().find(|r| r.pass == pass) {
-                    record.frames.insert(frame, res.sha256.clone());
-                }
-                results.push(res);
+                before.extend(film::Record::withdraw(&dir, &r.cut_id, pass, first..=last)?);
             }
+        }
+        let mut results = Vec::new();
+        let mut draw = || -> Result<(), ApiError> {
+            for frame in first..=last {
+                let at = self.dressed(state_at(&state, &r.cut_id, frame).map_err(rejected)?)?;
+                for &pass in &passes {
+                    let out_path = filename(frame, pass);
+                    let _guard = self.capture_write.lock().unwrap();
+                    let started = std::time::Instant::now();
+                    let res = self.engine.capture(at.clone(), CaptureRequest { width: w, height: h, pass, out_path })?;
+                    self.bus.log.push(
+                        "info",
+                        "sequence frame",
+                        json!({ "cutId": r.cut_id, "frame": frame, "last": last, "path": res.path, "sha256": res.sha256, "ms": started.elapsed().as_millis() as u64 }),
+                    );
+                    if let Some(record) = records.iter_mut().find(|r| r.pass == pass) {
+                        record.frames.insert(frame, res.sha256.clone());
+                    }
+                    results.push(res);
+                }
+            }
+            Ok(())
+        };
+        let mut drawn = draw();
+        if r.record && drawn.is_ok() && self.cut_files(&state, &r.cut_id)? != records[0].files {
+            drawn = Err(ApiError::new(409, "filesChanged", "a file of the models was changed while the frames were drawn, so they are not recorded"));
+            records.clear();
+        }
+        // The frames before a failure are whole, and a later call can add the rest.
+        let kept = if r.record { self.keep_records(&dir, frames, &mut records)? } else { vec![] };
+        if !r.record {
+            // Frames that came out the same are still what the record says.
+            let same = |o: &film::Record, f: &u32, sum: &String| results.iter().any(|r| r.pass == o.pass && r.path == filename(*f, o.pass) && r.sha256 == *sum);
+            for old in &mut before {
+                let all = old.clone();
+                old.frames.retain(|f, sum| same(&all, f, sum));
+            }
+            // Another call can have started a new record meanwhile.
+            before.retain(|old| old.is_in(&dir));
+            self.keep_records(&dir, frames, &mut before)?;
+        }
+        if let Err(mut e) = drawn {
+            e.body["framesWritten"] = json!(results.len());
+            e.body["records"] = json!(kept);
+            return Err(e);
         }
         let mut out = json!({ "cutId": r.cut_id, "frames": results });
         if r.record {
-            let _guard = self.capture_write.lock().unwrap();
-            for record in &mut records {
-                // Another call can have recorded other frames in the meantime.
-                let own = std::mem::take(&mut record.frames);
-                *record = record.clone().open(&dir);
-                record.frames.extend(own);
-                let path = dir.join(film::Record::file(&r.cut_id, record.pass));
-                let failed = |e: String| ApiError::new(500, "io", format!("{}: {e}", path.display()));
-                let bytes = serde_json::to_vec_pretty(record).map_err(|e| failed(e.to_string()))?;
-                file::replace(&path, &bytes)?;
-            }
-            out["records"] = json!(records.iter().map(|r| json!({"pass": r.pass, "missingFrames": frames as usize - r.frames.len()})).collect::<Vec<_>>());
+            out["records"] = json!(kept);
+        }
+        Ok(out)
+    }
+
+    /// Adds new frames to the records in a folder.
+    fn keep_records(&self, dir: &Path, frames: u32, records: &mut [film::Record]) -> Result<Vec<Value>, ApiError> {
+        let _guard = self.capture_write.lock().unwrap();
+        let mut out = vec![];
+        for record in records.iter_mut().filter(|r| !r.frames.is_empty()) {
+            // Another call can have recorded other frames in the meantime.
+            let own = std::mem::take(&mut record.frames);
+            *record = record.clone().open(dir);
+            record.frames.extend(own);
+            record.write(&dir.join(film::Record::file(&record.cut_id, record.pass)))?;
+            out.push(json!({"pass": record.pass, "missingFrames": frames as usize - record.frames.len()}));
         }
         Ok(out)
     }

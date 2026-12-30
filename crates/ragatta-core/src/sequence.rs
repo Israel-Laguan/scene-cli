@@ -194,6 +194,7 @@ pub fn state_at(state: &AppState, cut_id: &str, frame: u32) -> Result<AppState, 
     for (id, light) in &mut scene.lights {
         cut.apply_light(id, light, t);
     }
+    scene.post_process = cut.post_process.clone().or(scene.post_process.take());
     // Beats last, so they act on the interpolated frame. Outside their frame range they do nothing. Phases: paths (inline and
     // shared through action refs), object clips, lights and particles in list order (later paths win); then the last active camera follow on the moved placements; then shake on top.
     let scene = s.scenes.get_mut(&scene_id).ok_or(ReconcileError::NoActiveScene)?;

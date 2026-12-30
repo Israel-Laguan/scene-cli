@@ -60,6 +60,13 @@ pub struct PlacementObservation {
     pub pose_accuracy: Option<ragatta_core::FkCheckReport>,
 }
 
+/// The colour of a placement in the semantic mask, which only its id decides. Black is left for the background.
+pub fn mask_rgb(id: &str) -> [u8; 3] {
+    use sha2::{Digest, Sha256};
+    let hash = Sha256::digest(id.as_bytes());
+    [hash[0], hash[1], hash[2]].map(|byte| byte | 0x40)
+}
+
 pub mod solve;
 
 pub type V3 = [f32; 3];

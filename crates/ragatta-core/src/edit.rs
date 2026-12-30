@@ -7,7 +7,7 @@ use crate::diff::ReconcileError;
 use crate::model::*;
 use serde_json::{Map, Value, json};
 
-const WHOLE: [&str; 7] = ["name", "durationFrames", "deterministicSeed", "zoom", "notes", "labels", "beats"];
+const WHOLE: [&str; 8] = ["name", "durationFrames", "deterministicSeed", "zoom", "postProcess", "notes", "labels", "beats"];
 const CAMERA: [&str; 5] = ["pos", "target", "rollDeg", "focalLengthMm", "sensorHeightMm"];
 const LIGHT: [&str; 2] = ["intensity", "colorHex"];
 const PLACEMENT: [&str; 13] = [
@@ -150,7 +150,7 @@ pub fn change(scene: &SceneDoc, cut: &CutDef, changes: &Value) -> Result<CutDef,
             "id" | "order" => return bad(format!("`{name}` is not changed here: a cut keeps its id, and move_cut changes the order")),
             _ => {
                 known(name, &WHOLE, "cut")?;
-                if value.is_null() && !["zoom", "notes", "labels", "beats"].contains(&name.as_str()) {
+                if value.is_null() && !["zoom", "postProcess", "notes", "labels", "beats"].contains(&name.as_str()) {
                     return bad(format!("cut: `{name}` cannot be null"));
                 }
                 put(&mut out, name, given(value));

@@ -546,6 +546,7 @@ mod tests {
             end: anchor(json!({ "b": { "aimAt": { "joint": "upper_arm.R", "target": "a:hand.R" } } })),
             beats: vec![],
             zoom: None,
+            post_process: None,
             notes: String::new(),
             labels: vec![],
         });

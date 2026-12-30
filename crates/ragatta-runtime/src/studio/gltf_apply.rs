@@ -564,12 +564,16 @@ pub(super) fn restyle(world: &mut World, entities: &[Entity], colors: &BTreeMap<
     for &e in entities {
         let slot = world.get::<GltfMaterialName>(e).map(|m| m.0.clone());
         let Some(current) = world.get::<MeshMaterial3d<StandardMaterial>>(e).map(|m| m.0.clone()) else { continue };
-        let value = slot.and_then(|s| colors.get(&s).cloned());
+        let sheen = slot.as_ref().and_then(|s| colors.get(&format!("{s}:sheen")));
+        let value = slot.as_ref().and_then(|s| colors.get(s).cloned());
         if mask.is_some() || value.is_some() {
             let mut mats = world.resource_mut::<Assets<StandardMaterial>>();
             let m = edit_material(mats.get(&current).cloned().unwrap_or_default(), mask, value);
             let h = mats.add(m);
             world.entity_mut(e).insert(MeshMaterial3d(h));
+        }
+        if let (None, Some(SlotValue::Sheen(Some(sheen)))) = (mask, sheen) {
+            super::sheen::put(world, e, sheen);
         }
     }
 }
@@ -595,7 +599,7 @@ fn edit_material(mut m: StandardMaterial, mask: Option<Color>, value: Option<Slo
             m.base_color = Color::WHITE.with_alpha(m.base_color.alpha());
             m.base_color_texture = Some(h);
         }
-        (None, None) => {}
+        (None, None | Some(SlotValue::Sheen(_))) => {}
     }
     m
 }

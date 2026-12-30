@@ -97,6 +97,49 @@ Between the anchors, the focal length changes evenly. With `"zoom": "angle"` the
 
 A clip has pictures if `render_sequence` made them with `record: true`. That can take several calls for a long cut. They count only if every frame is there and unchanged, the cut shows the same now, and its models are the same files. Otherwise the clip is empty, and `withoutFrames` says why. The paths are relative, so move the file together with the pictures.
 
+### The whole film at once
+
+```bash
+scene-cli film --scene scene.json --pass pbr --out-dir film
+```
+
+It draws every cut in the order of the film, records the frames and writes the timeline. `--from CUT` starts later. Then `tools/rendering/encode.py` makes a silent video from the timeline, or from one `.sequence.json`. It needs ffmpeg, and refuses a cut whose frames are missing or changed:
+
+```bash
+python3 tools/rendering/encode.py film/SCENE-1.otio film.mp4 --height 720
+```
+
+If `render_sequence` stops, the frames before stay whole and recorded, and a later call with `from` adds the rest. The error says how many there are. Frames that are drawn again leave the record first, so it never describes other pictures. If a model file changed in the meantime, nothing is recorded.
+
+## Finish and sheen
+
+`set_post_process` finishes the pictures of the scene, and `postProcess` in `change_cut` those of one cut:
+
+| Field | Meaning |
+| --- | --- |
+| `preset` | `none` (default), `portrait`, `cinematic`, `action` or `stylized`. The other fields replace its values |
+| `apertureFStops` | Depth of field, from 0.5. Smaller blurs more, and 0 is off |
+| `focusM` | Metres to what is sharp. The target of the camera if omitted |
+| `bloom`, `vignette`, `vignetteSmoothness`, `chromaticAberration` | Glow, darker corners and how soft they are, and colour fringes up to 0.05 |
+
+A cut with `{"preset": "none"}` has no finish, whatever the scene has. Depth and semantic pictures never have one. There is no motion blur, because every picture is drawn from one moment.
+
+**A sheen** is a rim light and soft scatter on one material. Set `<slot>:sheen` in `material_overrides`, for example `{"skin:sheen": "studio_matte"}`. The others are `warm_sss`, `rim_hero` and `none`. It goes on top of a colour or texture of the slot. The live view of other programs does not show it.
+
+Scenes with a finish or a sheen are refused or misread by older versions of this program.
+
+## Cleaning up
+
+Undo does not reach the disk, so photos stay when their take is gone. `clean_files` finds pictures of the open scene that nothing uses:
+
+- photos of takes that are gone, and sets that no take has
+- recorded sequences that a newer one with the same frames replaces, unless they show a cut or a take as it is now
+- sequences with missing frames whose cut shows something else by now
+
+The first call lists them with a code. The call with that code moves them to `.trash` in the output directory. `empty_trash` deletes them in the same two steps.
+
+**In doubt a file counts as used.** Only pictures with a record of this scene count, and only if they are as they were written. That leaves out plain photos and everything from before there were records. A name in any scene or `.otio` file beside the scene file, in the output directory or in `scene_dirs` keeps a picture. The scene has to be saved. If one of these folders cannot be read, nothing is moved. What a take or a file names again is never deleted, and `usedAgain` lists it.
+
 ## Coming from Il Teatrino
 
 | There | Here |

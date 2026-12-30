@@ -14,6 +14,7 @@ pub const DIGITS: usize = 5;
 pub struct Media {
     /// The folder as a URL, relative to the file. It ends in `/`.
     pub folder: String,
+    /// As in the file name. The timeline has it as a part of a URL.
     pub prefix: String,
     pub suffix: String,
     pub width: u32,
@@ -49,7 +50,7 @@ fn clip(cut: &CutDef, fps: u32, media: Option<&Media>) -> Value {
     let reference = match media {
         Some(m) => json!({
             "OTIO_SCHEMA": "ImageSequenceReference.1", "name": cut.id, "available_range": range(0, frames, fps), "available_image_bounds": null,
-            "target_url_base": m.folder, "name_prefix": m.prefix, "name_suffix": m.suffix, "start_frame": 0, "frame_step": 1,
+            "target_url_base": m.folder, "name_prefix": escape(&m.prefix), "name_suffix": m.suffix, "start_frame": 0, "frame_step": 1,
             "rate": f64::from(fps), "frame_zero_padding": DIGITS, "missing_frame_policy": "error",
             "metadata": {"scene_cli": {"width": m.width, "height": m.height}},
         }),

@@ -170,7 +170,7 @@ impl Service {
         let anchor = anchor(&r.at.anchor)?;
         let sets_rig = r.sockets.is_some() || r.look_at.is_some() || r.aim_at.is_some() || r.score.is_some();
         let sets_look = r.pose_variation.is_some() || r.material_overrides.is_some() || r.assembly_choices.is_some();
-        if [&r.material_overrides, &r.assembly_choices].into_iter().flatten().any(BTreeMap::is_empty) {
+        if !r.clear && [&r.material_overrides, &r.assembly_choices].into_iter().flatten().any(BTreeMap::is_empty) {
             return Err(ApiError::bad("name at least one slot, or remove the field with unset"));
         }
         if !r.clear

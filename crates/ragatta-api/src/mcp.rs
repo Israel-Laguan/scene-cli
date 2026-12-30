@@ -755,7 +755,7 @@ impl RagattaMcp {
     }
 
     #[tool(
-        description = "Render every cut's evaluated start and end into a contact sheet (width, height, pass, out_dir). Returns html and png paths and cutIds. from_takes=true renders nothing and shows the photo of each cut's chosen take, or else its newest one."
+        description = "Render every cut's evaluated start and end into a contact sheet (width, height, pass, out_dir). Returns html and png paths and cutIds. from_takes=true renders nothing and shows the photo of each cut's chosen take, or else its newest one; it returns html, png, columns and tiles [{tile, cutId, take, photo}] instead."
     )]
     async fn export_contact_sheet(&self, Parameters(r): Parameters<ContactSheetReq>) -> Result<CallToolResult, ErrorData> {
         self.blocking(move |s| s.export_contact_sheet(r)).await

@@ -19,11 +19,15 @@ fn named<'a, T>(key: &str, what: &str, all: impl Iterator<Item = (&'a str, &'a s
 }
 
 impl SceneDoc {
-    /// A placement by its id, or by a name that only one has.
+    /// A placement by its id, or by a name that only one has. Cuts are played by the id inside, so one that an old file keeps under
+    /// another key is refused.
     pub fn placement_named(&self, key: &str) -> Result<&Placement, ReconcileError> {
-        // The key of the map is what cuts refer to, also if an old file has another id inside.
         let all = self.placements.iter().map(|(id, p)| (id.as_str(), p.name.as_str(), p));
-        named(key, "placement", all)?.ok_or_else(|| ReconcileError::UnknownPlacement(key.into()))
+        let found = named(key, "placement", all)?.ok_or_else(|| ReconcileError::UnknownPlacement(key.into()))?;
+        match self.placements.get(&found.id) {
+            Some(same) if std::ptr::eq(same, found) => Ok(found),
+            _ => Err(ReconcileError::Invalid(format!("placement `{key}` has the id `{}` inside; fix the manifest so they match", found.id))),
+        }
     }
 
     /// A cut by its id, or by a name that only one has.

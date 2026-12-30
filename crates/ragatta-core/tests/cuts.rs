@@ -147,6 +147,11 @@ fn names_find_a_placement_only_if_one_has_it() {
     assert_eq!(cut(&changed).start.placements["pl_subject"].visible, Some(false), "stored by id");
     s.scenes.get_mut(&id).unwrap().placements.get_mut("pl_observer").unwrap().name = "Ann".into();
     assert!(scene(&s).placement_named("Ann").unwrap_err().to_string().contains("several placements"));
+    assert!(refused(&s, json!({"start": {"placements": {"Ann": null}}})).contains("several placements"), "also to clear it");
+    // Cuts are played by the id inside, so another key would be an edit without an effect.
+    s.scenes.get_mut(&id).unwrap().placements.get_mut("pl_room").unwrap().id = "other".into();
+    assert!(refused(&s, json!({"start": {"placements": {"pl_room": {"transform": {"pos": [1, 0, 0]}}}}})).contains("fix the manifest"));
+    assert!(change(&s, json!({"start": {"placements": {"gone": null}}})).is_ok());
     assert!(matches!(scene(&s).placement_named("Bob"), Err(ReconcileError::UnknownPlacement(_))));
 }
 
@@ -172,6 +177,10 @@ fn a_field_of_view_becomes_a_focal_length_and_can_zoom_evenly() {
     assert!((at(&focal, 4).active_camera.focal_length_mm as f64 - mid).abs() < 1e-4);
     assert_eq!(at(&focal, 4).active_camera, at(&same, 4).active_camera);
     assert!((fov(&focal, 4) - fov(&angle, 4)).abs() > 1.0);
+    // At the longest lens, rounding must not lead out of what a camera can have.
+    let glass = |s: f32| json!({"camera": {"focalLengthMm": 2000, "sensorHeightMm": s}});
+    let long = change(&s, json!({"zoom": "angle", "durationFrames": 3, "start": glass(100.0), "end": glass(24.0)})).unwrap();
+    assert_eq!(at(&long, 1).active_camera.focal_length_mm, 2000.0);
     assert!(refused(&s, json!({"both": {"camera": {"verticalFovDeg": 180}}})).contains("below 180"));
     assert!(refused(&s, json!({"both": {"camera": {"verticalFovDeg": 30, "focalLengthMm": 50}}})).contains("not both"));
 }
@@ -209,6 +218,25 @@ fn settings_go_to_other_cuts_and_values_of_the_scene_clear_theirs() {
     ] {
         assert!(edit::spread(scene(&s), from, &wrong, &[to]).is_err(), "{wrong}");
     }
+}
+
+#[test]
+fn a_list_of_changes_has_the_slots_of_the_scene_too() {
+    let s = state_with(json!([]));
+    let slot = Diff::SetMaterialOverride { scene_id: scene(&s).id.clone(), placement_id: "pl_subject".into(), slot: "coat".into(), value: "#000000".into() };
+    let s = change(&reconcile(&s, slot).unwrap().0, json!({"start": {"placements": {"pl_subject": {"materialOverrides": {"hat": "#ffffff"}}}}})).unwrap();
+    let other = scene(&s).cut_named("CUT-01").unwrap();
+    let (cuts, rows) = edit::spread(scene(&s), cut(&s), &json!({"placements": {"pl_subject": ["materialOverrides"]}}), &[other]).unwrap();
+    assert_eq!((&rows[0].old, &rows[0].new), (&json!({"coat": "#000000"}), &json!({"coat": "#000000", "hat": "#ffffff"})));
+    assert_eq!(cuts[0].start.placements["pl_subject"].material_overrides.as_ref().unwrap().len(), 1, "only what the first cut sets is written");
+}
+
+#[test]
+fn copied_paths_get_ids_that_differ_from_each_other() {
+    let path = |id: &str| json!({"kind": "placement_path", "id": id, "startFrame": 0, "endFrame": 9, "placementId": "pl_subject", "waypoints": [[0, 0, 0]], "speedMetersPerSec": 1});
+    let s = state_with(json!([path("p"), path("p_2")]));
+    let (cuts, _) = edit::copy_in_cuts(scene(&s), "pl_subject", "2", [0.0; 3]);
+    assert!(reconcile(&s, Diff::UpsertCut { cut: cuts.into_iter().find(|c| c.id == CUT).unwrap() }).is_ok());
 }
 
 #[test]
@@ -284,13 +312,13 @@ fn a_timeline_has_every_cut_in_the_order_of_the_film() {
     };
     s.fps = 24;
     s.cuts = vec![one("b", 2, 12, ""), one("a", 1, 5, "[ ] hand @4\n[x] eyes @0\n[ ] too late @5\n[ ] no frame")];
-    let media = Media { folder: "../sequence-a/".into(), prefix: "a-".into(), suffix: "-pbr.png".into(), width: 64, height: 36 };
+    let media = Media { folder: "../sequence-a/".into(), prefix: "a#1%20-".into(), suffix: "-pbr.png".into(), width: 64, height: 36 };
     let out = timeline(&s, &[("a".to_string(), media)].into());
     let clips = &out["tracks"]["children"][0]["children"];
     assert_eq!((&clips[0]["name"], &clips[1]["name"], clips.as_array().unwrap().len()), (&json!("A"), &json!("B"), 2));
     assert_eq!(clips[0]["source_range"]["duration"], json!({"OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 5.0}));
     let shot = &clips[0]["media_references"]["DEFAULT_MEDIA"];
-    assert_eq!((&shot["target_url_base"], &shot["name_prefix"], &shot["frame_zero_padding"]), (&json!("../sequence-a/"), &json!("a-"), &json!(5)));
+    assert_eq!((&shot["target_url_base"], &shot["name_prefix"], &shot["frame_zero_padding"]), (&json!("../sequence-a/"), &json!("a%231%2520-"), &json!(5)));
     let marks: Vec<_> = clips[0]["markers"].as_array().unwrap().iter().map(|m| (m["name"].clone(), m["color"].clone())).collect();
     assert_eq!(marks, [(json!("hand"), json!("RED")), (json!("eyes"), json!("GREEN"))]);
     assert_eq!(clips[1]["media_references"]["DEFAULT_MEDIA"]["OTIO_SCHEMA"], "MissingReference.1");

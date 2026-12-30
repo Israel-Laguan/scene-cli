@@ -250,6 +250,46 @@ fn two_takes_side_by_side_and_a_sheet_of_the_film() {
     assert!(html.contains("src=\"../takes/wide-1.png\"") && html.contains("chosen take 1"), "{html}");
     svc.mark_take("wide".into(), req(json!({"take": 1, "chosen": false, "hidden": true}))).unwrap();
     assert_eq!(svc.export_contact_sheet(req(json!({"from_takes": true}))).unwrap()["tiles"][0]["take"], 2);
+    // Hidden counts more than chosen.
+    svc.mark_take("wide".into(), req(json!({"take": 1, "chosen": true}))).unwrap();
+    assert_eq!(svc.export_contact_sheet(req(json!({"from_takes": true}))).unwrap()["tiles"][0]["take"], 2);
+    // A sheet never lands on a photo.
+    let shot = photo(&svc, "close", json!({"out_path": "sheets/contact-sheet.png"})).unwrap();
+    assert_eq!(svc.export_contact_sheet(req(json!({"from_takes": true, "out_dir": "sheets"}))).unwrap_err().status, 409);
+    let bytes = std::fs::read(d.path().join("out/sheets/contact-sheet.png")).unwrap();
+    assert_eq!(shot["sha256"], ragatta_capture::blob::sha256_hex(&bytes));
+}
+
+/// Another call can record its frames while this one renders. Both stay.
+#[test]
+fn ranges_that_render_at_the_same_time_share_a_record() {
+    type File = Option<(std::path::PathBuf, Vec<u8>)>;
+    /// Writes this file while it takes a picture, as the other call would.
+    #[derive(Clone, Default)]
+    struct Meanwhile(std::sync::Arc<std::sync::Mutex<File>>);
+    impl Capturer for Meanwhile {
+        fn capture(&self, state: AppState, r: CaptureRequest) -> Result<CaptureResult, RuntimeError> {
+            if let Some((path, bytes)) = self.0.lock().unwrap().take() {
+                std::fs::write(path, bytes)?;
+            }
+            Painter.capture(state, r)
+        }
+        fn shutdown(&self) {}
+    }
+    let (d, other) = (tempfile::tempdir().unwrap(), Meanwhile::default());
+    let svc = Service::new(other.clone(), d.path().join("out"), d.path().join("blobs")).unwrap();
+    let scene: Value = serde_json::from_str(include_str!("../../../docs/schemas/storyboard.example.json")).unwrap();
+    svc.load_scene(LoadSceneReq { path: None, scene: Some(scene) }).unwrap();
+    let render = |from: u32| {
+        let r = json!({"cut_id": "wide", "from": from, "to": from + 11, "passes": ["pbr"], "width": 16, "height": 16, "record": true});
+        svc.render_sequence(req(r)).unwrap()["records"][0]["missingFrames"].clone()
+    };
+    assert_eq!(render(12), 12);
+    let path = d.path().join("out/sequence-wide/wide-pbr.sequence.json");
+    let bytes = std::fs::read(&path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    *other.0.lock().unwrap() = Some((path, bytes));
+    assert_eq!(render(0), 0);
 }
 
 #[test]
@@ -359,6 +399,7 @@ fn an_override_sets_and_unsets_looks_at_one_anchor() {
     assert!(r["override"].as_object().unwrap().contains_key("score"));
     let r = set(json!({"unset": ["material_overrides", "score", "pose_variation"]})).unwrap();
     assert!(r["override"].get("materialOverrides").is_none() && r["override"].get("score").is_none(), "{r}");
+    assert!(set(json!({"material_overrides": {}, "clear": true})).is_ok(), "clear ignores the other fields");
     assert!(set(json!({"material_overrides": {}})).is_err() && set(json!({"assembly_choices": {"hat": "red"}})).is_err());
     let copy = svc.clone_placement(req(json!({"id": "actor", "with_cuts": true, "offset": [0, 0, 1]}))).unwrap();
     assert_eq!(copy, json!({"placementId": "actor_1", "notCopied": []}));

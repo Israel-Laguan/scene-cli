@@ -302,11 +302,18 @@ impl Service {
         for file in ["contact-sheet.png", "contact-sheet.html"] {
             Self::check_destination(&dir.join(file))?;
         }
+        let photos = scene.takes.values().flat_map(|t| t.takes.values()).flat_map(|t| &t.photos);
+        if photos.filter_map(|p| self.photo_file(p).ok()).any(|f| f == dir.join("contact-sheet.png")) {
+            return Err(ApiError::new(409, "exists", "the photo of a take is where the sheet would be. Use another out_dir"));
+        }
         let (mut tiles, mut rows) = (vec![], vec![]);
         for (cut, place) in film.into_iter().zip(1..) {
             let newest = |take: &Take| take.photos.iter().rev().find_map(|p| Some((p.clone(), self.photo_file(p).ok().filter(|f| f.is_file())?)));
             let takes = scene.takes.get(&cut.id);
-            let chosen = takes.and_then(|t| Some((t.chosen?, newest(t.takes.get(&t.chosen?)?)?)));
+            let chosen = takes.and_then(|t| {
+                let take = t.takes.get(&t.chosen?).filter(|take| !take.hidden)?;
+                Some((t.chosen?, newest(take)?))
+            });
             let found = chosen.or_else(|| takes?.takes.iter().rev().filter(|(_, t)| !t.hidden).find_map(|(n, t)| Some((*n, newest(t)?))));
             let text = match &found {
                 Some((n, _)) if takes.is_some_and(|t| t.chosen == Some(*n)) => format!("{} frames, chosen take {n}", cut.duration_frames),

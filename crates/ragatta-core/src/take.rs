@@ -7,6 +7,7 @@
 use crate::beat::{CutBeat, KnownBeat};
 use crate::diff::ReconcileError;
 use crate::model::*;
+use crate::rig::RigTarget;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -158,7 +159,14 @@ pub fn freeze(state: &AppState, cut_id: &str) -> Result<Take, ReconcileError> {
     let mut words = json!([cut.beats, rest]).to_string();
     words += &json!(wanted.iter().map(|id| &all[*id]).collect::<Vec<_>>()).to_string();
     loop {
-        let more: Vec<_> = all.keys().copied().filter(|id| !wanted.contains(id) && mentions(&words, &scene.placements[*id])).collect();
+        // Someone who is hidden still moves what they hold.
+        let holds = |id: &PlacementId| {
+            all[id].iter().any(|p| {
+                let prop = p.score.as_ref().and_then(|s| s.prop.as_ref());
+                p.sockets.iter().map(|s| &s.placement_id).chain(prop).any(|held| wanted.contains(held))
+            })
+        };
+        let more: Vec<_> = all.keys().copied().filter(|id| !wanted.contains(id) && (holds(id) || mentions(&words, &scene.placements[*id]))).collect();
         if more.is_empty() {
             break;
         }
@@ -181,9 +189,13 @@ pub fn freeze(state: &AppState, cut_id: &str) -> Result<Take, ReconcileError> {
         };
         for p in [start, end] {
             let (asset, pose) = (&p.asset_id, p.pose_or_anim.as_deref().unwrap_or_default());
-            uses(format!("pose {asset}/{pose}"), json!(scene.pose_overrides.get(asset).and_then(|m| m.get(pose))));
-            // A pose can have a shared clip of its own, also one of the library.
-            let shared = state.library.get(asset).and_then(|a| scene.pose(a, pose)).and_then(|p| p.source_clip.as_deref());
+            let named = match state.library.get(asset) {
+                Some(a) => scene.pose(a, pose),
+                None => scene.pose_overrides.get(asset).and_then(|m| m.get(pose)),
+            };
+            uses(format!("pose {asset}/{pose}"), json!(named));
+            // It can have a shared clip of its own.
+            let shared = named.and_then(|p| p.source_clip.as_deref());
             for name in [Some(pose), shared].into_iter().flatten() {
                 uses(name.into(), json!(crate::canonical::parse_canonical_pose_id(name).and_then(|id| scene.canonical_poses.get(id))));
                 uses(name.into(), json!(crate::canonical::parse_canonical_clip_id(name).and_then(|id| scene.canonical_clips.get(id))));
@@ -202,7 +214,11 @@ pub fn freeze(state: &AppState, cut_id: &str) -> Result<Take, ReconcileError> {
     let camera = |a: &CutAnchor| json!([a.camera.pos, a.camera.target, a.camera.roll_deg, a.camera.focal_length_mm, a.camera.sensor_height_mm]);
     let cameras = [camera(&cut.start), if one_frame { Value::Null } else { camera(&cut.end) }];
     let zoom = cut.zoom.filter(|z| *z != Zoom::Focal);
-    let picture = json!([scene.fps, cut.duration_frames.max(1), cut.deterministic_seed, zoom, cameras, cut.beats, placements, of_groups, lights, rest]);
+    // A score can look for someone by name, and then the name counts.
+    let scores: Vec<_> = wanted.iter().flat_map(|id| &all[*id]).filter_map(|p| p.score.as_ref()).map(|s| s.data.to_string()).collect();
+    let by_name = |p: &Placement| p.name != p.id && !p.name.is_empty() && scores.iter().any(|s| s.contains(&json!(p.name).to_string()));
+    let named: Vec<_> = scene.placements.iter().filter(|(_, p)| by_name(p)).map(|(id, p)| json!([id, p.name])).collect();
+    let picture = json!([scene.fps, cut.duration_frames.max(1), cut.deterministic_seed, zoom, cameras, cut.beats, placements, of_groups, lights, rest, named]);
     let unseen = scene.placements.keys().filter(|id| !in_shot(id)).cloned().collect();
     let placements = wanted.into_iter().map(|id| (id.clone(), scene.placements[id].clone())).collect();
     Ok(Take { print: short(&picture), fps: scene.fps, cut, placements, unseen, groups, lights: scene.lights.clone(), rest, photos: vec![], hidden: false })
@@ -244,6 +260,106 @@ fn pin(then: &Placement, now: &Placement, o: &mut PlacementOverride) {
     }
 }
 
+/// Takes out of a cut what the scene cannot play any more, such as a socket for a prop that is gone, and says what that was.
+fn fit(state: &AppState, scene: &SceneDoc, cut: &mut CutDef, problems: &mut Vec<String>) {
+    let mut lost = BTreeSet::new();
+    let gone = |t: &RigTarget| t.bone().is_some_and(|(id, _)| !scene.placements.contains_key(id));
+    for anchor in [&mut cut.start, &mut cut.end] {
+        for (id, o) in &mut anchor.placements {
+            let Some(p) = scene.placements.get(id) else { continue };
+            if let Some(sockets) = &mut o.sockets {
+                let before = sockets.len();
+                sockets.retain(|s| scene.placements.contains_key(&s.placement_id));
+                if sockets.len() != before {
+                    lost.insert((id.clone(), "sockets"));
+                }
+            }
+            if o.look_at.as_ref().is_some_and(|l| l.as_ref().is_some_and(|l| gone(&l.target))) {
+                o.look_at = None;
+                lost.insert((id.clone(), "lookAt"));
+            }
+            if o.aim_at.as_ref().is_some_and(|a| a.as_ref().is_some_and(|a| gone(&a.target))) {
+                o.aim_at = None;
+                lost.insert((id.clone(), "aimAt"));
+            }
+            if let Some(contacts) = &mut o.contacts {
+                let before = contacts.len();
+                contacts.retain(|c| !gone(&c.target));
+                if contacts.len() != before {
+                    lost.insert((id.clone(), "contacts"));
+                }
+            }
+            if let Some(Some(score)) = &mut o.score
+                && score.prop.as_ref().is_some_and(|prop| !scene.placements.contains_key(prop))
+            {
+                score.prop = None;
+                lost.insert((id.clone(), "prop of the score"));
+            }
+            if let (Some(asset), Some(choices)) = (state.library.get(&p.asset_id), &mut o.assembly_choices) {
+                let before = choices.len();
+                choices.retain(|slot, v| crate::assembly::validate_choices(scene, asset, &[(slot.clone(), v.clone())].into()).is_ok());
+                if choices.len() != before {
+                    lost.insert((id.clone(), "assembly slots"));
+                }
+                o.assembly_choices = o.assembly_choices.take().filter(|c| !c.is_empty());
+            }
+        }
+        anchor.placements.retain(|_, o| *o != PlacementOverride::default());
+    }
+    let mut probe = scene.clone();
+    let mut plays = |cut: &CutDef| {
+        probe.cuts = vec![cut.clone()];
+        crate::rig::validate(&probe, &state.library).is_ok()
+    };
+    if !plays(cut) {
+        // Something else holds the prop by now, or a model lost a joint. Start from what the scene has, and put back what goes.
+        let rig = |o: &PlacementOverride| PlacementOverride {
+            sockets: o.sockets.clone(),
+            look_at: o.look_at.clone(),
+            aim_at: o.aim_at.clone(),
+            contacts: o.contacts.clone(),
+            score: o.score.clone().filter(|s| s.as_ref().is_some_and(|s| s.prop.is_some())),
+            ..Default::default()
+        };
+        let side = |cut: &mut CutDef, end: bool, id: &str, how: &dyn Fn(&mut PlacementOverride)| {
+            how((if end { &mut cut.end } else { &mut cut.start }).placements.entry(id.to_owned()).or_default());
+        };
+        let mut left: Vec<(bool, PlacementId, PlacementOverride)> = vec![];
+        for (end, anchor) in [(false, &mut cut.start), (true, &mut cut.end)] {
+            for (id, o) in anchor.placements.iter_mut().filter(|(_, o)| o.has_rig()) {
+                left.push((end, id.clone(), rig(o)));
+                (o.sockets, o.look_at, o.aim_at, o.contacts) = (None, None, None, None);
+                if let Some(Some(score)) = &mut o.score {
+                    score.prop = None;
+                }
+            }
+        }
+        // One may need another one first: a prop has to leave one hand before it is in the other.
+        loop {
+            let before = left.len();
+            left.retain(|(end, id, own)| {
+                let mut with = cut.clone();
+                side(&mut with, *end, id, &|o| {
+                    (o.sockets, o.look_at, o.aim_at, o.contacts) = (own.sockets.clone(), own.look_at.clone(), own.aim_at.clone(), own.contacts.clone());
+                    if own.score.is_some() {
+                        o.score.clone_from(&own.score);
+                    }
+                });
+                let goes = plays(&with);
+                if goes {
+                    *cut = with;
+                }
+                !goes
+            });
+            if left.len() == before {
+                break;
+            }
+        }
+        lost.extend(left.into_iter().map(|(_, id, _)| (id, "sockets, targets or prop")));
+    }
+    problems.extend(lost.into_iter().map(|(id, what)| format!("placement `{id}` cannot get all of its {what} back: what they need is gone or taken")));
+}
+
 /// The settings of a take for the cut that has it, and what differs all the same. The cut keeps its name, notes, labels and place.
 pub fn thaw(state: &AppState, cut_id: &str, take: &Take) -> Result<Loaded, ReconcileError> {
     let scene = state.active_scene().ok_or(ReconcileError::NoActiveScene)?;
@@ -265,6 +381,7 @@ pub fn thaw(state: &AppState, cut_id: &str, take: &Take) -> Result<Loaded, Recon
         }
         let mut other = vec![];
         for (what, differs) in [
+            ("name", then.name != now.name),
             ("asset", then.asset_id != now.asset_id),
             ("character", then.character_id != now.character_id),
             ("group", then.group != now.group),
@@ -326,6 +443,7 @@ pub fn thaw(state: &AppState, cut_id: &str, take: &Take) -> Result<Loaded, Recon
     if take.fps != scene.fps {
         problems.push(format!("the scene has {} frames a second, and {} in the take", scene.fps, take.fps));
     }
+    fit(state, scene, &mut cut, &mut problems);
     let mut then = state.clone();
     if let Some(slot) = then.active_scene_id.as_ref().and_then(|id| then.scenes.get_mut(id)).and_then(|s| s.cuts.iter_mut().find(|c| c.id == cut_id)) {
         *slot = cut.clone();
@@ -334,7 +452,8 @@ pub fn thaw(state: &AppState, cut_id: &str, take: &Take) -> Result<Loaded, Recon
     if now.print == take.print {
         // What differs does not show.
         problems.clear();
-    } else if now.rest != take.rest {
+    } else if now.rest != take.rest && now.placements.keys().eq(take.placements.keys()) {
+        // Who is new or gone brings or takes along what only they used.
         problems.push("poses, clips, actions, characters or clothes of the scene that the cut uses changed since the take".into());
     } else if problems.is_empty() {
         problems.push("something else of the scene changed since the take".into());

@@ -36,7 +36,8 @@ fn camera_at(cut: &CutDef, t: f32) -> CameraDef {
         target: lerp3(a.target, b.target, t),
         roll_deg: lerp(a.roll_deg, b.roll_deg, t),
         focal_length_mm: if by_angle {
-            CameraDef::focal_for_fov(lerp(a.vertical_fov_rad(), b.vertical_fov_rad(), t), sensor_height_mm)
+            // Rounding must not lead out of what a camera can have.
+            CameraDef::focal_for_fov(lerp(a.vertical_fov_rad(), b.vertical_fov_rad(), t), sensor_height_mm).clamp(1.0, 2000.0)
         } else {
             lerp(a.focal_length_mm, b.focal_length_mm, t)
         },

@@ -61,7 +61,7 @@ pub struct ExportOtioReq {
 }
 
 /// What `render_sequence` with `record` writes beside the frames, one for each pass. Frames can come from several calls.
-#[derive(Debug, serde::Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, serde::Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Record {
     pub cut_id: String,

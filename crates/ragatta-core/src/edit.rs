@@ -166,8 +166,11 @@ pub fn change(scene: &SceneDoc, cut: &CutDef, changes: &Value) -> Result<CutDef,
                         for (key, value) in object(value, "placements")? {
                             if value.is_null() {
                                 // Also for a placement that is gone.
-                                let id = scene.placement_named(key).map_or(key.as_str(), |p| p.id.as_str());
-                                put(entry(at, "placements"), id, None);
+                                let id = match scene.placement_named(key) {
+                                    Err(ReconcileError::UnknownPlacement(_)) => key.clone(),
+                                    found => found?.id.clone(),
+                                };
+                                put(entry(at, "placements"), &id, None);
                                 continue;
                             }
                             let id = scene.placement_named(key)?.id.clone();
@@ -316,6 +319,15 @@ pub fn spread(scene: &SceneDoc, from: &CutDef, settings: &Value, to: &[&CutDef])
                 "lights" => json!(scene.lights[id])[name].clone(),
                 _ => Value::Null,
             };
+            // Slots that the cut does not name keep those of the scene, so what it shows has both.
+            let shown = |own: &Option<Value>| match (own.as_ref().and_then(Value::as_object), scene_value.as_object()) {
+                (Some(own), Some(base)) if ["materialOverrides", "assemblyChoices"].contains(&name.as_str()) => {
+                    let mut all = base.clone();
+                    all.extend(own.clone());
+                    Value::Object(all)
+                }
+                _ => own.clone().unwrap_or_else(|| scene_value.clone()),
+            };
             for anchor in ["start", "end"] {
                 let find = |v: &Value| if id.is_empty() { v[anchor][group].get(name).cloned() } else { v[anchor][group][id].get(name).cloned() };
                 let (old, new) = (find(&out), find(&source));
@@ -328,9 +340,9 @@ pub fn spread(scene: &SceneDoc, from: &CutDef, settings: &Value, to: &[&CutDef])
                     light_id: (group == "lights").then(|| id.to_owned()),
                     anchor: Some(anchor),
                     setting: name.clone(),
-                    old: old.unwrap_or_else(|| scene_value.clone()),
+                    old: shown(&old),
                     from_the_scene: new.is_none(),
-                    new: new.clone().unwrap_or_else(|| scene_value.clone()),
+                    new: shown(&new),
                 });
                 let slot = entry(&mut out[anchor], group);
                 put(if id.is_empty() { slot } else { entry(slot, id) }, name, new);
@@ -367,10 +379,12 @@ pub fn copy_in_cuts(scene: &SceneDoc, id: &str, copy: &str, offset: Vec3Arr) -> 
                 anchor.placements.insert(copy.into(), o);
             }
         }
+        let mut taken: std::collections::BTreeSet<String> = cut.beats.iter().filter_map(|b| b.id().map(str::to_owned)).collect();
         let paths = cut.beats.iter().filter_map(|b| match b {
             CutBeat::Known(KnownBeat::PlacementPath { id: beat, start_frame, end_frame, placement_id, waypoints, speed_m_s, extra }) if placement_id == id => {
                 let free = (1..).map(|n| if n == 1 { format!("{beat}_{copy}") } else { format!("{beat}_{copy}_{n}") });
-                let beat = free.into_iter().find(|f| !cut.beats.iter().any(|b| b.id() == Some(f))).expect("unbounded");
+                let beat = free.into_iter().find(|f| !taken.contains(f)).expect("unbounded");
+                taken.insert(beat.clone());
                 Some(CutBeat::Known(KnownBeat::PlacementPath {
                     id: beat,
                     start_frame: *start_frame,

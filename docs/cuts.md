@@ -42,7 +42,7 @@ Between the anchors, the focal length changes evenly. With `"zoom": "angle"` the
 - `order` says where a cut is in the film. `move_cut` changes it, and only for the cuts that need another number. `list_cuts` has the order with `startsAtFrame`.
 - `clone_cut` puts the copy at the end, or right behind the first one with `behind`. Notes and takes stay with the first.
 - `clone_placement` with `with_cuts` also copies what every cut says about an actor: its overrides and `placement_path` beats, moved by the same `offset`. Object clips and shared actions have fixed places, so they are only listed under `notCopied`. The copy holds no prop.
-- `change_cut`, `spread_cut` and the other tools below take the id of a cut or placement, or a name that only one has. The scene stores the id.
+- `change_cut`, `spread_cut`, `move_cut`, `label_cut`, `note_cut` and the four tools for takes take the id of a cut, or a name that only one has. Inside their settings, placements can have names too. The scene stores the id. All other tools, such as `capture_still` and `render_sequence`, need the id.
 
 `spread_cut` gives settings of one cut to others. The first call lists every old and new value and a code. The same call with `confirm` makes the changes as one undo step, and is refused if anything changed in between. A setting that the first cut has from the scene is cleared in the others too.
 
@@ -68,7 +68,7 @@ Between the anchors, the focal length changes evenly. With `"zoom": "angle"` the
 | See the whole film | `export_contact_sheet` with `from_takes` |
 
 - **A photo of a take never replaces a file.** Without `out_path` it is `takes/<cut>-<number>.png` below the output directory. Undo and `remove_cut` leave the picture on the disk.
-- **Going back changes only this cut.** If the scene has another value by now, the cut gets the old one as its own. `problems` says what a cut cannot set: another model, group or light, a placement that is new or gone, or a pose, clip or action that was edited.
+- **Going back changes only this cut.** If the scene has another value by now, the cut gets the old one as its own. `problems` says what a cut cannot set: another model, group or light, a placement that is new or gone, a socket or target that needs one that is gone, or a pose, clip or action that was edited. Everything else comes back.
 - Work on an actor that is not in the cut does not make its takes look old, unless something in the cut refers to it.
 - Numbers are not used again while the program runs, also after undo.
 - Takes are in the scene file under `takes`, by cut id, and photos by their path below the output directory. Many takes make that file and the answer of `get_scene` large. Models, textures and clips are not in a take. `check_files` compares their checksums.

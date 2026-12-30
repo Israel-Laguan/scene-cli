@@ -116,9 +116,10 @@ pub fn dress(mut at: AppState, blobs: &BlobStore) -> Result<AppState, ReconcileE
 /// them. So `photo`, `cuts` and `sequence` find what an agent imported.
 pub fn libraries_for(paths: &[PathBuf], blob_dir: &Path, scene: &ragatta_core::SceneDoc) -> Result<LibraryDoc, String> {
     let mut all = libraries(paths)?;
-    let characters = scene.character_overrides.values().map(|c| &c.asset_id);
-    let mut missing: BTreeSet<&String> = scene.placements.values().map(|p| &p.asset_id).chain(characters).collect();
-    missing.retain(|id| !all.assets.iter().any(|a| a.id == **id));
+    // Every character of a library is checked against its model, also one that the scene does not use.
+    let characters = scene.character_overrides.values().chain(&all.characters).map(|c| &c.asset_id);
+    let mut missing: BTreeSet<String> = scene.placements.values().map(|p| &p.asset_id).chain(characters).cloned().collect();
+    missing.retain(|id| !all.assets.iter().any(|a| a.id == *id));
     if !missing.is_empty() {
         let imported = rebake::load_generated_library(blob_dir).map_err(|e| e.to_string())?;
         all.assets.extend(imported.into_iter().filter(|a| missing.contains(&a.id)));
@@ -211,6 +212,10 @@ mod tests {
         };
         let pair = |id: &str, name: &str| (id.to_string(), name.to_string());
         assert_eq!(found(&["A", "B", "nowhere"]).unwrap(), [pair("A", "library"), pair("B", "import")]);
+        // A cast in a library can have a model that was imported.
+        let cast = dir.path().join("cast.json");
+        std::fs::write(&cast, r#"{"schemaVersion":2,"assets":[],"characters":[{"id":"guest","assetId":"C"}]}"#).unwrap();
+        assert_eq!(libraries_for(&[cast], dir.path(), &scene(&["B"])).unwrap().assets.len(), 2);
         // A broken list of imports matters only to a scene that needs it.
         std::fs::write(dir.path().join("generated-library.json"), "{").unwrap();
         assert_eq!(found(&["A"]).unwrap(), [pair("A", "library")]);

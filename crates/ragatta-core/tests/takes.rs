@@ -213,3 +213,99 @@ fn starting_from_the_scene_keeps_the_camera_and_who_is_in_shot() {
     let hidden = PlacementOverride { visible: Some(false), ..Default::default() };
     assert_eq!((cut.start.placements.get("pl_observer"), cut.end.placements.get("pl_subject").and_then(|o| o.transform.as_ref())), (Some(&hidden), None));
 }
+
+/// Two actors that can hold, look and choose clothes, and a mug.
+fn holding() -> AppState {
+    let provenance = json!({"author": "A", "sourceUrl": "u", "version": "1", "license": "CC0-1.0"});
+    let hat = |id: &str| json!({(id): {"kind": "node", "node": "n", "provenance": provenance}});
+    let mut variants = hat("red");
+    variants.as_object_mut().unwrap().extend(hat("blue").as_object().unwrap().clone());
+    let rig = json!({"id": "RIG", "name": "r", "sourceUri": "r.glb", "boneMap": {"hand.R": "H", "head": "D", "neck": "N"},
+        "poses": {"sit": {"id": "sit", "label": "sit", "rootOffset": [0, 0, 0]}}, "assembly": {"skeleton": "s", "slots": {"hat": {"variants": variants}}}});
+    let mut s = AppState::default();
+    for asset in [rig, json!({"id": "BOX", "name": "b", "sourceUri": "builtin:box"})] {
+        s = reconcile(&s, Diff::ImportAsset { asset: serde_json::from_value(asset).unwrap() }).unwrap().0;
+    }
+    let anchor = json!({"camera": {"pos": [0, 1, 4], "target": [0, 1, 0], "focalLengthMm": 50}});
+    let holds = json!([{"joint": "hand.R", "placementId": "mug"}]);
+    let scene = json!({"schemaVersion": 2, "id": "s", "name": "s", "placements": {
+            "a": {"id": "a", "assetId": "RIG", "poseOrAnim": "sit", "sockets": holds, "lookAt": {"target": "b:head"}, "assemblyChoices": {"hat": "red"}},
+            "b": {"id": "b", "assetId": "RIG", "name": "Ben"}, "mug": {"id": "mug", "assetId": "BOX"}},
+        "cuts": [{"id": CUT, "order": 1, "name": "c", "durationFrames": 9, "deterministicSeed": 0, "start": anchor, "end": anchor}]});
+    reconcile(&s, Diff::LoadScene { scene: serde_json::from_value(scene).unwrap() }).unwrap().0
+}
+
+#[test]
+fn a_hidden_holder_and_a_pose_of_the_library_change_the_print() {
+    let s = edit(&holding(), |d| d.placements.get_mut("a").unwrap().visible = false);
+    let moved = edit(&s, |d| d.placements.get_mut("a").unwrap().transform.pos[0] = 1.0);
+    assert_ne!(print(&moved), print(&s), "the mug that shows goes along");
+    let empty = |s: &AppState| edit(s, |d| d.placements.get_mut("a").unwrap().sockets.clear());
+    assert_eq!(print(&empty(&moved)), print(&empty(&s)), "without the mug nobody sees it");
+
+    let s = holding();
+    let mut asset = s.library["RIG"].clone();
+    asset.poses.get_mut("sit").unwrap().root_offset = [0.0, -0.4, 0.0];
+    let lower = reconcile(&s, Diff::ImportAsset { asset }).unwrap().0;
+    assert_ne!(print(&lower), print(&s));
+}
+
+#[test]
+fn a_name_counts_when_a_score_looks_for_it() {
+    let rename = |s: &AppState| edit(s, |d| d.placements.get_mut("b").unwrap().name = "Bob".into());
+    let s = holding();
+    assert_eq!(print(&rename(&s)), print(&s));
+    let score: Acting = serde_json::from_value(json!({"data": {"version": 3, "look": [{"frame": 0, "at": {"eyes": "Ben"}}]}})).unwrap();
+    let s = edit(&s, |d| d.placements.get_mut("a").unwrap().score = Some(score));
+    let take = freeze(&s, CUT).unwrap();
+    let renamed = rename(&s);
+    assert_ne!(print(&renamed), take.print);
+    assert_eq!(thaw(&renamed, CUT, &take).unwrap().problems, ["placement `b` has another name since the take"]);
+}
+
+/// What a take needs can be gone. The rest of it still comes back.
+#[test]
+fn a_take_comes_back_without_what_is_gone_or_taken() {
+    let s = change(&holding(), json!({"both": {"camera": {"rollDeg": 4}}}));
+    let take = freeze(&s, CUT).unwrap();
+    let plain = change(&s, json!({"both": {"camera": {"rollDeg": 0}}}));
+    let own = |s: &AppState| s.active_scene().unwrap().cuts[0].start.clone();
+
+    let gone = edit(&plain, |d| {
+        let a = d.placements.get_mut("a").unwrap();
+        a.sockets.clear();
+        a.look_at = None;
+        d.placements.remove("mug");
+    });
+    let (back, problems) = load(&gone, &take);
+    assert_eq!(own(&back).camera.roll_deg, 4.0);
+    assert!(own(&back).placements["a"].look_at.is_some(), "Ben is still there to look at");
+    assert!(problems.iter().any(|p| p.starts_with("placement `a` cannot get all of its sockets back")), "{problems:?}");
+
+    // The mug is in the hand of someone else in every cut now, and the hat is not made any more.
+    let mut asset = plain.library["RIG"].clone();
+    asset.assembly.as_mut().unwrap().slots.get_mut("hat").unwrap().variants.remove("red");
+    let taken = edit(&plain, |d| {
+        let a = d.placements.get_mut("a").unwrap();
+        a.assembly_choices.clear();
+        let sockets = std::mem::take(&mut a.sockets);
+        d.placements.get_mut("b").unwrap().sockets = sockets;
+        d.placements.get_mut("b").unwrap().transform.pos[0] = 1.0;
+    });
+    let taken = reconcile(&taken, Diff::ImportAsset { asset }).unwrap().0;
+    let (back, problems) = load(&taken, &take);
+    // The take knows that Ben had nothing, so the mug goes back to the first hand.
+    assert_eq!((own(&back).placements["b"].sockets.as_deref(), own(&back).placements["a"].sockets.as_ref().map(Vec::len)), (Some(&[][..]), Some(1)));
+    assert!(own(&back).placements["a"].assembly_choices.is_none() && problems.iter().any(|p| p.contains("assembly slots")), "{problems:?}");
+
+    // A new actor holds it, and the take knows nothing of them.
+    let new = edit(&plain, |d| {
+        let mut c = d.placements["b"].clone();
+        c.id = "c".into();
+        c.sockets = std::mem::take(&mut d.placements.get_mut("a").unwrap().sockets);
+        d.placements.insert("c".into(), c);
+    });
+    let (back, problems) = load(&new, &take);
+    assert_eq!(own(&back).camera.roll_deg, 4.0);
+    assert!(problems.iter().any(|p| p.contains("sockets, targets or prop")), "{problems:?}");
+}

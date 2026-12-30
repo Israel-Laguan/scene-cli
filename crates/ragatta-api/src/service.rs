@@ -1030,7 +1030,7 @@ impl Service {
                 Self::check_destination(&dir.join(film::Record::file(&r.cut_id, pass)))?;
                 let (cut_id, print, files) = (r.cut_id.clone(), print.clone(), files.clone());
                 let new = film::Record { cut_id, print, pass, fps: scene.fps, duration_frames: frames, width: w, height: h, files, frames: BTreeMap::new() };
-                records.push(new.open(&dir));
+                records.push(new);
             }
         }
         let mut results = Vec::new();
@@ -1050,7 +1050,11 @@ impl Service {
         let mut out = json!({ "cutId": r.cut_id, "frames": results });
         if r.record {
             let _guard = self.capture_write.lock().unwrap();
-            for record in &records {
+            for record in &mut records {
+                // Another call can have recorded other frames in the meantime.
+                let own = std::mem::take(&mut record.frames);
+                *record = record.clone().open(&dir);
+                record.frames.extend(own);
                 let path = dir.join(film::Record::file(&r.cut_id, record.pass));
                 let failed = |e: String| ApiError::new(500, "io", format!("{}: {e}", path.display()));
                 let bytes = serde_json::to_vec_pretty(record).map_err(|e| failed(e.to_string()))?;

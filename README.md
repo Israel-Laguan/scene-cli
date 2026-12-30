@@ -58,4 +58,4 @@ See [Model tools](crates/model-tools/README.md) for conversion and optimization,
 
 ## Licence
 
-MIT or Apache-2.0. Credits for code and models are in [NOTICE](NOTICE).
+[MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your choice. Credits for code and models are in [NOTICE](NOTICE).

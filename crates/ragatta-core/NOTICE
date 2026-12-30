@@ -10,7 +10,7 @@ Create3D Contributors, licensed under MIT OR Apache-2.0:
     (undo/redo stack semantics; inverse operations replaced with state snapshots).
 
 The upstream Ragatta repository declares its license in Cargo metadata and
-its NOTICE. The Apache-2.0 license text is in the repository-root LICENSE.
+its NOTICE. The Apache-2.0 license text is in the repository-root LICENSE-APACHE.
 
 src/channels.rs, src/limits.rs, src/performance.rs and src/performance are adapted
 from Il Teatrino (https://github.com/Israel-Laguan/il_teatrino, commit

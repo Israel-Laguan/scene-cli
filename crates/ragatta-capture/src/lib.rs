@@ -4,6 +4,7 @@
 pub mod blob;
 pub mod canonical;
 pub mod character;
+pub mod fitting;
 pub mod frame;
 pub mod ingest;
 pub mod rebake;

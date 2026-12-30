@@ -165,6 +165,7 @@ pub fn prepare_import(path: &Path, blobs: &BlobStore, source_node: Option<&str>)
         attribution: None,
         assembly: None,
         rig_profile: None,
+        model_sockets: BTreeMap::new(),
         tags: doc.scenes().flat_map(|s| s.nodes().filter_map(|n| n.name().map(str::to_owned)).collect::<Vec<_>>()).collect(),
     };
     Ok(PreparedImport { asset, glb: stored.then_some(bytes) })

@@ -165,6 +165,7 @@ mod tests {
             forward: Vec3::Z,
             bone_map: Default::default(),
             rig_profile: None,
+            sockets: Default::default(),
             unit_scale: 1.0,
             placement: p,
         };

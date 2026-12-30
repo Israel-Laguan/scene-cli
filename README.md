@@ -32,6 +32,7 @@ See [Model tools](crates/model-tools/README.md) for conversion and optimization,
 
 - **Keyframes on top of a clip.** `upsert_pose` takes `keys`: a moment, fades in and out, joint angles and face weights. The model file is never changed. `status` lists keys that no longer fit a new export.
 - **`play_once`, `speed`, `start_sec`** on a pose. Keys and these also work on a clip shared between characters (`canonical:clip/<id>`).
+- **Clothes that find their slot.** `fit_garments` reads the tags of a body and its garments, checks the joints and hides what is covered.
 - **Plain scene files.** Nothing is saved until `save_scene`. It refuses if the file changed on disk. `reload_scene` reads the file again.
 - **Imports.** Constant (STEP) keys from Blender work. A model with Il Teatrino's skeleton tag becomes a character with its fingers and eyes.
 

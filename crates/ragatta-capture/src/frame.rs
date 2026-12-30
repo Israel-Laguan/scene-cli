@@ -52,6 +52,9 @@ pub struct PlacementObservation {
     /// Solved contact diagnostics (F-036), when the placement has contact constraints.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contacts: Option<Vec<ContactObservation>>,
+    /// How well the rig takes the shared pose or clip that it plays, before keys, lookAt and contacts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pose_accuracy: Option<ragatta_core::FkCheckReport>,
 }
 
 pub mod solve;
@@ -176,7 +179,7 @@ fn record(cam: &CameraDef, width: u32, height: u32, o: &PlacementObservation, in
         (Err(reason), _) | (_, Err(reason)) => gone("torsoHeightFraction", reason),
     };
 
-    json!({
+    let mut out = json!({
         "id": o.id,
         "visible": o.visible_px > 0,
         "screen": screen,
@@ -189,7 +192,18 @@ fn record(cam: &CameraDef, width: u32, height: u32, o: &PlacementObservation, in
         "headTopSource": head_top_source,
         "torsoHeightFraction": torso,
         "unavailable": why,
-    })
+    });
+    if let Some(fk) = &o.pose_accuracy {
+        let worst = fk.bones.iter().max_by(|a, b| a.angular_error_deg.total_cmp(&b.angular_error_deg));
+        out["poseAccuracy"] = json!({
+            "passed": fk.passed,
+            "thresholdDeg": r4(fk.threshold_deg),
+            "maxErrorDeg": r4(fk.max_error_deg),
+            "worstBone": worst.map(|b| b.bone.crosswalk_name()),
+            "missingCoreBones": fk.missing_core_bones.iter().map(|b| b.crosswalk_name()).collect::<Vec<_>>(),
+        });
+    }
+    out
 }
 
 // --- T-064 overlay ---------------------------------------------------------------------------------------------------------

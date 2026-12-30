@@ -321,6 +321,9 @@ pub struct AssetDef {
     /// Auto-generated canonical rig profile (T-091); optional for backward compatibility.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rig_profile: Option<crate::canonical::RigProfile>,
+    /// Places for props that the model's own tag names, such as `hand_r`. A placement's socket can use the name as its joint.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub model_sockets: BTreeMap<String, crate::rig::ModelSocket>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

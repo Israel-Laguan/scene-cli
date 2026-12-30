@@ -147,3 +147,39 @@ fn parse_tag(obj: &serde_json::Value) -> Option<IlTeatrinoTag> {
         _ => None,
     }
 }
+
+/// A place for a prop, as a body's tag declares it. Whether the joint exists is for the reader of the file to say.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SocketTag {
+    pub name: String,
+    pub joint: String,
+    pub offset_m: [f32; 3],
+    pub rot_deg: [f32; 3],
+    /// Bodies are made in many sizes. Props in a hand and things on a head follow the size of that part.
+    pub scale: [f32; 3],
+}
+
+/// The sockets of a body's tag. One without a joint is left out.
+pub fn sockets(tag: &serde_json::Value) -> Vec<SocketTag> {
+    let Some(all) = tag["sockets"].as_object() else { return vec![] };
+    let positive = |v: [f32; 3]| if v.iter().all(|x| *x > 0.05) { v } else { [1.; 3] };
+    let read = |(name, socket): (&String, &serde_json::Value)| {
+        let joint = socket["joint"].as_str()?.to_owned();
+        let scale = positive(if joint == "head" { vec3(&tag["head_scale"], [1.; 3]) } else { [number(&tag["prop_scale"], 1.); 3] });
+        Some(SocketTag { name: name.clone(), offset_m: vec3(&socket["offset_m"], [0.; 3]), rot_deg: vec3(&socket["rot_deg"], [0.; 3]), scale, joint })
+    };
+    all.iter().filter_map(read).collect()
+}
+
+#[test]
+fn sockets_follow_the_size_of_their_part() {
+    use serde_json::json;
+    let tag = json!({"prop_scale":0.6,"head_scale":[1.2,1.1,1.0],"sockets":{
+        "hand_r":{"joint":"hand.R","offset_m":[-0.05,0.0,0.02]}, "head_top":{"joint":"head"}, "tail":{"offset_m":[0,0,1]}, "hand_l":{"joint":"hand.L","offset_m":"none"}}});
+    let found = sockets(&tag);
+    assert_eq!(found.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["hand_l", "hand_r", "head_top"], "a socket without a joint is no socket");
+    assert_eq!((found[1].offset_m, found[1].scale, found[2].scale), ([-0.05, 0., 0.02], [0.6; 3], [1.2, 1.1, 1.]));
+    assert_eq!(found[0].offset_m, [0.; 3]);
+    assert!(sockets(&json!({"sockets":["hand_r"]})).is_empty());
+    assert_eq!(sockets(&json!({"prop_scale":0,"sockets":{"hand_r":{"joint":"hand.R"}}}))[0].scale, [1.; 3]);
+}

@@ -248,6 +248,7 @@ Per [S-017](spikes/013-pose.md#s-017-decision-keypoint-posecamera-math-vs-native
 | `upsert_canonical_pose` | `PUT /api/v1/canonical/poses/{id}` | Create/update reusable canonical pose (quaternion or S-013 Euler JSON) |
 | `import_canonical_clip` | `POST /api/v1/canonical/clips/import` | Import glTF animation into reusable canonical clip |
 | `rebake_character` | `POST /api/v1/assets/{id}/rebake` | Proportion-rebake profiled character & skinned garments (`BlobStore` cached) |
+| `fit_garments` | none | Dress a tagged humanoid with garment files: slot, variant and hidden regions from the tags, checked against the real joints |
 | `set_placement_asset` | `PUT /api/v1/placements/{id}/asset` | Switch a placement to another library asset (e.g. a rebaked character) |
 
 ## Character identities and v2 migration
@@ -265,3 +266,9 @@ For MCP assignment include `"id":"partner"`. Pass null for character_id to detac
 Named poses in v2 store XYZW quaternion deltas in `rotations` for canonical bones and `nodeRotations` for other nodes. The Euler authoring adapter still accepts `bone_overrides`. Upgraded poses keep the original XYZ angles in `eulerHints` for per-axis variation and compatibility responses while the angles still match the quaternion. Explicit `legacyMap` aliases and axis conventions take priority over inferred names. During upgrade, rig correction converts a local delta into the canonical rest frame. A missing source file can leave legacy mappings and angles unresolved. Restore the model and repeat the upgrade before removing v1 inputs.
 
 Define vertex groups in the assembly, for example `"bodyRegions":{"chest":[{"mesh":0,"primitive":0,"vertices":[3,4,5]}]}`. Use `"hideRegions":["chest"]` on a skin or node variant. The selected variants contribute a union of hidden vertices per primitive. A triangle disappears when all three vertices belong to that union. Indices are zero-based and refer to the original body mesh. Strict session open checks the selected skin files before switching scenes.
+
+A garment whose own tag has `hide_body_regions` hides the body meshes of those names (`body_torso` for `torso`) without any of this.
+
+## Pose accuracy
+
+For a placement that shows a shared pose or clip, `frame_report` has `poseAccuracy`: the largest angle between a bone and the shared pose (`maxErrorDeg`), the bone (`worstBone`), core bones that the model lacks, and whether it is within 1 degree. It is measured on the loaded joints, before keyframes, `lookAt` and contacts. `check_canonical_fk` measures the same on the file.

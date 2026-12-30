@@ -30,6 +30,8 @@ pub(super) struct PendingGltf {
     pub(super) key_nodes: Vec<String>,
     /// Canonical pose/clip evaluated to absolute raw local rotations per node name (T-091/T-092).
     pub(super) canonical_pose: Option<BTreeMap<String, Quat>>,
+    /// The shared pose behind `canonical_pose`, with its variation, to measure how well the rig takes it.
+    pub(super) wanted: Option<(ragatta_core::CanonicalPose, ragatta_core::RigProfile)>,
     /// Pelvis node name + local translation delta for canonical root motion (T-092).
     pub(super) canonical_root_delta: Option<(String, Vec3)>,
 }
@@ -77,7 +79,7 @@ pub(super) fn spawn(
     } else {
         None
     };
-    let (canonical_pose, canonical_root_delta) = if let Some(cpose) = canonical_resolved {
+    let (canonical_pose, canonical_root_delta, wanted) = if let Some(mut cpose) = canonical_resolved {
         let profile = a.rig_profile.as_ref().ok_or_else(|| RuntimeError::Asset(format!("asset `{}` has no rigProfile for canonical playback", a.id)))?;
         let var = scene.pose_variation(p);
         let mut raw_map = BTreeMap::new();
@@ -85,6 +87,7 @@ pub(super) fn spawn(
             let mut q = cpose.rotations.get(&bone).map(|arr| Quat::from_array(*arr).normalize()).unwrap_or(Quat::IDENTITY);
             if let Some(euler) = var.get(bone.crosswalk_name()) {
                 q = (q * euler_deg(*euler)).normalize();
+                cpose.rotations.insert(bone, q.to_array());
             }
             if let Some(q_raw) = profile.to_raw_local_rotation(bone, q) {
                 raw_map.insert(bp.node_name.clone(), q_raw);
@@ -94,9 +97,9 @@ pub(super) fn spawn(
             .bones
             .get(&ragatta_core::CanonicalBone::Pelvis)
             .and_then(|bp| profile.root_translation_in_parent(cpose.root_translation_hip_units).map(|d| (bp.node_name.clone(), d)));
-        (Some(raw_map), root_delta)
+        (Some(raw_map), root_delta, Some((cpose, profile.clone())))
     } else {
-        (None, None)
+        (None, None, None)
     };
     // A baked clip to show: the placement's own, or a pose's `sourceClip` (T-051): frozen at `sampleTimeSec`, else at the
     // placement's `animTimeSec`, which `state_at` advances through a cut. The glTF animation index is looked up by name (B-014).
@@ -211,6 +214,7 @@ pub(super) fn spawn(
             face,
             key_nodes,
             canonical_pose,
+            wanted,
             canonical_root_delta,
         },
         Placed {
@@ -357,9 +361,11 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
             morph_weights,
             face,
             canonical_pose,
+            wanted,
             canonical_root_delta,
             ..
         } = pending;
+        world.entity_mut(root).insert(Applied { retry: retry.clone(), entities: all.clone() });
         // Reset first: it rewrites every joint Transform, which would undo the node placement and root offset below if one is a joint.
         if bind_reset {
             super::bind::reset_to_bind_pose(world, &all);
@@ -418,6 +424,11 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
                     t.translation += *delta;
                 }
             }
+        }
+        if let Some((pose, profile)) = &wanted {
+            super::tags::measure_pose(world, root, &all, pose, profile);
+        }
+        for &e in &all {
             let joint = world.get::<Name>(e).and_then(|n| pose.get(n.as_str())).copied();
             if let (Some(r), Some(mut t)) = (joint.filter(|_| !layer), world.get_mut::<Transform>(e)) {
                 t.rotation *= r;
@@ -431,6 +442,7 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
         }
         restyle(world, &all, &colors, mask);
         super::assembly::toggle_nodes(world, &all, &assembly);
+        super::assembly::pick_hands(world, &all, &assembly);
         if !assembly.skins.is_empty() {
             all_done = false;
             super::assembly::spawn_garments(world, root, &assembly, &colors, mask, &morph_weights);
@@ -439,11 +451,40 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
     if let Some(e) = first_error {
         return Err(e);
     }
+    // A model whose instance was replaced after its turn lost its pose, and its garments are bound to joints that are gone.
+    if all_done && restart_replaced(world) {
+        return Ok(false);
+    }
     // T-057/T-062: once every pose and clip is in the joints, solve constraints and sockets (once per projection).
     if all_done && world.remove_resource::<super::rig::RigPending>().is_some() {
         super::rig::apply(world)?;
     }
     Ok(all_done)
+}
+
+/// What was applied to a placement, and the entities that it was applied to.
+#[derive(Component)]
+struct Applied {
+    retry: Box<PendingGltf>,
+    entities: Vec<Entity>,
+}
+
+/// Queues every placement again whose scene instance was replaced since. True if there was one.
+fn restart_replaced(world: &mut World) -> bool {
+    let all: Vec<_> = world.query::<(Entity, &Applied)>().iter(world).map(|(e, a)| (e, a.entities.iter().any(|&e| world.get_entity(e).is_err()))).collect();
+    let replaced: Vec<_> = all.into_iter().filter(|(_, gone)| *gone).map(|(e, _)| e).collect();
+    let mut unsolved = std::collections::HashSet::new();
+    for &root in &replaced {
+        let applied = world.entity_mut(root).take::<Applied>().expect("queried");
+        world.entity_mut(root).insert(*applied.retry);
+        unsolved.extend(world.get::<Placed>(root).filter(|p| effects::constrained(&p.placement)).map(|p| p.id.clone()));
+    }
+    // The rig pass was over: solve these placements again, and no other.
+    if !unsolved.is_empty() && !world.contains_resource::<rig::RigPending>() {
+        world.insert_resource(rig::RigPending);
+        world.insert_resource(effects::RigSubset(unsolved));
+    }
+    !replaced.is_empty()
 }
 
 /// Sets named (or `target<index>`) morph target weights on every morphed mesh under `entities` (T-089).

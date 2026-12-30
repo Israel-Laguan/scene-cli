@@ -1,6 +1,8 @@
 //! Character assemblies (T-069). A placement wears one variant per slot: a `node` component is a node of the placement's own
 //! glTF whose visibility is toggled; a `skin` component is a second skinned glTF whose meshes are rebound onto the placement's
 //! live joints. A rebind is refused when a joint is missing or its inverse bind pose differs, and then changes nothing.
+//! A garment that fits hides the regions of the body that its own tag names. The next projection starts from the whole body, so
+//! they are back once the garment is gone.
 
 use super::gltf_apply::{apply_morph_weights, restyle};
 use super::util::{SlotValue, descendants};
@@ -8,11 +10,8 @@ use super::*;
 use bevy::mesh::morph::{MeshMorphWeights, MorphWeights};
 use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
 use ragatta_core::AssetDef;
-use ragatta_core::assembly::{CharacterAssemblyDef, Component as Part};
+use ragatta_core::assembly::{CharacterAssemblyDef, Component as Part, IBM_TOLERANCE};
 use std::collections::HashSet;
-
-/// Largest inverse-bind-pose difference (per matrix element) still counted as the same skeleton.
-const IBM_TOLERANCE: f32 = 1e-3;
 
 /// What a placement wears, resolved at spawn: node visibility and the garment scenes to rebind once the base is ready.
 #[derive(Clone, Default)]
@@ -84,6 +83,25 @@ pub(super) fn toggle_nodes(world: &mut World, all: &[Entity], plan: &Plan) {
             }
             e = parent;
         }
+    }
+}
+
+/// Hides one mesh of a generated body, for example `torso`. A name that the body lacks does nothing.
+fn hide_region(world: &mut World, base: &[Entity], region: &str) {
+    for &e in base {
+        if world.get::<Name>(e).is_some_and(|n| n.as_str().strip_prefix("body_") == Some(region)) {
+            world.entity_mut(e).insert(Visibility::Hidden);
+        }
+    }
+}
+
+/// A high-poly body has two pairs of hands in one place. Show the plain one unless a slot chooses.
+pub(super) fn pick_hands(world: &mut World, all: &[Entity], plan: &Plan) {
+    const HANDS: [&str; 2] = ["body_hands", "body_hands_fingers"];
+    let has = |name: &str| all.iter().any(|&e| world.get::<Name>(e).is_some_and(|n| n.as_str() == name));
+    let chosen = plan.show.iter().chain(&plan.hide).any(|n| HANDS.contains(&n.as_str()));
+    if !chosen && HANDS.into_iter().all(has) && super::tags::body(world, all).is_some() {
+        hide_region(world, all, "hands_fingers");
     }
 }
 
@@ -176,6 +194,12 @@ pub(super) fn apply_garments(world: &mut World) -> (bool, Option<RuntimeError>) 
             if meshes.is_empty() { Err("garment has no skinned mesh".to_string()) } else { meshes.iter().try_for_each(|&m| rebind(world, &base_joints, m)) };
         match result {
             Ok(()) => {
+                for region in super::tags::covered(world, &all) {
+                    hide_region(world, &base_all, &region);
+                    if region == "hands" {
+                        hide_region(world, &base_all, "hands_fingers");
+                    }
+                }
                 // Sync shared morph targets onto the garment before dropping its own parent nodes, then materialize any
                 // `MeshMorphWeights::Reference` into `Value` so despawning the parent node does not orphan the garment's weights.
                 apply_morph_weights(world, &all, &morph_weights);

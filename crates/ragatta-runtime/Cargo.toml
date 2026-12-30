@@ -8,6 +8,7 @@ license.workspace = true
 [dependencies]
 ragatta-core.workspace = true
 ragatta-capture.workspace = true
+il_teatrino_model.workspace = true
 ash = "0.38"
 wgpu = { version = "30", default-features = false, features = ["vulkan"] }
 image.workspace = true

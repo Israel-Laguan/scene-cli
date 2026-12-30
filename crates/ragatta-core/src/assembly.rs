@@ -9,6 +9,9 @@ use std::collections::BTreeMap;
 /// Licences accepted when the active scene sets no list of its own.
 pub const DEFAULT_LICENSES: [&str; 2] = ["CC0-1.0", "CC-BY-4.0"];
 
+/// Largest inverse-bind-pose difference (per matrix element) still counted as the same skeleton.
+pub const IBM_TOLERANCE: f32 = 1e-3;
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Provenance {

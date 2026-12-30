@@ -19,7 +19,8 @@ fn links(p: &Placement) -> impl Iterator<Item = &str> {
     )
 }
 
-fn constrained(p: &Placement) -> bool {
+/// Whether the rig pass has something to do for a placement.
+pub(super) fn constrained(p: &Placement) -> bool {
     !p.sockets.is_empty() || p.look_at.is_some() || p.aim_at.is_some() || !p.contacts.is_empty()
 }
 

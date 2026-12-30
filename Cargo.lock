@@ -3657,6 +3657,7 @@ dependencies = [
  "ash",
  "bevy",
  "gltf",
+ "il_teatrino_model",
  "image",
  "ragatta-capture",
  "ragatta-core",

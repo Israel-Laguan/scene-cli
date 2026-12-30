@@ -76,7 +76,7 @@ mod poses;
 mod scene;
 mod sheet;
 pub use actions::UpsertActionReq;
-pub use assembly::{SetAssemblyChoiceReq, SetLicenseAllowlistReq};
+pub use assembly::{FitGarmentsReq, SetAssemblyChoiceReq, SetLicenseAllowlistReq};
 pub use authoring::*;
 pub use canonical::{CheckCanonicalFkReq, ImportCanonicalClipReq, RebakeCharacterReq, SetPlacementAssetReq, UpsertCanonicalPoseReq};
 pub use capture::CaptureStillReq;

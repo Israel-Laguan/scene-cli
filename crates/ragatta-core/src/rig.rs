@@ -26,6 +26,27 @@ impl SocketOffsetMode {
     }
 }
 
+/// A place for a prop that a model declares itself, on a joint that the file really has.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ModelSocket {
+    /// Node name.
+    pub joint: String,
+    /// Along the joint's axes, in metres of the model at scale 1.
+    #[serde(default)]
+    pub offset_m: Vec3Arr,
+    /// Euler XYZ degrees after the joint's rotation.
+    #[serde(default)]
+    pub rot_deg: Vec3Arr,
+    /// Size of a prop here compared with one for an adult.
+    #[serde(default = "unscaled")]
+    pub scale: Vec3Arr,
+}
+
+fn unscaled() -> Vec3Arr {
+    [1.0; 3]
+}
+
 /// Attach placement `placement_id` to `joint` of the placement holding this socket. `offset_m` is in metres along the joint's
 /// axes (independent of the rig's scale) or scaled by canonical bone length / head size; `rot_deg` is Euler XYZ degrees after the joint's rotation.
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
@@ -257,6 +278,7 @@ pub fn order<'a>(placements: impl IntoIterator<Item = &'a Placement>) -> Result<
 
 fn has_joint(asset: &AssetDef, joint: &str) -> bool {
     asset.legacy_map.contains_key(joint)
+        || asset.model_sockets.contains_key(joint)
         || asset.nodes.iter().any(|n| n.name == joint)
         || asset.rig_profile.as_ref().is_some_and(|rp| {
             crate::canonical::CanonicalBone::from_str_any(joint).is_some_and(|b| rp.bones.contains_key(&b)) || rp.bones.values().any(|b| b.node_name == joint)

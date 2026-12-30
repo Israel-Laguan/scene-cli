@@ -698,6 +698,35 @@ pub struct FkCheckReport {
     pub bones: Vec<BoneFkError>,
 }
 
+impl RigProfile {
+    /// How far the bones of a posed model point away from where `pose` wants them. `turn` gives the rotation of a bone's node in
+    /// the model's space, or none if the model lost that node.
+    pub fn fk_report(&self, pose: &CanonicalPose, threshold_deg: f32, turn: impl Fn(&BoneProfile) -> Option<Quat>) -> FkCheckReport {
+        let expected_world = evaluate_canonical_world_rotations(pose);
+        let m_canon = Quat::from_array(self.model_to_canonical_rot).normalize();
+        let mut missing_core_bones = self.missing_core_bones.clone();
+        let mut bones = Vec::new();
+        for bone in CanonicalBone::CORE_BONES {
+            let Some(bp) = self.bones.get(&bone) else { continue };
+            let Some(turn) = turn(bp) else {
+                missing_core_bones.push(bone);
+                continue;
+            };
+            let actual_dir = ((m_canon * turn).normalize() * Vec3::from(bp.rest_direction_local)).normalize_or_zero();
+            let expected_dir = (expected_world[&bone] * bone.canonical_direction()).normalize_or_zero();
+            bones.push(BoneFkError {
+                bone,
+                node_name: bp.node_name.clone(),
+                angular_error_deg: actual_dir.dot(expected_dir).clamp(-1.0, 1.0).acos().to_degrees(),
+                expected_dir: expected_dir.to_array(),
+                actual_dir: actual_dir.to_array(),
+            });
+        }
+        let max_error_deg = bones.iter().map(|b| b.angular_error_deg).fold(0.0, f32::max);
+        FkCheckReport { passed: missing_core_bones.is_empty() && max_error_deg <= threshold_deg, threshold_deg, max_error_deg, missing_core_bones, bones }
+    }
+}
+
 /// Evaluates canonical world rotations for all 17 core bones from a `CanonicalPose`.
 pub fn evaluate_canonical_world_rotations(pose: &CanonicalPose) -> BTreeMap<CanonicalBone, Quat> {
     let mut world = BTreeMap::new();
@@ -712,6 +741,46 @@ pub fn evaluate_canonical_world_rotations(pose: &CanonicalPose) -> BTreeMap<Cano
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_fk_report_measures_the_error_and_names_missing_bones() {
+        let bones: BTreeMap<_, _> = CanonicalBone::CORE_BONES
+            .iter()
+            .map(|b| {
+                let q = [0.0, 0.0, 0.0, 1.0];
+                let profile = BoneProfile {
+                    node_name: b.crosswalk_name().into(),
+                    node_index: 0,
+                    rest_world_rot: q,
+                    corrected_rest_frame: q,
+                    corrected_parent_frame: q,
+                    tpose_correction_world: q,
+                    length_m: 1.0,
+                    rest_direction_local: b.canonical_direction().to_array(),
+                    terminal_direction_local: None,
+                    parent_translation_basis: None,
+                };
+                (*b, profile)
+            })
+            .collect();
+        let rig = RigProfile {
+            version: 1,
+            model_to_canonical_rot: [0.0, 0.0, 0.0, 1.0],
+            hip_height_m: 1.0,
+            head_size_m: 0.2,
+            sole_offset_l_m: 0.0,
+            sole_offset_r_m: 0.0,
+            missing_core_bones: vec![],
+            bones,
+        };
+        let pose = CanonicalPose { id: "t".into(), label: "T".into(), rotations: Default::default(), root_translation_hip_units: [0.0; 3] };
+        let with_foot = |foot: Option<Quat>| rig.fk_report(&pose, 1.0, |b| if b.node_name == "foot.R" { foot } else { Some(Quat::IDENTITY) });
+        let lost = with_foot(None);
+        assert!(!lost.passed && lost.missing_core_bones == [CanonicalBone::RightFoot] && lost.max_error_deg < 1e-3);
+        let turned = with_foot(Some(Quat::from_rotation_y(5.0_f32.to_radians())));
+        assert!(!turned.passed && turned.missing_core_bones.is_empty() && (turned.max_error_deg - 5.0).abs() < 0.05);
+        assert!(with_foot(Some(Quat::IDENTITY)).passed);
+    }
 
     #[test]
     fn s013_import_and_clip_sampling_are_deterministic() {

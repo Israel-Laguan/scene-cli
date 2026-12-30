@@ -35,17 +35,18 @@ pub(super) fn capture_rest_gaze(world: &mut World, root: Entity) {
     world.entity_mut(root).insert(RestGaze(local));
 }
 
-fn global(world: &World, e: Entity) -> Mat4 {
+pub(super) fn global(world: &World, e: Entity) -> Mat4 {
     let local = world.get::<Transform>(e).map_or(Mat4::IDENTITY, |t| t.to_matrix());
     world.get::<ChildOf>(e).map_or(local, |c| global(world, c.parent()) * local)
 }
 
 /// The node behind canonical `joint` of the placement rooted at `root` (unmapped names are node names, as for landmarks).
-fn joint(world: &World, root: Entity, placed: &Placed, joint: &str) -> Result<Entity, RuntimeError> {
+pub(super) fn joint(world: &World, root: Entity, placed: &Placed, joint: &str) -> Result<Entity, RuntimeError> {
     let node = placed
         .bone_map
         .get(joint)
         .map(BoneTarget::node)
+        .or_else(|| placed.sockets.get(joint).map(|s| s.joint.as_str()))
         .or_else(|| {
             placed.rig_profile.as_ref().and_then(|rp| CanonicalBone::from_str_any(joint).and_then(|b| rp.bones.get(&b).map(|bp| bp.node_name.as_str())))
         })
@@ -54,6 +55,11 @@ fn joint(world: &World, root: Entity, placed: &Placed, joint: &str) -> Result<En
         .into_iter()
         .find(|&e| world.get::<Name>(e).is_some_and(|n| n.as_str() == node))
         .ok_or_else(|| RuntimeError::Asset(format!("placement `{}`: the model has no node `{node}` for joint `{joint}`", placed.id)))
+}
+
+/// Every root of the projection by its placement's id.
+pub(super) fn roots(world: &mut World) -> HashMap<String, (Entity, Placed)> {
+    world.query::<(Entity, &Placed)>().iter(world).map(|(e, p)| (p.id.clone(), (e, p.clone()))).collect()
 }
 
 /// Turns `e` about its own origin so world direction `from`, carried by `e` or a descendant, points along `to`. Solved in the
@@ -130,10 +136,13 @@ fn aim(world: &mut World, roots: &HashMap<String, (Entity, Placed)>, root: Entit
 }
 
 /// Puts the child's root on the joint: offsets in metres (or scaled by canonical bone length / head size), the child keeping its own scale and pivot.
+/// A socket of the model itself adds its own place, and gives the child the size of that part of the body.
 fn attach(world: &mut World, root: Entity, placed: &Placed, s: &Socket, child: (Entity, &Placed)) -> Result<(), RuntimeError> {
     let joint_entity = joint(world, root, placed, &s.joint)?;
     let selected_node_name = world.get::<Name>(joint_entity).map(|name| name.as_str());
-    let (_, jr, jt) = global(world, joint_entity).to_scale_rotation_translation();
+    let (js, jr, jt) = global(world, joint_entity).to_scale_rotation_translation();
+    let own = placed.sockets.get(&s.joint).filter(|_| !placed.bone_map.contains_key(&s.joint));
+    let (jr, jt) = own.map_or((jr, jt), |own| (jr * euler_deg(own.rot_deg), jt + jr * (js * Vec3::from(own.offset_m))));
     let (frame_rot, offset_vec) = match s.offset_mode {
         SocketOffsetMode::Metric => (jr, Vec3::from(s.offset_m)),
         SocketOffsetMode::BoneLength | SocketOffsetMode::HeadSize => {
@@ -162,8 +171,12 @@ fn attach(world: &mut World, root: Entity, placed: &Placed, s: &Socket, child: (
     // T-066: the socket places a sprite; the camera still turns it.
     let rotation = world.get::<super::sprite::Billboard>(child.0).map_or(frame_rot * euler_deg(s.rot_deg), |b| b.0);
     if let Some(mut t) = world.get_mut::<Transform>(child.0) {
+        let size = own.map_or(Vec3::ONE, |own| js * Vec3::from(own.scale));
+        if own.is_some() {
+            t.scale = Vec3::from(child.1.placement.transform.scale) * child.1.unit_scale * size;
+        }
         t.rotation = rotation;
-        t.translation = jt + frame_rot * offset_vec - rotation * child.1.pivot;
+        t.translation = jt + frame_rot * offset_vec - rotation * (child.1.pivot * size);
     }
     Ok(())
 }
@@ -267,7 +280,7 @@ fn solve_contacts(
 /// Solves every projected placement's lookAt, then aimAt, then moves its socketed children, in dependency order.
 /// A socket whose child is not projected (hidden, or outside a silhouette pass) is skipped.
 pub(super) fn apply(world: &mut World) -> Result<(), RuntimeError> {
-    let roots: HashMap<String, (Entity, Placed)> = world.query::<(Entity, &Placed)>().iter(world).map(|(e, p)| (p.id.clone(), (e, p.clone()))).collect();
+    let roots = roots(world);
     let placements: Vec<&Placement> = roots.values().map(|(_, p)| &p.placement).collect();
     let ids: Vec<String> = order(placements).map_err(RuntimeError::Asset)?.into_iter().map(str::to_string).collect();
     let subset = world.remove_resource::<super::effects::RigSubset>();
@@ -319,6 +332,7 @@ mod tests {
             forward: Vec3::Z,
             bone_map: bones.iter().map(|(b, n)| (b.to_string(), BoneTarget::Node(n.to_string()))).collect(),
             rig_profile: None,
+            sockets: Default::default(),
             unit_scale: 1.0,
             placement,
         }

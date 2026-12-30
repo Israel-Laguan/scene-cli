@@ -36,6 +36,7 @@ impl Capturer for Fake {
                     id: p.id,
                     world_position: None,
                     contacts: None,
+                    grip_problems: vec![],
                     pose_accuracy: None,
                     visible_px: 50,
                     silhouette_px: 100,

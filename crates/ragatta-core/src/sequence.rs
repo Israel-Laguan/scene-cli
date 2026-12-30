@@ -178,6 +178,7 @@ pub fn state_at(state: &AppState, cut_id: &str, frame: u32) -> Result<AppState, 
         }
         if let Some(score) = &mut p.score {
             score.time_sec += frame as f32 / fps;
+            score.authored_rot = src.world_transform(&p.id).map(|t| t.rot);
         }
     }
     for (id, light) in &mut scene.lights {

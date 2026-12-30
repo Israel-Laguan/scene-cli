@@ -34,6 +34,7 @@ fn figure(head_y: f32) -> PlacementObservation {
         bounds: Some([60, 10, 100, 80]),
         landmarks: Some(lm.into_iter().map(|(k, v)| (k.to_string(), Some(v))).collect()),
         contacts: None,
+        grip_problems: vec![],
         pose_accuracy: None,
     }
 }
@@ -44,6 +45,23 @@ fn one(o: PlacementObservation) -> Value {
 
 fn near(v: &Value, want: f64) {
     assert!((v.as_f64().unwrap() - want).abs() < 2e-3, "{v} != {want}");
+}
+
+#[test]
+fn a_report_says_how_far_a_hand_misses_and_what_is_wrong_with_its_grip() {
+    let plain = one(figure(1.6));
+    assert!(plain.get("contacts").is_none() && plain.get("gripProblems").is_none());
+    let miss = ContactObservation {
+        limb: ragatta_core::ContactLimb::LeftHand,
+        target_pos: [0.0, 1.0, 2.0],
+        achieved_pos: [0.0, 1.0, 1.75],
+        residual_m: 0.25,
+        clamped: true,
+        degenerate: false,
+    };
+    let found = one(PlacementObservation { contacts: Some(vec![miss]), grip_problems: vec!["left hand: too far".into()], ..figure(1.6) });
+    assert_eq!(found["contacts"], json!([{"limb": "leftHand", "target": [0.0, 1.0, 2.0], "achieved": [0.0, 1.0, 1.75], "missM": 0.25, "outOfReach": true}]));
+    assert_eq!(found["gripProblems"], json!(["left hand: too far"]));
 }
 
 #[test]
@@ -169,6 +187,7 @@ fn overlay_boxes_and_ids_come_from_the_report() {
                 visible_px: 0,
                 landmarks: None,
                 contacts: None,
+                grip_problems: vec![],
                 pose_accuracy: None,
             },
         ],

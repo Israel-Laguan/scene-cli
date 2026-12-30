@@ -9,7 +9,7 @@ pub(super) struct Library(pub BTreeMap<String, AssetDef>);
 pub(super) struct RigSubset(pub HashSet<String>);
 
 fn links(p: &Placement) -> impl Iterator<Item = &str> {
-    p.sockets.iter().map(|s| s.placement_id.as_str()).chain(
+    p.sockets.iter().map(|s| s.placement_id.as_str()).chain(p.score.as_ref().and_then(|s| s.prop.as_deref())).chain(
         p.look_at
             .iter()
             .map(|l| &l.target)

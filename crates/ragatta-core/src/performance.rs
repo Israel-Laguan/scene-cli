@@ -4,16 +4,21 @@
 //! what it means for one model. Tracks count frames and speech counts seconds, both at [`FPS`], whatever the frame rate of the
 //! scene is. Everything here is a function of the sampled time, so a frame looks the same however one got there.
 //!
-//! A grip is checked and kept, but nothing plays it yet.
+//! A grip moves the arms too, and one other placement: the prop.
 
+pub mod arm;
 pub mod face;
 mod fingers;
 mod gestures;
+pub mod grip;
+mod hands;
 pub mod look;
 mod missing;
 mod region;
 
 pub use fingers::Digits;
+pub use grip::Grip;
+pub use hands::{Hands, Turns};
 pub use missing::missing;
 pub use region::{Region, without};
 
@@ -43,6 +48,12 @@ pub struct Acting {
     /// Shifts blinks and small eye movements, so that a crowd does not move in step. 0 is no shift.
     #[serde(default, skip_serializing_if = "is_unset")]
     pub seed: u32,
+    /// Id of the placement that the score's grip moves. The grip counts from where this placement has its position.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prop: Option<String>,
+    /// The turn of the actor before a cut moved it, in radians. Set by `state_at`, so that a hand never changes its side of a prop.
+    #[serde(skip)]
+    pub authored_rot: Option<[f32; 3]>,
 }
 
 fn is_unset(seed: &u32) -> bool {
@@ -55,7 +66,11 @@ impl Acting {
         if !self.time_sec.is_finite() {
             return Err("score: timeSec must be finite".into());
         }
-        Score::parse(&self.data, &AnyModel).map(|_| ()).map_err(|e| format!("score: {e}"))
+        let score = Score::parse(&self.data, &AnyModel).map_err(|e| format!("score: {e}"))?;
+        if self.prop.is_some() && score.grip.is_none() {
+            return Err("score: prop needs a grip in data".into());
+        }
+        Ok(())
     }
 
     pub fn now(&self) -> Now {
@@ -81,10 +96,12 @@ pub fn named<'a>(name: &str, all: impl Iterator<Item = &'a crate::Placement> + C
     })
 }
 
-/// Id of the placement that `p` holds: the one in the first socket on a hand. `sockets` are those of its model.
+/// Id of the placement that `p` holds: the prop of its grip, or the one in the first socket on a hand. `sockets` are those of its
+/// model.
 pub fn held<'a>(p: &'a crate::Placement, sockets: &BTreeMap<String, crate::rig::ModelSocket>) -> Option<&'a str> {
     let joint = |s: &'a crate::Socket| sockets.get(&s.joint).map_or(s.joint.clone(), |own| own.joint.clone());
-    p.sockets.iter().find(|s| joint(s).starts_with("hand.")).map(|s| s.placement_id.as_str())
+    let gripped = p.score.as_ref().and_then(|s| s.prop.as_deref());
+    gripped.or_else(|| p.sockets.iter().find(|s| joint(s).starts_with("hand.")).map(|s| s.placement_id.as_str()))
 }
 
 /// A moment of a score.
@@ -161,8 +178,7 @@ type Cue = (f32, f32, usize, f32);
 /// A score that has met its model.
 #[derive(Debug, Clone, Default)]
 pub struct Score {
-    /// Kept for a later player, with a clean path.
-    grip: Option<Value>,
+    grip: Option<Grip>,
     gaze: Option<Target>,
     /// Replaces `gaze`, with its own system.
     look: Option<Gaze>,
@@ -232,14 +248,11 @@ impl Score {
         if let Some(target) = v.get("gaze") {
             s.gaze = Some(Target::old(target).ok_or("gaze must be camera, a name or three numbers")?);
         }
-        let mut timed = false;
         if let Some(g) = v.get("grip") {
             if !third && (v["version"] != 2 || ["shapes", "holds", "carry"].iter().any(|k| g.get(*k).is_some())) {
                 return Err(needs("a grip with shapes, holds or carry"));
             }
-            g["path"].as_str().filter(|p| is_model(p)).ok_or("grip: path must name a model in the project")?;
-            timed = g.get("holds").is_some() || g.get("carry").is_some();
-            s.grip = Some(g.clone());
+            s.grip = Some(Grip::parse(g).map_err(|e| format!("grip: {e}"))?);
         }
         if v.get("look").is_some() || v.get("eyes").is_some() {
             if !third {
@@ -276,14 +289,13 @@ impl Score {
             return Err("a hand cannot have gestures and old gesture tracks".into());
         }
         // Holds and tracks would both move the hand.
-        if timed && ["gripL", "gripR"].iter().any(|k| s.curves.contains_key(*k)) {
+        if s.grip.as_ref().is_some_and(Grip::timed) && ["gripL", "gripR"].iter().any(|k| s.curves.contains_key(*k)) {
             return Err("a grip cannot have holds or carry and gripL or gripR tracks".into());
         }
         Ok(s)
     }
 
-    /// The grip of the document, which nothing plays yet.
-    pub fn grip(&self) -> Option<&Value> {
+    pub fn grip(&self) -> Option<&Grip> {
         self.grip.as_ref()
     }
 

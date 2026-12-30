@@ -20,9 +20,9 @@ pub(super) struct SolvedContacts(pub Vec<ContactObservation>);
 #[derive(Component)]
 pub(super) struct SocketSize(pub(super) Vec3);
 
-/// The joints that a placement's lookAt, aimAt and contacts turn, before and after, to solve those again.
+/// The joints that a placement's lookAt, aimAt, contacts and grip move, before and after, to solve those again.
 #[derive(Component)]
-struct Solved(Vec<(Entity, Quat, Quat)>);
+struct Solved(Vec<(Entity, Transform, Quat)>);
 
 /// Below this distance (metres) a target gives no direction.
 const DEGENERATE_M: f32 = 1e-4;
@@ -289,12 +289,19 @@ fn solve_contacts(
         .collect())
 }
 
-/// Solves the placement's own constraints: contacts with the floor, lookAt, aimAt and the other contacts.
+/// Solves the placement's own constraints: contacts with the floor, lookAt, aimAt, the other contacts and the grip.
 fn solve(world: &mut World, roots: &HashMap<String, (Entity, Placed)>, root: Entity, placed: &Placed) -> Result<(), RuntimeError> {
     let p = &placed.placement;
     let limbs = p.contacts.iter().flat_map(|c| <[&str; 3]>::from(c.limb.chain_bones()));
-    let names = p.look_at.iter().flat_map(|l| &l.joints).chain(p.aim_at.iter().map(|a| &a.joint)).map(String::as_str).chain(limbs);
-    let before: Vec<_> = names.filter_map(|n| joint(world, root, placed, n).ok()).filter_map(|e| Some((e, world.get::<Transform>(e)?.rotation))).collect();
+    let names = p
+        .look_at
+        .iter()
+        .flat_map(|l| &l.joints)
+        .chain(p.aim_at.iter().map(|a| &a.joint))
+        .map(String::as_str)
+        .chain(limbs)
+        .chain(super::grip::arms(world, root));
+    let before: Vec<_> = names.filter_map(|n| joint(world, root, placed, n).ok()).filter_map(|e| Some((e, *world.get::<Transform>(e)?))).collect();
     if !placed.placement.contacts.is_empty() {
         ground(world, root, placed, &placed.placement.contacts);
     }
@@ -304,12 +311,16 @@ fn solve(world: &mut World, roots: &HashMap<String, (Entity, Placed)>, root: Ent
     if let Some(a) = &placed.placement.aim_at {
         aim(world, roots, root, placed, a)?;
     }
-    if !placed.placement.contacts.is_empty() {
-        let solved = solve_contacts(world, roots, root, placed, &placed.placement.contacts)?;
+    let mut solved = solve_contacts(world, roots, root, placed, &placed.placement.contacts)?;
+    let gripped = super::grip::reach(world, roots, root, placed);
+    // A hand that has gone to a prop is not at its contact any more.
+    solved.retain(|c| gripped.iter().all(|g| g.limb != c.limb));
+    solved.extend(gripped);
+    if !solved.is_empty() {
         world.entity_mut(root).insert(SolvedContacts(solved));
     }
     if !before.is_empty() {
-        let turns = before.into_iter().map(|(e, turn)| (e, turn, turn_at(world, e))).collect();
+        let turns = before.into_iter().map(|(e, before)| (e, before, turn_at(world, e))).collect();
         world.entity_mut(root).insert(Solved(turns));
     }
     Ok(())
@@ -337,7 +348,9 @@ fn solve_again(
     let Some(last) = world.entity_mut(root).take::<Solved>() else { return Ok(()) };
     let now: Vec<_> = last.0.iter().map(|(e, _, solved)| (*e, *solved, turn_at(world, *e))).collect();
     for (e, before, _) in last.0 {
-        set_turn(world, e, before);
+        if let Some(mut t) = world.get_mut::<Transform>(e) {
+            *t = before;
+        }
     }
     solve(world, roots, root, placed)?;
     // Read all first: a joint can be in the list twice.
@@ -379,13 +392,26 @@ pub(super) fn follow(world: &mut World, moved: &std::collections::HashSet<String
     let placements: Vec<&Placement> = roots.values().map(|(_, p)| &p.placement).collect();
     let ids: Vec<String> = order(placements).map_err(RuntimeError::Asset)?.into_iter().map(str::to_string).collect();
     let mut moved = moved.clone();
+    let (mut held, mut again) = (std::collections::HashSet::new(), std::collections::HashSet::new());
     for id in ids.iter().filter(|id| roots.contains_key(*id)) {
         let (root, placed) = &roots[id];
+        // The arms of a placement that moved took its prop along.
+        if held.contains(id) {
+            solve_again(world, &roots, *root, placed, kept)?;
+        }
+        if again.contains(id)
+            && let Some(prop) = placed.placement.score.as_ref().and_then(|s| s.prop.clone())
+        {
+            moved.insert(prop.clone());
+            held.insert(prop.clone());
+            again.insert(prop);
+        }
         for s in placed.placement.sockets.iter().filter(|_| moved.contains(id)).collect::<Vec<_>>() {
             if let Some((child, cp)) = roots.get(&s.placement_id) {
                 attach(world, *root, placed, s, (*child, cp))?;
                 moved.insert(s.placement_id.clone());
                 solve_again(world, &roots, *child, cp, kept)?;
+                again.insert(s.placement_id.clone());
             }
         }
     }

@@ -102,6 +102,29 @@ pub struct Pose {
     pub turn: Quat,
 }
 
+impl Pose {
+    pub const IDENTITY: Self = Self { at: Vec3::ZERO, turn: Quat::IDENTITY };
+
+    pub fn point(&self, p: Vec3) -> Vec3 {
+        self.at + self.turn * p
+    }
+
+    /// The scene place of something that has the place `inner` in the frame of this.
+    pub fn then(&self, inner: Self) -> Self {
+        Self { at: self.point(inner.at), turn: (self.turn * inner.turn).normalize() }
+    }
+
+    pub fn inverse(&self) -> Self {
+        let turn = self.turn.inverse();
+        Self { at: turn * -self.at, turn }
+    }
+
+    /// Part of the way to another place, for the point and for the turn.
+    pub fn towards(&self, to: Self, reach: f32, orient: f32) -> Self {
+        Self { at: self.at.lerp(to.at, reach), turn: self.turn.slerp(to.turn, orient) }
+    }
+}
+
 /// From this frame on, the prop belongs to a hand or stays where it is.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Key {

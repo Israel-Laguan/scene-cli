@@ -52,6 +52,9 @@ pub fn problems(p: &Placement, library: &BTreeMap<AssetId, AssetDef>, all: &[Pla
     // The head can have another name in this rig.
     let joint = |name: &str| nodes.contains(name) || asset.joint_nodes().get(name).is_some_and(|t| nodes.contains(t.node()));
     let mut out = missing(&score, &names, &asset.morph_targets, &joint);
+    if score.grip().is_some() && acting.prop.is_none() {
+        out.push("grip: score.prop names no placement, so the hands hold nothing".into());
+    }
     let lost: BTreeSet<_> = score.targets().filter_map(|t| lost(p, t, library, all)).collect();
     out.extend(lost.into_iter().map(|e| format!("gaze target: {e}")));
     out

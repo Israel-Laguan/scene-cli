@@ -2,6 +2,7 @@
 //! every target is where the frame shows it. What a score means is in `ragatta_core::performance`. This reads the loaded model for it
 //! and writes the joints and weights.
 
+use super::grip::{Holding, in_metres};
 use super::rig::{global, joint, roots};
 use super::*;
 use bevy::mesh::VertexAttributeValues;
@@ -11,7 +12,7 @@ use il_teatrino_model::rig::RigProfile;
 use ragatta_core::HandProfile;
 use ragatta_core::performance::face::{Face, Part};
 use ragatta_core::performance::look::{self, Ball, Target};
-use ragatta_core::performance::{Names, Now, Score, held, named};
+use ragatta_core::performance::{Hands, Names, Now, Score, held, named};
 use std::collections::HashSet;
 
 /// Where the camera stands, for actors that look into it.
@@ -23,6 +24,14 @@ pub(super) struct Viewpoint(pub(super) Vec3);
 pub(super) struct Rest {
     entities: Vec<Entity>,
     turns: HashMap<Entity, Quat>,
+}
+
+impl Rest {
+    /// The turn of a joint at rest, in the frame of one above it.
+    pub(super) fn above(&self, world: &World, e: Entity, above: Entity) -> Quat {
+        let chain = std::iter::successors(Some(e), |e| parent(world, *e)).take_while(|e| *e != above);
+        chain.fold(Quat::IDENTITY, |q, e| self.turns.get(&e).copied().unwrap_or_default() * q)
+    }
 }
 
 /// Called before a pose or clip lands.
@@ -42,7 +51,7 @@ pub(super) fn watched(p: &Placement, all: &[Placement]) -> Vec<String> {
         let Some(q) = (if target == Target::Prop(None) { Some(p) } else { target.name().and_then(|n| named(n, all.iter())) }) else { continue };
         ids.push(q.id.clone());
         if matches!(target, Target::Prop(_)) {
-            ids.extend(q.sockets.iter().map(|s| s.placement_id.clone()));
+            ids.extend(q.sockets.iter().map(|s| s.placement_id.clone()).chain(q.score.as_ref().and_then(|s| s.prop.clone())));
         }
     }
     ids.retain(|id| *id != p.id);
@@ -94,7 +103,7 @@ impl Actor {
 
     /// The turn of a joint at rest, in the placement's frame.
     fn rest_from_root(&self, world: &World, e: Entity) -> Quat {
-        std::iter::successors(Some(e), |e| parent(world, *e)).take_while(|e| *e != self.root).fold(Quat::IDENTITY, |q, e| self.rest_of(e) * q)
+        self.rest.above(world, e, self.root)
     }
 
     /// Where a head looks, as a turn of +Z in the scene.
@@ -104,7 +113,7 @@ impl Actor {
     }
 }
 
-fn parent(world: &World, e: Entity) -> Option<Entity> {
+pub(super) fn parent(world: &World, e: Entity) -> Option<Entity> {
     world.get::<ChildOf>(e).map(|c| c.parent())
 }
 
@@ -207,46 +216,95 @@ pub(super) fn play(world: &mut World) -> Result<(), RuntimeError> {
     if turns.is_empty() { Ok(()) } else { super::rig::follow(world, &turns.iter().map(|(a, _)| a.id.clone()).collect(), &kept) }
 }
 
-/// The joints of a hand at rest, in its own frame.
-fn hand_profile(world: &World, a: &Actor, hand: usize) -> HandProfile {
-    let wrist = a.joint(world, ["hand.L", "hand.R"][hand]);
-    let place = |name: &String| {
-        let (wrist, mut e, mut m) = (wrist?, a.node(world, name)?, Mat4::IDENTITY);
-        while e != wrist {
-            m = world.get::<Transform>(e)?.with_rotation(a.rest_of(e)).to_matrix() * m;
-            e = parent(world, e)?;
-        }
-        Some(m)
-    };
+/// A joint at rest in the frame of the wrist above it.
+fn rest_in(world: &World, a: &Actor, wrist: Entity, mut e: Entity) -> Option<Mat4> {
+    let mut m = Mat4::IDENTITY;
+    while e != wrist {
+        m = world.get::<Transform>(e)?.with_rotation(a.rest_of(e)).to_matrix() * m;
+        e = parent(world, e)?;
+    }
+    Some(m)
+}
+
+struct HandJoints {
+    wrist: Entity,
+    /// How many metres of the scene a unit of the wrist's frame is.
+    scale: f32,
+    digits: [Option<[Entity; 3]>; 5],
+}
+
+fn hand_joints(world: &World, a: &Actor, hand: usize) -> Option<HandJoints> {
+    let wrist = a.joint(world, ["hand.L", "hand.R"][hand])?;
+    let scale = global(world, wrist).to_scale_rotation_translation().0.abs().element_sum() / 3.;
     let digits = std::array::from_fn(|d| {
-        let [x, y, z] = Names::finger(&a.names, hand, d)?;
-        Some([place(x)?, place(y)?, place(z)?])
+        let [x, y, z] = Names::finger(&a.names, hand, d)?.each_ref().map(|n| a.node(world, n));
+        Some([x?, y?, z?])
     });
-    HandProfile::measure(hand == 0, digits).with_palm(a.names.palm_depth_m)
+    Some(HandJoints { wrist, scale, digits })
+}
+
+/// The joints of a hand at rest, in its own frame and in metres.
+fn hand_profile(world: &World, a: &Actor, hand: usize) -> HandProfile {
+    let found = hand_joints(world, a, hand);
+    let digits = found.map_or([None; 5], |HandJoints { wrist, scale, digits }| {
+        digits.map(|digit| {
+            let [x, y, z] = digit?.map(|e| rest_in(world, a, wrist, e).map(|m| in_metres(m, scale)));
+            Some([x?, y?, z?])
+        })
+    });
+    let size = Vec3::from(a.placed.placement.transform.scale).abs().element_sum() / 3.;
+    HandProfile::measure(hand == 0, digits).with_palm(a.names.palm_depth_m.map(|d| d * size))
+}
+
+/// Both hands, fitted to what the score does with them.
+fn fitted(world: &mut World, a: &Actor, authored: Quat) -> Hands {
+    let bones = [0, 1].map(|hand| hand_profile(world, a, hand));
+    super::grip::fit(world, &a.score, bones, authored, |world, hand| {
+        let HandJoints { wrist, scale, digits } = hand_joints(world, a, hand)?;
+        let [a0, a1, a2, a3, a4] = digits;
+        let digits = [a0?, a1?, a2?, a3?, a4?];
+        super::grip::read_hand(world, &a.rest.entities, wrist, digits, bones[hand], scale, |e| rest_in(world, a, wrist, e))
+    })
 }
 
 fn hands(world: &mut World, a: &Actor) {
-    let digits = a.score.digits(a.now.frame);
+    // A grip can also move a prop that no hand touches.
+    if a.score.grip().is_none() && !(0..2).any(|hand| a.score.moves(hand, &a.names)) {
+        return;
+    }
+    // What the cut turned the actor by does not count. A hand would change its side of the prop on the way.
+    let placement = &a.placed.placement;
+    let turn = |r: [f32; 3]| Quat::from_euler(EulerRot::XYZ, r[0], r[1], r[2]);
+    let still = placement.score.as_ref().and_then(|s| s.authored_rot).unwrap_or(placement.transform.rot);
+    let authored = (turn_of(world, a.root) * turn(placement.transform.rot).inverse() * turn(still)).normalize();
+    let hands = fitted(world, a, authored);
+    let digits = a.score.digits(&hands, a.now.frame, authored);
     for hand in 0..2 {
-        if !digits.moves(hand, &a.names) {
+        if !a.score.moves(hand, &a.names) {
             continue;
         }
-        let profile = hand_profile(world, a, hand);
         for digit in 0..5 {
             for (segment, name) in Names::finger(&a.names, hand, digit).into_iter().flatten().enumerate() {
                 let Some(e) = a.node(world, name) else { continue };
                 let rest = a.rest_of(e);
                 if let Some(mut t) = world.get_mut::<Transform>(e) {
-                    t.rotation = digits.finger([hand, digit, segment], name, t.rotation, rest, &profile);
+                    t.rotation = digits.finger([hand, digit, segment], name, t.rotation, rest);
                 }
             }
         }
+        // A grip decides where a wrist is, so its own track comes after that.
         let wrist = ["hand.L", "hand.R"][hand];
-        if let Some(e) = a.joint(world, wrist)
+        if a.score.grip().is_none()
+            && let Some(e) = a.joint(world, wrist)
             && let Some(mut t) = world.get_mut::<Transform>(e)
         {
             t.rotation = digits.wrist(wrist, t.rotation);
         }
+    }
+    let wrists = ["hand.L", "hand.R"].map(|name| digits.wrist(name, Quat::IDENTITY));
+    if let Some(grip) = a.score.grip().cloned() {
+        let phases = [0, 1].map(|hand| a.score.grip_phase(hand, a.now.frame));
+        world.entity_mut(a.root).insert(Holding { grip, hands, phases, frame: a.now.frame, authored, wrists });
     }
 }
 
@@ -293,18 +351,21 @@ fn find(world: &World, a: &Actor, target: &Target) -> Option<Vec3> {
     };
     // An actor cannot look at itself.
     let head = |(root, placed): (Entity, &Placed)| (root != a.root).then(|| place_of(world, joint(world, root, placed, "head").unwrap_or(root)));
-    let prop = |placed: &Placed| {
+    let prop = |(root, placed): (Entity, &Placed)| {
         let (prop, own) = other(held(&placed.placement, &placed.sockets)?)?;
         let size = world.get::<super::rig::SocketSize>(prop).map_or(Vec3::ONE, |s| s.0);
-        Some(place_of(world, prop) + turn_of(world, prop) * (own.pivot * size))
+        // The middle of what the hands hold, if there is a grip.
+        let gripped = placed.placement.score.as_ref().is_some_and(|s| s.prop.is_some());
+        let middle = world.get::<Holding>(root).filter(|_| gripped).map_or(Vec3::ZERO, |h| h.grip.middle());
+        Some(place_of(world, prop) + turn_of(world, prop) * (own.pivot * size + middle))
     };
     match target {
         Target::None => None,
         Target::Camera => world.get_resource::<Viewpoint>().map(|v| v.0),
         Target::Point(at) => Some(*at),
         Target::Object(name) => head(other(name)?),
-        Target::Prop(None) => prop(&a.placed),
-        Target::Prop(Some(name)) => prop(other(name)?.1),
+        Target::Prop(None) => prop((a.root, &a.placed)),
+        Target::Prop(Some(name)) => prop(other(name)?),
         Target::Eyes(name) => {
             let (root, placed) = other(name).filter(|(root, _)| *root != a.root)?;
             let eye = |name: &str| joint(world, root, placed, name).ok().map(|e| place_of(world, e));

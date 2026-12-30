@@ -183,7 +183,7 @@ pub struct AddPlacementReq {
     pub morph_weights: BTreeMap<String, f32>,
     /// Seeded joint offsets layered on the pose or clip: `{ seed, maxDeg, joints }` (degrees, canonical bone names).
     pub pose_variation: Option<PoseVariation>,
-    /// Silent acting on top of the pose: `{ data, timeSec?, seed? }`, where `data` is a score of version 1, 2 or 3.
+    /// Silent acting on top of the pose: `{ data, timeSec?, seed?, prop? }`, where `data` is a score of version 1, 2 or 3 and `prop` the placement that its grip moves.
     pub score: Option<Acting>,
 }
 
@@ -214,7 +214,7 @@ pub struct UpdatePlacementReq {
     /// `{ joint, target: [x,y,z] | "placement:bone", axis? (+X..-Z, default +Y) }`, or `null` to clear.
     #[serde(default, deserialize_with = "present")]
     pub aim_at: Option<Option<AimAt>>,
-    /// Silent acting on top of the pose: `{ data, timeSec?, seed? }`, where `data` is a score of version 1, 2 or 3, or `null` to clear.
+    /// Silent acting on top of the pose: `{ data, timeSec?, seed?, prop? }`, where `data` is a score of version 1, 2 or 3 and `prop` the placement that its grip moves, or `null` to clear.
     #[serde(default, deserialize_with = "present")]
     pub score: Option<Option<Acting>>,
 }

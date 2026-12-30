@@ -35,7 +35,7 @@ fn legacy_grip_binds_without_losing_expression_or_speech() {
     let s = score(&written);
     assert_eq!(s.get("happy", 15.), 0.5);
     assert_eq!((s.speech(6.)[PP], s.speech(30.)[PP], s.speech(6.)[PP]), (1., 0., 1.));
-    assert_eq!(s.grip().unwrap()["path"], "models/props/mug.glb");
+    assert!(s.grip().is_some_and(|g| g.has(1) && !g.has(0) && !g.timed()));
     assert_eq!(written.to_string(), before, "the document stays as it was written");
     let second = upgraded(&written).unwrap();
     assert_eq!((&second["version"], &second["grip"]["path"]), (&json!(2), &json!("models/props/mug.glb")));
@@ -293,7 +293,7 @@ fn a_score_is_checked_when_it_enters_the_scene() {
     let next = set(json!({"data": talk(), "seed": 3})).unwrap().0;
     assert_eq!(next.active_scene().unwrap().placements["a"].score.as_ref().unwrap().seed, 3);
     assert!(set(json!({"data": {"version": 9}})).unwrap_err().to_string().contains("score: version must be"));
-    let nan = Some(Acting { time_sec: f32::NAN, data: talk(), seed: 0 });
+    let nan = Some(Acting { time_sec: f32::NAN, data: talk(), ..Default::default() });
     assert!(reconcile(&state, Diff::SetScore { scene_id: "S".into(), placement_id: "a".into(), score: nan }).is_err());
     let placement: Placement = serde_json::from_value(json!({"id": "a", "assetId": "BOX", "score": {"data": {"gaze": 3}}})).unwrap();
     assert!(reconcile(&state, Diff::UpsertPlacement { scene_id: "S".into(), placement }).is_err());
@@ -309,7 +309,7 @@ fn a_crowd_blinks_at_different_times() {
     let blink = names.iter().position(|n| n == "EyeBlinkLeft").unwrap();
     let closed = |seed: u32| {
         let shut = |f: &u32| {
-            let now = Acting { data: json!({}), time_sec: *f as f32 / 30., seed }.now();
+            let now = Acting { data: json!({}), time_sec: *f as f32 / 30., seed, ..Default::default() }.now();
             let mut w = vec![0.; names.len()];
             face.play(&s, now, None, &mut w);
             w[blink] > 0.5
@@ -318,6 +318,61 @@ fn a_crowd_blinks_at_different_times() {
     };
     assert_eq!((closed(0), closed(7)), (closed(0), closed(7)));
     assert!(closed(0) != closed(7) && closed(7) != closed(8), "{} {} {}", closed(0), closed(7), closed(8));
-    let phases = [1, 2, 50].map(|seed| Acting { data: json!({}), time_sec: 0., seed }.now().phase * 16777216.);
+    let phases = [1, 2, 50].map(|seed| Acting { data: json!({}), seed, ..Default::default() }.now().phase * 16777216.);
     assert_eq!(phases, [6850960., 13701921., 564529.], "the same shift as in Il Teatrino");
+}
+
+#[test]
+fn holds_replace_the_grip_tracks_and_close_with_their_strength() {
+    use ragatta_core::Phase;
+    let read = |version: u32, more: Value, tracks: Value| {
+        let mut g = json!({"path": "props/a.glb", "half": [0.1, 0.1, 0.1], "L": [0, 0, 0], "position": [0, 1, 0]});
+        g.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        Score::parse(&json!({"version": version, "grip": g, "tracks": tracks}), &Plain)
+    };
+    let holds = json!({"holds": [{"hand": "L", "start": 30, "strength": 0.5}]});
+    assert!(read(2, holds.clone(), json!({})).unwrap_err().contains("version 3"));
+    let s = read(3, holds, json!({"closeL": [[0, 0.5]]})).unwrap();
+    assert_eq!((s.grip_phase(0, 30.).reach, s.grip_phase(0, 30.).close, s.grip_phase(1, 30.)), (1., 0.25, Phase::default()));
+    // Two holds that meet: the first lets go before the second comes.
+    let s = read(3, json!({"holds": [{"hand": "L", "end": 20, "release": 5}, {"hand": "L", "start": 30, "approach": 5}]}), json!({})).unwrap();
+    assert_eq!([25., 30.].map(|f| s.grip_phase(0, f).close), [0., 1.]);
+    let s = read(2, json!({}), json!({"gripL": [[0, 0.6]]})).unwrap();
+    assert_eq!(s.grip_phase(0, 0.), Phase::even(0.6, 0.6));
+    let s = read(2, json!({}), json!({"gripL": [[0, 1]], "closeL": [[0, 0.2]]})).unwrap();
+    assert_eq!(s.grip_phase(0, 0.), Phase::even(1., 0.2));
+}
+
+#[test]
+fn a_prop_is_one_other_placement_with_one_holder() {
+    let grip = json!({"version": 2, "grip": {"path": "a.glb", "half": [0.1, 0.1, 0.1], "L": [0, 0, 0], "position": [0, 1, 0]}});
+    let load = |a: Value, b: Value| {
+        let mut state = AppState::default();
+        let asset = serde_json::from_value(json!({"id": "BOX", "name": "box", "sourceUri": "builtin:box", "boneMap": {"x": "X"}})).unwrap();
+        state = reconcile(&state, Diff::ImportAsset { asset }).unwrap().0;
+        let place = |id: &str, more: Value| {
+            let mut v = json!({"id": id, "assetId": "BOX"});
+            v.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            v
+        };
+        let all = json!({"a": place("a", a), "b": place("b", b), "cup": place("cup", json!({}))});
+        let scene = serde_json::from_value(json!({"schemaVersion": 2, "id": "S", "name": "S", "placements": all})).unwrap();
+        reconcile(&state, Diff::LoadScene { scene }).map(|r| r.0).map_err(|e| e.to_string())
+    };
+    let hold = |prop: &str| json!({"score": {"data": grip, "prop": prop}});
+    let state = load(hold("cup"), json!({})).unwrap();
+    let scene = state.active_scene().unwrap();
+    // Whoever holds it comes first, also against the alphabet.
+    assert_eq!(ragatta_core::rig::order(scene.placements.values()).unwrap(), ["a", "b", "cup"]);
+    assert_eq!(serde_json::to_value(&scene.placements["a"]).unwrap()["score"], hold("cup")["score"], "only what was written is saved");
+    let bad = |a: Value, b: Value, reason: &str| {
+        let found = load(a, b).unwrap_err();
+        assert!(found.contains(reason), "{found}");
+    };
+    bad(hold("a"), json!({}), "its own placement");
+    bad(hold("mug"), json!({}), "`mug` is not in the scene");
+    bad(hold("cup"), hold("cup"), "held by both");
+    bad(hold("cup"), json!({"sockets": [{"joint": "x", "placementId": "cup"}]}), "socketed to both");
+    bad(hold("b"), hold("a"), "cycle");
+    bad(json!({"score": {"data": {"tracks": {"happy": [[0, 1]]}}, "prop": "cup"}}), json!({}), "prop needs a grip");
 }

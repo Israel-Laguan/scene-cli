@@ -179,6 +179,40 @@ async fn pose_test_sheet_renders_every_probe_without_touching_the_session() {
     }
 }
 
+/// The page has a row for every tool, and no row for another one. Its example works.
+#[test]
+fn the_documentation_matches_the_tools() {
+    let d = tempfile::tempdir().unwrap();
+    let svc = Service::new(NoFile, d.path().join("out"), d.path().join("blobs")).unwrap();
+    let asset = json!({"id": "TEST-CESIUMMAN", "name": "man", "sourceUri": concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/test/CesiumMan.glb"), "clips": ["clip0"]});
+    svc.dispatch(ragatta_core::Diff::ImportAsset { asset: serde_json::from_value(asset).unwrap() }).unwrap();
+    let scene = serde_json::from_str(include_str!("../../../../docs/schemas/storyboard.example.json")).unwrap();
+    svc.load_scene(LoadSceneReq { path: None, scene: Some(scene) }).unwrap();
+    let mcp = RagattaMcp::new(Arc::new(svc));
+    let page = include_str!("../../../../docs/ai-api.md");
+    let first = |line: &str| line.strip_prefix("| `").map(|rest| rest.split(" | ").next().unwrap_or_default().to_owned());
+    let mut rows: Vec<String> = vec![];
+    let mut in_tools = false;
+    for line in page.lines() {
+        if line.starts_with("| Tool |") {
+            in_tools = true;
+        } else if !line.starts_with('|') {
+            in_tools = false;
+        } else if let Some(names) = first(line).filter(|_| in_tools) {
+            rows.extend(names.split(['`', ',', '/', ' ']).filter(|n| !n.is_empty()).map(str::to_owned));
+        }
+    }
+    rows.sort();
+    let mut tools: Vec<_> = mcp.tool_router.list_all().iter().map(|t| t.name.to_string()).collect();
+    tools.sort();
+    assert_eq!(rows, tools);
+    let example = include_str!("../../../../docs/schemas/pose-keys.example.json");
+    assert!(page.contains(example.trim()));
+    let r: UpsertPoseTool = serde_json::from_str(example).unwrap();
+    let saved = mcp.svc.upsert_pose(r.id, r.pose_id, r.pose).unwrap();
+    assert_eq!((&saved["pose"]["keys"][0]["atSec"], &saved["pose"]["playOnce"]), (&json!(0.5), &json!(true)));
+}
+
 /// Every operator of Il Teatrino 6309cab has a row that says what does the same, or that nothing does.
 #[test]
 fn every_operator_of_the_editor_has_a_row() {

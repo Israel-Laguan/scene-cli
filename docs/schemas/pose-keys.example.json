@@ -1,0 +1,11 @@
+{
+  "id": "TEST-CESIUMMAN",
+  "pose_id": "nod",
+  "source_clip": "clip0",
+  "play_once": true,
+  "speed": 0.5,
+  "start_sec": 0.2,
+  "keys": [
+    {"atSec": 0.5, "blendInSec": 0.25, "blendOutSec": 0.4, "joints": {"Skeleton_neck_joint_1": [20, 0, 0]}}
+  ]
+}

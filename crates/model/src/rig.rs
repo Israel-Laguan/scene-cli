@@ -14,6 +14,8 @@ pub struct RigProfile {
     full_prefixes: Vec<String>,
     pub in_place_clips: Vec<String>,
     pub height_m: Option<f32>,
+    /// From the joint of the hand to the skin of the palm, on a model without finger joints. The older mannequins do not say it.
+    pub palm_depth_m: Option<f32>,
 }
 
 #[derive(Debug, PartialEq, Clone, Copy)]
@@ -164,5 +166,19 @@ mod tests {
         }
         // Eyelids belong to the eyes.
         assert!(rig(json!({"eyes":["a","e"],"eye_bones":["a"]})).conflicts().is_empty());
+    }
+}
+
+#[test]
+fn optional_palm_depth_survives_tags() {
+    use serde_json::json;
+    for tag in [json!({"rig": {}}), json!({"rig": {"palm_depth_m": null}}), json!({"rig": {"palm_depth_m": 0.036}})] {
+        let depth = tag["rig"]["palm_depth_m"].as_f64().map(|m| m as f32);
+        let profile = RigProfile::from_tag(&tag).unwrap();
+        assert_eq!(profile.palm_depth_m, depth);
+        let saved = serde_json::to_value(profile).unwrap();
+        assert_eq!(saved.get("palm_depth_m"), Some(&json!(depth)));
+        let restored = RigProfile::from_tag(&json!({"rig": saved})).unwrap();
+        assert_eq!(restored.palm_depth_m, depth);
     }
 }

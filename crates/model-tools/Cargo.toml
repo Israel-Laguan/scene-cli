@@ -1,0 +1,20 @@
+[package]
+name = "model-tools"
+description = "Offline glTF inspection and canonical humanoid conversion"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+ragatta-core.workspace = true
+il_teatrino_model.workspace = true
+glam.workspace = true
+gltf.workspace = true
+image = { workspace = true, features = ["jpeg", "webp"] }
+ktx2 = "0.5"
+meshopt = "0.6"
+serde_json = { workspace = true, features = ["float_roundtrip"] }
+
+[dev-dependencies]
+tempfile.workspace = true

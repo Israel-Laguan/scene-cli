@@ -18,6 +18,16 @@ Without `--library`, the commands use `assets/library.json`: a room, a box, a sp
 
 `mcp` logs each change to stderr, and to a file with `--log`. `--software` draws on the CPU, for the same bytes on every machine. `photo`, `cuts`, `sequence`, `upgrade` and `notice` work as in Ragatta.
 
+## Offline model tools
+
+Inspect a model before importing it, convert a skinned humanoid to the canonical rig or optimize a copy.
+
+```bash
+cargo run --locked -p model-tools --bin inspect -- assets/test/CesiumMan.glb
+```
+
+See [Model tools](crates/model-tools/README.md) for conversion and optimization, [Rocketbox](tools/import/README.md) for motion libraries and [CMU](docs/CMU.md) for FBX sampling.
+
 ## What is new
 
 - **Keyframes on top of a clip.** `upsert_pose` takes `keys`: a moment, fades in and out, joint angles and face weights. The model file is never changed. `status` lists keys that no longer fit a new export.

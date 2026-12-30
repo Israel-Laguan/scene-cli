@@ -2,6 +2,7 @@
 //! and canonical clip importing (T-092) from glTF/GLB assets.
 
 use glam::{Mat3, Mat4, Quat, Vec3};
+use gltf::animation::Interpolation;
 use ragatta_core::BoneTarget;
 use ragatta_core::canonical::{BoneProfile, CanonicalBone, CanonicalClip, CanonicalPose, FkCheckReport, RigProfile};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -555,10 +556,7 @@ pub fn import_canonical_clip(
             return Err(format!("animation channel targets missing node {target_node}"));
         }
         let interpolation = ch.sampler().interpolation();
-        if interpolation == gltf::animation::Interpolation::CubicSpline {
-            return Err("CUBICSPLINE animation is not supported for canonical clip import; export LINEAR or STEP keys".into());
-        }
-        let step = interpolation == gltf::animation::Interpolation::Step;
+        let step = interpolation == Interpolation::Step;
         let reader = ch.reader(|b| buffers.get(b.index()).map(Vec::as_slice));
         let Some(inputs) = reader.read_inputs() else { continue };
         // On the same 0.1 ms grid as the samples, so that a STEP key has jumped at its own sample.
@@ -573,7 +571,17 @@ pub fn import_canonical_clip(
             }
         }
         let Some(outputs) = reader.read_outputs() else { continue };
-        channels_data.push((target_node, interpolation, times, outputs_to_vec(outputs)));
+        let values = outputs_to_vec(outputs);
+        let per_key = if interpolation == Interpolation::CubicSpline { 3 } else { 1 };
+        if values.len().is_some_and(|n| n != times.len() * per_key) {
+            return Err(format!("animation channel {channel_index} has another number of values than keys"));
+        }
+        if interpolation == Interpolation::CubicSpline {
+            for pair in times.windows(2) {
+                follow_curve(&times, &values, pair[0], pair[1], &mut times_set);
+            }
+        }
+        channels_data.push((target_node, interpolation, times, values));
     }
     if times_set.is_empty() {
         return Err("animation has no keyframes".into());
@@ -594,7 +602,7 @@ pub fn import_canonical_clip(
             if *node_idx >= nodes.len() {
                 continue;
             }
-            sample_channel_into(&mut nodes[*node_idx], times, vals, t, *interp == gltf::animation::Interpolation::Step);
+            sample_channel_into(&mut nodes[*node_idx], times, vals, t, *interp);
         }
         let world_t = compute_world_matrices(&nodes, &skel.scene_roots);
         let mut canon_world: HashMap<CanonicalBone, Quat> = HashMap::new();
@@ -638,6 +646,59 @@ enum ChannelValues {
     Morphs,
 }
 
+impl ChannelValues {
+    /// None for face weights, which a shared clip does not have.
+    fn len(&self) -> Option<usize> {
+        match self {
+            Self::Translations(v) | Self::Scales(v) => Some(v.len()),
+            Self::Rotations(v) => Some(v.len()),
+            Self::Morphs => None,
+        }
+    }
+}
+
+/// How far a straight line between two samples may be from a smooth curve: metres or parts of a scale, and radians.
+const CLOSE: (f32, f32) = (1e-4, 5e-4);
+
+/// Adds samples between two keys of a smooth curve until straight lines between them follow it. Times are in 0.1 ms, as the samples.
+fn follow_curve(times: &[f32], values: &ChannelValues, from: f32, to: f32, samples: &mut BTreeSet<u32>) {
+    let at = |tick: u32| {
+        let mut node = ExtractedNode {
+            index: 0,
+            name: String::new(),
+            parent: None,
+            local_translation: Vec3::ZERO,
+            local_rotation: Quat::IDENTITY,
+            local_scale: Vec3::ONE,
+        };
+        sample_channel_into(&mut node, times, values, tick as f32 / 10000.0, Interpolation::CubicSpline);
+        (node.local_translation, node.local_rotation, node.local_scale)
+    };
+    let tick = |t: f32| (t * 10000.0).round() as u32;
+    // The angle from an arc cosine is too coarse for turns this small.
+    let apart = |a: Quat, b: Quat| 2.0 * (a - b).length().min((a + b).length());
+    let mut open = vec![(tick(from), tick(to))];
+    while let Some((a, b)) = open.pop() {
+        if b.saturating_sub(a) < 2 {
+            continue;
+        }
+        let (start, end) = (at(a), at(b));
+        // A curve can cross the line in its middle, so the quarters count too.
+        let off = [1, 2, 3].map(|i| a + (b - a) * i / 4).into_iter().any(|t| {
+            let part = (t - a) as f32 / (b - a) as f32;
+            let (place, turn, scale) = at(t);
+            place.distance(start.0.lerp(end.0, part)) > CLOSE.0
+                || scale.distance(start.2.lerp(end.2, part)) > CLOSE.0
+                || apart(turn, start.1.slerp(end.1, part)) > CLOSE.1
+        });
+        if off {
+            let middle = a + (b - a) / 2;
+            samples.insert(middle);
+            open.extend([(a, middle), (middle, b)]);
+        }
+    }
+}
+
 fn outputs_to_vec(o: gltf::animation::util::ReadOutputs<'_>) -> ChannelValues {
     match o {
         gltf::animation::util::ReadOutputs::Translations(it) => ChannelValues::Translations(it.collect()),
@@ -647,7 +708,18 @@ fn outputs_to_vec(o: gltf::animation::util::ReadOutputs<'_>) -> ChannelValues {
     }
 }
 
-fn sample_channel_into(node: &mut ExtractedNode, times: &[f32], vals: &ChannelValues, t: f32, step: bool) {
+/// The curve of glTF between two keys. Each key has three values: the slope before it, itself and the slope after it.
+fn hermite<const N: usize>(v: &[[f32; N]], i0: usize, i1: usize, s: f32, dt: f32) -> [f32; N] {
+    let (from, leave, arrive, to) = (v[i0 * 3 + 1], v[i0 * 3 + 2], v[i1 * 3], v[i1 * 3 + 1]);
+    if i0 == i1 {
+        return from;
+    }
+    let (s2, s3) = (s * s, s * s * s);
+    let [a, b, c, d] = [2.0 * s3 - 3.0 * s2 + 1.0, dt * (s3 - 2.0 * s2 + s), -2.0 * s3 + 3.0 * s2, dt * (s3 - s2)];
+    std::array::from_fn(|k| a * from[k] + b * leave[k] + c * to[k] + d * arrive[k])
+}
+
+fn sample_channel_into(node: &mut ExtractedNode, times: &[f32], vals: &ChannelValues, t: f32, interpolation: Interpolation) {
     if times.is_empty() {
         return;
     }
@@ -660,7 +732,7 @@ fn sample_channel_into(node: &mut ExtractedNode, times: &[f32], vals: &ChannelVa
         let idx = times.partition_point(|&x| x <= t).saturating_sub(1);
         let next = (idx + 1).min(times.len() - 1);
         let dt = times[next] - times[idx];
-        let alpha = if step {
+        let alpha = if interpolation == Interpolation::Step {
             0.0
         } else if dt > 1e-8 {
             ((t - times[idx]) / dt).clamp(0.0, 1.0)
@@ -669,6 +741,16 @@ fn sample_channel_into(node: &mut ExtractedNode, times: &[f32], vals: &ChannelVa
         };
         (idx, next, alpha)
     };
+    if interpolation == Interpolation::CubicSpline {
+        let dt = times[i1] - times[i0];
+        match vals {
+            ChannelValues::Translations(v) => node.local_translation = hermite(v, i0, i1, alpha, dt).into(),
+            ChannelValues::Rotations(v) => node.local_rotation = Quat::from_array(hermite(v, i0, i1, alpha, dt)).normalize(),
+            ChannelValues::Scales(v) => node.local_scale = hermite(v, i0, i1, alpha, dt).into(),
+            ChannelValues::Morphs => {}
+        }
+        return;
+    }
     match vals {
         ChannelValues::Translations(v) if !v.is_empty() => {
             node.local_translation = Vec3::from(v[i0]).lerp(Vec3::from(v[i1]), alpha);

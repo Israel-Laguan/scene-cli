@@ -75,6 +75,7 @@ fn every_grip_plays_as_in_the_source() {
                 let (_, found, to) = stage.matrix(e).to_scale_rotation_translation();
                 let found = if found.dot(turn) < 0. { -found } else { found };
                 let (far, off) = (to.distance(at), Vec3::new(found.x - turn.x, found.y - turn.y, found.z - turn.z).length().max((found.w - turn.w).abs()));
+                assert!(to.is_finite() && found.is_finite(), "{name}, frame {frame}, {joint}: {to} {found}");
                 let elbow = joint.rsplit_once('.').is_some_and(|(part, side)| part.ends_with("arm") && full(side));
                 straight += usize::from(elbow);
                 let (most, most_off) = if elbow { STRAIGHT } else { CLOSE };

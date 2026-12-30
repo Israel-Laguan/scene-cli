@@ -69,7 +69,7 @@ impl Digits<'_> {
         };
         let mix = (thumb + victory + relaxed + talk + fist + point + open + pinch).clamp(0., 1.);
         let bend = curl.min(1.) * angle * (1. - phase.open) + self.score.get(name, self.frame);
-        now.slerp(rest, mix.max(phase.open)) * held * Quat::from_rotation_y(spread) * Quat::from_rotation_z(bend)
+        now.slerp(rest, mix.max(phase.open)) * held * Quat::from_rotation_y(spread * (1. - phase.open)) * Quat::from_rotation_z(bend)
     }
 
     /// The rotation of a wrist, which only has a track of its own.

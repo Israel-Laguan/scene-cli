@@ -26,7 +26,7 @@ pub(super) struct Holding {
     pub frame: f32,
     /// The turn of the actor outside of any cut.
     pub authored: Quat,
-    /// What tracks of their own turn the wrists on top.
+    /// What tracks of their own turn the wrists of the grip on top.
     pub wrists: [Quat; 2],
 }
 
@@ -248,9 +248,10 @@ pub(super) fn reach(world: &mut World, roots: &HashMap<String, (Entity, Placed)>
             degenerate: reached.is_none(),
         });
     }
-    for (chain, turn) in chains.into_iter().zip(wrists) {
-        if let Some(mut t) = chain.and_then(|[.., hand]| world.get_mut::<Transform>(hand)) {
-            t.rotation = (t.rotation * turn).normalize();
+    // Wrists without a grip have theirs already. This does not need the whole arm.
+    for (i, limb) in limbs.into_iter().enumerate().filter(|(i, _)| grip.has(*i)) {
+        if let Some(mut t) = joint(world, root, placed, limb.chain_bones().2).ok().and_then(|e| world.get_mut::<Transform>(e)) {
+            t.rotation = (t.rotation * wrists[i]).normalize();
         }
     }
     world.entity_mut(root).insert(GripProblems(problems));

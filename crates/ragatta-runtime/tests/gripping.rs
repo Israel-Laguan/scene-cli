@@ -27,6 +27,10 @@ fn turned() -> [f32; 3] {
 }
 
 fn scene(grip: Value, more: Value) -> AppState {
+    scene_with(asset("SEAT", &avatar()), grip, more)
+}
+
+fn scene_with(seat: ragatta_core::AssetDef, grip: Value, more: Value) -> AppState {
     let cube = |id: &str, pivot: [f32; 3]| serde_json::from_value(json!({"id": id, "name": id, "sourceUri": "builtin:box", "pivot": pivot})).unwrap();
     let camera = json!({"pos": [0, 1.6, 3], "target": [0, 1.6, 0], "focalLengthMm": 50});
     let cut =
@@ -44,7 +48,7 @@ fn scene(grip: Value, more: Value) -> AppState {
             None => all[id] = v.clone(),
         }
     }
-    state([asset("F", &avatar()), cube("BAR", [0., 0.5, 0.])], json!({"placements": all, "cuts": [cut]}))
+    state([asset("F", &avatar()), seat, cube("BAR", [0., 0.5, 0.])], json!({"placements": all, "cuts": [cut]}))
 }
 
 fn bar(more: Value) -> Value {
@@ -260,6 +264,87 @@ fn an_actor_that_is_carried_reaches_for_its_prop_from_its_new_place() {
     // Carried by the hand, it goes where the rider goes.
     let seen = look(&mut stage, &state, 60);
     assert!((seen.held(1).length() - without.held(1).length()).abs() < 2e-3, "{}", seen.held(1));
+}
+
+/// The angle of a wrist against its forearm, in degrees.
+fn bent(stage: &mut Stage, side: &str) -> f32 {
+    let [a, b] = ["forearm", "hand"].map(|part| stage.node("a", &format!("{part}.{side}"))).map(|e| stage.matrix(e).to_scale_rotation_translation().1);
+    a.angle_between(b).to_degrees()
+}
+
+#[test]
+fn a_wrist_track_plays_once_with_and_without_a_grip() {
+    // The left hand holds, and both wrists have a track. The actor hangs on a socket, so its constraints are solved again.
+    let score = |grip: bool| {
+        let mut data = json!({"version": 3, "tracks": {"hand.R": [[0, 0.3]], "hand.L": [[0, 0.3]]}});
+        if grip {
+            data["grip"] = json!({"path": "props/bar.glb", "half": [0.015, 0.015, 0.2], "L": [0, 0, 0], "position": [0, 1.1, 0.35], "rotation": [0, 90, 0], "holds": [{"hand": "L"}]});
+        }
+        json!({"data": data})
+    };
+    let carrier = json!({"id": "b", "assetId": "F", "transform": {"pos": ACTOR, "rot": [0, YAW, 0], "scale": [1, 1, 1]}, "sockets": [{"joint": "head", "placementId": "a", "offsetM": [0, -1.5, 0]}],
+        "score": {"data": {"version": 3, "tracks": {"happy": [[0, 1]]}}}});
+    let bent = |grip: bool, side: &str| {
+        let mut stage = Stage::new();
+        stage.show(&scene(bar(json!({"position": [0, 1, 0]})), json!({"a": {"contacts": [], "score": score(grip)}, "b": carrier})));
+        bent(&mut stage, side)
+    };
+    let (plain, gripped) = (bent(false, "R"), bent(true, "R"));
+    assert!((plain - 0.3f32.to_degrees()).abs() < 0.1 && (gripped - plain).abs() < 0.1, "{plain} and {gripped} degrees");
+}
+
+#[test]
+fn an_actor_in_a_small_seat_is_fitted_at_its_size() {
+    // One stands at 60 percent, and one is made that small by a socket of the model that carries it.
+    let grip = bar(json!({"position": [0, 1.2, 0.32], "rotation": [0, 90, 0], "holds": [{"hand": "L", "start": 0}, {"hand": "R", "start": 0}]}));
+    let held = |seated: bool| {
+        let size = if seated { 1. } else { 0.6 };
+        let mut more = json!({"a": {"contacts": [], "transform": {"pos": ACTOR, "rot": [0, YAW, 0], "scale": [size, size, size]}}});
+        if seated {
+            more["b"] = json!({"id": "b", "assetId": "SEAT", "transform": {"pos": ACTOR, "rot": [0, 0, 0], "scale": [1, 1, 1]}, "sockets": [{"joint": "seat", "placementId": "a"}]});
+        }
+        let mut seat = asset("SEAT", &avatar());
+        let socket = json!({"joint": "head", "offsetM": [0, 0, 0], "rotDeg": [0, 0, 0], "scale": [0.6, 0.6, 0.6]});
+        seat.model_sockets.insert("seat".into(), serde_json::from_value(socket).unwrap());
+        let mut stage = Stage::new();
+        stage.show(&scene_with(seat, grip.clone(), more));
+        let bar = stage.root("bar");
+        let bar = stage.matrix(bar);
+        let (_, turn, _) = bar.to_scale_rotation_translation();
+        let middle = bar.transform_point3(Vec3::Y * 0.5);
+        ["hand.L", "hand.R", "Bip01 L Finger12", "Bip01 R Finger02"].map(|n| {
+            let e = stage.node("a", n);
+            turn.inverse() * (stage.matrix(e).w_axis.truncate() - middle)
+        })
+    };
+    for (free, seated) in held(false).into_iter().zip(held(true)) {
+        assert!(free.distance(seated) < 1e-3, "{free} and {seated}");
+    }
+}
+
+#[test]
+fn who_aims_at_a_prop_aims_at_where_it_ends_up() {
+    // A doll is the prop of an actor who is carried on a head that turns. Someone points at the hand of the doll.
+    let look = json!({"data": {"version": 3, "look": [{"frame": 0, "at": [9, 1.6, 0], "head": 1}]}});
+    let more = json!({
+        "bar": {"assetId": "F", "transform": {"pos": [0, 0, 0], "rot": [0, 0, 0], "scale": [0.2, 0.2, 0.2]}},
+        "b": {"id": "b", "assetId": "F", "transform": {"pos": ACTOR, "rot": [0, YAW, 0], "scale": [1, 1, 1]}, "score": look,
+            "sockets": [{"joint": "head", "placementId": "a", "offsetM": [0.4, -1.5, 0]}]},
+        "c": {"id": "c", "assetId": "F", "transform": {"pos": [3, 0, 1], "rot": [0, 0, 0], "scale": [1, 1, 1]},
+            "aimAt": {"joint": "upper_arm.L", "target": "bar:hand.L", "axis": "+X"}, "sockets": [{"joint": "hand.L", "placementId": "cup"}]},
+        "cup": {"id": "cup", "assetId": "BAR", "transform": {"pos": [9, 9, 9], "rot": [0, 0, 0], "scale": [0.05, 0.05, 0.05]}}
+    });
+    // The prop stays with the actor, so it moves when that is carried along.
+    let grip = bar(json!({"position": [0, 1.1, 0.4], "holds": [{"hand": "R", "start": 0}]}));
+    let mut stage = Stage::new();
+    stage.show(&state_at(&scene(grip, more), "c", 10).unwrap());
+    let [arm, hand] = ["upper_arm.L", "hand.L"].map(|n| stage.node("c", n)).map(|e| stage.matrix(e));
+    let target = stage.node("bar", "hand.L");
+    let target = stage.matrix(target).w_axis.truncate();
+    let (to, aims) = ((target - arm.w_axis.truncate()).normalize(), arm.transform_vector3(Vec3::X).normalize());
+    assert!(aims.distance(to) < 1e-3, "{aims} instead of {to}");
+    let cup = stage.root("cup");
+    assert!(stage.matrix(cup).transform_point3(Vec3::Y * 0.5).distance(hand.w_axis.truncate()) < 1e-4, "and its cup goes along");
 }
 
 #[test]

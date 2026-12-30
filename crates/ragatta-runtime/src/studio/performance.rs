@@ -66,6 +66,8 @@ struct Actor {
     now: Now,
     names: RigProfile,
     rest: Rest,
+    /// How much larger the socket that it hangs in will make it.
+    seat: f32,
 }
 
 impl Actor {
@@ -76,7 +78,7 @@ impl Actor {
         let shapes: Vec<_> = holders(world, &rest.entities).into_iter().flat_map(|h| shape_names(world, h)).collect();
         names.learn(shapes.iter().map(String::as_str));
         let score = Score::parse(&acting.data, &names).map_err(|e| RuntimeError::Asset(format!("placement `{}`: score: {e}", placed.id)))?;
-        Ok(Some(Self { id: placed.id.clone(), root, placed: placed.clone(), now: acting.now(), score, names, rest: rest.clone() }))
+        Ok(Some(Self { id: placed.id.clone(), root, placed: placed.clone(), now: acting.now(), score, names, rest: rest.clone(), seat: 1. }))
     }
 
     fn node(&self, world: &World, name: &str) -> Option<Entity> {
@@ -187,9 +189,12 @@ impl<'a> Skin<'a> {
 pub(super) fn play(world: &mut World) -> Result<(), RuntimeError> {
     let subset = world.get_resource::<effects::RigSubset>().map(|s| s.0.clone());
     let mut actors = vec![];
-    for (id, (root, placed)) in roots(world) {
-        if subset.as_ref().is_none_or(|s| s.contains(&id)) {
-            actors.extend(Actor::new(world, root, &placed)?);
+    let all = roots(world);
+    for (id, (root, placed)) in &all {
+        if subset.as_ref().is_none_or(|s| s.contains(id))
+            && let Some(actor) = Actor::new(world, *root, placed)?
+        {
+            actors.push(Actor { seat: super::rig::seat(world, &all, id), ..actor });
         }
     }
     actors.sort_by(|a, b| a.id.cmp(&b.id));
@@ -205,15 +210,16 @@ pub(super) fn play(world: &mut World) -> Result<(), RuntimeError> {
     }
     // Mouths, heads and replaced models carry what hangs on them, and an eye can look at that.
     let kept: HashSet<Entity> = actors.iter().filter(|a| a.score.turns_eyes()).flat_map(|a| a.eye_nodes(world)).collect();
-    let mut moved = subset.unwrap_or_default();
-    moved.extend(actors.iter().map(|a| a.id.clone()));
+    let turned: HashSet<String> = actors.iter().map(|a| a.id.clone()).collect();
+    let moved: HashSet<String> = subset.into_iter().flatten().chain(turned.iter().cloned()).collect();
     if !moved.is_empty() {
-        super::rig::follow(world, &moved, &kept)?;
+        super::rig::follow(world, moved, turned, &kept)?;
     }
     for (a, _) in &turns {
         eyes(world, a);
     }
-    if turns.is_empty() { Ok(()) } else { super::rig::follow(world, &turns.iter().map(|(a, _)| a.id.clone()).collect(), &kept) }
+    let turned: HashSet<String> = turns.iter().map(|(a, _)| a.id.clone()).collect();
+    if turned.is_empty() { Ok(()) } else { super::rig::follow(world, turned.clone(), turned, &kept) }
 }
 
 /// A joint at rest in the frame of the wrist above it.
@@ -235,7 +241,7 @@ struct HandJoints {
 
 fn hand_joints(world: &World, a: &Actor, hand: usize) -> Option<HandJoints> {
     let wrist = a.joint(world, ["hand.L", "hand.R"][hand])?;
-    let scale = global(world, wrist).to_scale_rotation_translation().0.abs().element_sum() / 3.;
+    let scale = global(world, wrist).to_scale_rotation_translation().0.abs().element_sum() / 3. * a.seat;
     let digits = std::array::from_fn(|d| {
         let [x, y, z] = Names::finger(&a.names, hand, d)?.each_ref().map(|n| a.node(world, n));
         Some([x?, y?, z?])
@@ -252,7 +258,7 @@ fn hand_profile(world: &World, a: &Actor, hand: usize) -> HandProfile {
             Some([x?, y?, z?])
         })
     });
-    let size = Vec3::from(a.placed.placement.transform.scale).abs().element_sum() / 3.;
+    let size = Vec3::from(a.placed.placement.transform.scale).abs().element_sum() / 3. * a.seat;
     HandProfile::measure(hand == 0, digits).with_palm(a.names.palm_depth_m.map(|d| d * size))
 }
 
@@ -294,7 +300,7 @@ fn hands(world: &mut World, a: &Actor) {
         }
         // A grip decides where a wrist is, so its own track comes after that.
         let wrist = ["hand.L", "hand.R"][hand];
-        if a.score.grip().is_none()
+        if !a.score.grip().is_some_and(|g| g.has(hand))
             && let Some(e) = a.joint(world, wrist)
             && let Some(mut t) = world.get_mut::<Transform>(e)
         {

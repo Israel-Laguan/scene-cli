@@ -75,8 +75,9 @@ impl Arm {
             let twist = twist_of(turn, axis);
             let fade = ((PI - twist.angle_between(Quat::IDENTITY)) / FRAC_PI_3).min(1.);
             half = Quat::IDENTITY.slerp(twist, 0.5 * weight * fade);
-            // The limits are for the whole twist, wherever it is.
-            let angles = hand.wrist_angles(axis, turn).map(f32::to_degrees);
+            // The limits are for the whole twist, wherever it is. The palm is known in the frame of the hand.
+            let own = self.rest.inverse();
+            let angles = hand.wrist_angles(own * axis, own * turn * self.rest).map(f32::to_degrees);
             for ((name, angle), [low, high]) in ["flexion", "deviation", "twist"].into_iter().zip(angles).zip(WRIST_LIMITS) {
                 if angle < low - 0.5 || angle > high + 0.5 {
                     problems.push(format!("the grip needs a wrist {name} of {angle:.0} degrees, beyond {low} to {high}"));
@@ -135,6 +136,27 @@ mod tests {
         let mut short = arm();
         short.joints[2].at = short.joints[1].at;
         assert!(short.reach(Pose { at: Vec3::new(1., 1., 0.), turn: Quat::IDENTITY }, 1., &hand()).is_none());
+    }
+
+    #[test]
+    fn wrist_limits_do_not_depend_on_the_axes_of_the_hand() {
+        // 60 degrees towards the palm, which is fine, and 60 to the side, which is not.
+        let bends = [Quat::from_rotation_z(-60f32.to_radians()), Quat::from_rotation_y(60f32.to_radians())];
+        for rest in [Quat::IDENTITY, Quat::from_rotation_x(1.5), Quat::from_euler(glam::EulerRot::XYZ, 0.4, 1.2, -2.)] {
+            // The same palm in the frame of a hand that is modelled another way.
+            let HandProfile { palm, normal, along, across, .. } = hand();
+            let [palm, normal, along, across] = [palm, normal, along, across].map(|v| rest.inverse() * v);
+            let hand = HandProfile { palm, normal, along, across, ..hand() };
+            let found = bends.map(|bend| {
+                let mut arm = arm();
+                arm.rest = rest;
+                arm.joints[2].turn = rest;
+                // Already there, so that only the wrist turns.
+                arm.reach(Pose { at: Vec3::X * 1.9999, turn: bend * rest }, 0., &hand).unwrap().problems
+            });
+            assert!(found[0].is_empty(), "{rest}: {found:?}");
+            assert!(found[1].len() == 1 && found[1][0].contains("wrist deviation of"), "{rest}: {found:?}");
+        }
     }
 
     #[test]

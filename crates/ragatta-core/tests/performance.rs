@@ -374,5 +374,34 @@ fn a_prop_is_one_other_placement_with_one_holder() {
     bad(hold("cup"), hold("cup"), "held by both");
     bad(hold("cup"), json!({"sockets": [{"joint": "x", "placementId": "cup"}]}), "socketed to both");
     bad(hold("b"), hold("a"), "cycle");
+    // An edit of the score alone is checked against the scene as well.
+    let (state, _) = reconcile(&load(hold("cup"), json!({})).unwrap(), Diff::SetScore { scene_id: "S".into(), placement_id: "b".into(), score: None }).unwrap();
+    for (id, prop, reason) in [("a", "a", "its own placement"), ("a", "mug", "not in the scene"), ("b", "cup", "held by both"), ("cup", "a", "cycle")] {
+        let score = serde_json::from_value(hold(prop)["score"].clone()).unwrap();
+        let found = reconcile(&state, Diff::SetScore { scene_id: "S".into(), placement_id: id.into(), score }).unwrap_err().to_string();
+        assert!(found.contains(reason), "{found}");
+    }
+    // A copy has the score, but not the prop, which stays with the first one.
+    let scene = state.active_scene().unwrap();
+    let copy = scene.placement_copy(&scene.placements["a"], "a2".into());
+    assert_eq!((copy.score.as_ref().unwrap().prop.as_ref(), &copy.score.as_ref().unwrap().data), (None, &grip));
+    assert_eq!(scene.placements["a"].score.as_ref().unwrap().prop.as_deref(), Some("cup"));
+    reconcile(&state, Diff::AddPlacement { scene_id: "S".into(), placement: copy }).unwrap();
     bad(json!({"score": {"data": {"tracks": {"happy": [[0, 1]]}}, "prop": "cup"}}), json!({}), "prop needs a grip");
+}
+
+#[test]
+fn a_full_grip_leaves_nothing_of_an_older_gesture() {
+    use glam::Quat;
+    use ragatta_core::performance::Hands;
+    let grip = json!({"path": "a.glb", "half": [0.02, 0.02, 0.2], "L": [0, 0, 0], "position": [0, 1, 0]});
+    let base = |digit: usize, gesture: &str, closed: f32| {
+        let s = score(&json!({"version": 2, "grip": grip, "tracks": {"gripL": [[0, closed]], gesture: [[0, 1]]}}));
+        let hands = Hands::default();
+        s.digits(&hands, 0., Quat::IDENTITY).finger([0, digit, 0], "joint", Quat::from_rotation_x(0.2), Quat::IDENTITY)
+    };
+    for (digit, gesture) in [(1, "victoryL"), (2, "victoryL"), (0, "pinchL")] {
+        assert!(base(digit, gesture, 1.).angle_between(base(digit, "openL", 1.)) < 1e-3, "{gesture} still spreads digit {digit}");
+        assert!(base(digit, gesture, 0.).angle_between(base(digit, "openL", 0.)) > 0.1, "{gesture} shows without a grip");
+    }
 }

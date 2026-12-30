@@ -39,7 +39,7 @@ Tracks, looks and gestures count frames, and visemes count seconds. **A score al
 - **Expressions, visemes and shapes** as `tracks`. Keys are a frame and a weight. They ease from key to key, and hold before the first and after the last.
 - **`visemes`** come over `anticipation` (0.04 s) and go over 0.045 s. Of a cue and a track for one shape, the larger counts. Above 1 together, they share it. `offsetSec` shifts them and `intensity` scales them.
 - **`look`** turns eyes and head to `"camera"`, `[x, y, z]`, `{"eyes": name}`, `{"object": name}`, `{"prop": name}` or `"none"`. A name is the id of a placement, or a `name` that only one has. `"prop"` is the prop of a grip, or else what a socket on a hand holds. Hidden targets count too.
-- **`gestures`** and the older tracks such as `fistR` need finger joints in the model's tag. Fists, pinches and the like close until the skin of that hand touches.
+- **`gestures`** and the older tracks such as `fistR` need finger joints in the model's tag. In `gestures`, fists, pinches and the like close until the skin of that hand touches, if the model has the skin of a whole hand. The older tracks have fixed angles.
 - **`faceLimits`** keeps shapes from working against each other, measured on each face.
 
 An expression adds to the weights of the pose and its keys. A track for a shape itself replaces them. Joints that the score does not name stay as the pose has them. If a `lookAt` aims the head, it keeps it, and only the eyes follow the score.
@@ -83,21 +83,21 @@ The grip decides where the prop is, and the position and rotation of its placeme
 | --- | --- |
 | `path` | The prop in Il Teatrino's format. Needed, but not loaded: the placement has the model |
 | `L`, `R` | Grip point of each hand, in the middle of the handle. One hand is enough |
-| `half` or `shapes` | Half extents of the prop as one box, or a list of `box` (`half`), `cylinder`, `capsule` (`radius`, `length` along Z) and `sphere` (`radius`), each with a `position` and `rotation`. A hand holds the shape at its grip point, and its digits avoid all of them |
+| `half` or `shapes` | Half extents of the prop as one box, which each hand takes in its middle as if it went on in both directions. Or, if the ends of the prop count, a list of `box` (`half`), `cylinder`, `capsule` (`radius`, `length` along Z) and `sphere` (`radius`), each with a `position` and `rotation`. A hand holds the shape at its grip point, and its digits avoid all of them |
 | `position`, `rotation` | Place from the actor, without `carry` |
 | `holds` | A hand touches the prop from `start` to `end`, or on and on. It comes in `approach` frames before (15) and leaves in `release` frames after (10). `strength` is how far the digits close. `point` is another grip point for this hold |
-| `carry` | From each `frame` on, a hand has the prop, or it stays in the scene (`world`). The first key is at frame 0. A hand that carries it needs a hold for that whole time. The arm eases between the pose and the place where it takes or leaves the prop, in `settle` frames (10) |
+| `carry` | From each `frame` on, a hand has the prop, or it is in the scene (`world`). From a `world` key, the prop moves to the `position` of the next key, if that has one. To keep it still, repeat the place in a `world` key just before it moves. The first key is at frame 0. A hand that carries it needs a hold for that whole time. The arm eases between the pose and the place where it takes or leaves the prop, in `settle` frames (10) |
 | `meet` | In a hold: where the arm that carries the prop brings it for this hand, as `position` and `rotation` from the actor. Use it for a handoff, because an arm that hangs has the prop beside the hip |
 | `driver` | `L` or `R`: the prop is in that hand the whole time, and the hand stays with the pose. Not together with `holds` |
 
-- **Lengths are metres in the scene.** Grip points and shapes count from the point of the prop that its placement puts at `position`, and do not grow with its scale. Places in `carry` are in the scene, so a prop stays on its table while the actor walks. `position` and `meet` count from the actor and grow with it.
+- **Lengths are metres in the scene.** Grip points and `shapes` count from the point of the prop that is at its position, and do not grow with its scale. Places in `carry` are in the scene, so a prop on a table does not go along when the actor walks. `position` and `meet` count from the actor and grow with it.
 - Rotations are XYZ degrees. X is to the left of the actor and Z to the front.
 - **A handoff** is a key for one hand after a key for the other. It needs a `position` where both meet.
 - Without `holds` and `carry`, the tracks `gripL` and `gripR` move the hands to the prop. `closeL` and `closeR` set how far the digits close.
 - A hand with all five digits wraps a thin bar palm first, and lays its palm on other props. The digits close until the skin of that hand touches. Other hands close by the length of their bones.
 - The arms bend after `lookAt`, `aimAt` and `contacts`, and the prop follows before anything that hangs on it or looks at it.
 
-`frame_report` has `contacts` for each hand on its way or there: `target`, `achieved`, the distance between them (`missM`) and `outOfReach`. An arm reaches as far as it can and never breaks. `gripProblems` names wrists beyond what a wrist can do, and hands in each other.
+`frame_report` has `contacts` for each hand on its way or there, and no such field if there is none: `target`, `achieved`, the distance between them (`missM`) and `outOfReach`. An arm reaches as far as it can and never breaks. `gripProblems` names wrists beyond what a wrist can do, and hands in each other.
 
 ## Not played yet
 

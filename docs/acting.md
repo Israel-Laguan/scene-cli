@@ -37,7 +37,7 @@ Tracks, looks and gestures count frames, and visemes count seconds. **A score al
 
 - **Expressions, visemes and shapes** as `tracks`. Keys are a frame and a weight. They ease from key to key, and hold before the first and after the last.
 - **`visemes`** come over `anticipation` (0.04 s) and go over 0.045 s. Of a cue and a track for one shape, the larger counts. Above 1 together, they share it. `offsetSec` shifts them and `intensity` scales them.
-- **`look`** turns eyes and head to `"camera"`, `[x, y, z]`, `{"eyes": name}`, `{"object": name}`, `{"prop": name}` or `"none"`. A name is the id of a placement, or a `name` that only one has. `"prop"` is what a socket on a hand holds.
+- **`look`** turns eyes and head to `"camera"`, `[x, y, z]`, `{"eyes": name}`, `{"object": name}`, `{"prop": name}` or `"none"`. A name is the id of a placement, or a `name` that only one has. `"prop"` is what a socket on a hand holds. Hidden targets count too.
 - **`gestures`** and the older tracks such as `fistR` need finger joints in the model's tag.
 - **`faceLimits`** keeps shapes from working against each other, measured on each face.
 

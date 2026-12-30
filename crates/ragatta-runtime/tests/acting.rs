@@ -145,6 +145,36 @@ fn what_hangs_on_a_turned_head_is_where_eyes_and_its_own_aim_expect_it() {
 }
 
 #[test]
+fn eyes_find_a_hidden_prop_in_a_hand() {
+    let look = |at: Value| json!({"data": {"version": 3, "look": [{"frame": 0, "at": at, "head": 1}]}});
+    // The holder stands to the left of the actor. The cup is far away until the socket takes it.
+    let all = |at: Value, visible: bool, holder_visible: bool| {
+        let cup = json!({"id": "cup", "assetId": "BOX", "visible": visible, "transform": {"pos": [-9, 9, 9], "rot": [0, 0, 0], "scale": [0.1, 0.1, 0.1]}});
+        let holder = json!({"id": "b", "assetId": "F", "visible": holder_visible, "sockets": [{"joint": "hand.L", "placementId": "cup"}],
+            "transform": {"pos": [1.5, 0, 1], "rot": [0, 0, 0], "scale": [1, 1, 1]}});
+        json!({"a": {"id": "a", "assetId": "F", "score": look(at)}, "b": holder, "cup": cup})
+    };
+    let mut stage = Stage::new();
+    let mut seen = |scene_of: Value| {
+        stage.show(&scene(scene_of));
+        (ahead(&mut stage, "a"), stage.weights("a"))
+    };
+    let shown = seen(all(json!({"prop": "b"}), true, true));
+    assert!(shown.0.1.x > 0.3, "{}", shown.0.1);
+    assert_eq!(seen(all(json!({"prop": "b"}), false, true)), shown, "hidden prop");
+    assert_eq!(seen(all(json!({"prop": "b"}), false, false)), shown, "hidden prop of a hidden actor");
+    // The same for what the actor itself holds.
+    let own = |visible: bool| {
+        let mut all = all(json!("prop"), visible, true);
+        all["a"]["sockets"] = all["b"].as_object_mut().unwrap().remove("sockets").unwrap();
+        all
+    };
+    let shown = seen(own(true));
+    assert!(shown.0.1.x > 0.3, "its arms are out to the sides: {}", shown.0.1);
+    assert_eq!(seen(own(false)), shown, "own hidden prop");
+}
+
+#[test]
 fn a_thing_on_a_mouth_follows_speech() {
     let mut stage = Stage::new();
     let mut s = scene(json!({

@@ -62,9 +62,9 @@ impl Acting {
         Now { frame: frame_at(self.time_sec), phase: phase(self.seed) }
     }
 
-    /// Names that the actor looks at, at any time.
-    pub fn looks_at(&self) -> Vec<String> {
-        Score::parse(&self.data, &AnyModel).map(|s| s.targets().filter_map(Target::name).map(str::to_owned).collect()).unwrap_or_default()
+    /// What the actor looks at, at any time.
+    pub fn looks_at(&self) -> Vec<Target> {
+        Score::parse(&self.data, &AnyModel).map(|s| s.targets().cloned().collect()).unwrap_or_default()
     }
 
     /// Whether the picture changes with the camera.

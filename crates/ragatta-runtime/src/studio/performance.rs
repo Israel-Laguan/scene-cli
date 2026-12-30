@@ -34,10 +34,19 @@ pub(super) fn capture_rest(world: &mut World, root: Entity, entities: &[Entity])
     world.entity_mut(root).insert(Rest { entities: entities.to_vec(), turns });
 }
 
-/// Ids of the placements that `p`'s score looks at, at any time.
+/// Ids of the placements that `p`'s score looks at, at any time. For a prop these are the holder and all that its sockets carry,
+/// because only the loaded model says which of its sockets are on a hand.
 pub(super) fn watched(p: &Placement, all: &[Placement]) -> Vec<String> {
-    let names = p.score.as_ref().map(ragatta_core::Acting::looks_at).unwrap_or_default();
-    names.iter().filter_map(|n| named(n, all.iter())).filter(|q| q.id != p.id).map(|q| q.id.clone()).collect()
+    let mut ids = vec![];
+    for target in p.score.as_ref().map(ragatta_core::Acting::looks_at).unwrap_or_default() {
+        let Some(q) = (if target == Target::Prop(None) { Some(p) } else { target.name().and_then(|n| named(n, all.iter())) }) else { continue };
+        ids.push(q.id.clone());
+        if matches!(target, Target::Prop(_)) {
+            ids.extend(q.sockets.iter().map(|s| s.placement_id.clone()));
+        }
+    }
+    ids.retain(|id| *id != p.id);
+    ids
 }
 
 struct Actor {

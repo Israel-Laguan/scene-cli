@@ -20,15 +20,15 @@ fn names(doc: &gltf::Gltf, nodes: &[gltf::Node], shapes: &[String]) -> RigProfil
 fn lost(p: &Placement, target: &Target, library: &BTreeMap<AssetId, AssetDef>, all: &[Placement]) -> Option<String> {
     let holds = |q: &Placement| {
         let sockets = library.get(&q.asset_id).map(|a| &a.model_sockets).cloned().unwrap_or_default();
-        held(q, &sockets).is_some_and(|id| all.iter().any(|o| o.id == id && o.visible))
+        held(q, &sockets).is_some_and(|id| all.iter().any(|o| o.id == id))
     };
     let of = |name: &String| named(name, all.iter());
     match target {
         Target::None | Target::Camera | Target::Point(_) => None,
-        Target::Prop(None) => (!holds(p)).then(|| format!("`{}` holds nothing that shows", p.id)),
+        Target::Prop(None) => (!holds(p)).then(|| format!("`{}` holds nothing", p.id)),
         Target::Eyes(name) | Target::Prop(Some(name)) | Target::Object(name) => match of(name) {
             None => Some(format!("no single placement is `{name}`")),
-            Some(q) if matches!(target, Target::Prop(_)) => (!holds(q)).then(|| format!("`{name}` holds nothing that shows")),
+            Some(q) if matches!(target, Target::Prop(_)) => (!holds(q)).then(|| format!("`{name}` holds nothing")),
             Some(q) => (q.id == p.id).then(|| format!("`{name}` cannot look at itself")),
         },
     }

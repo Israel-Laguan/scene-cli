@@ -93,12 +93,15 @@ fn a_capture_names_what_a_score_asks_for_in_vain() {
         warnings(&svc).into_iter().filter(|w| w.contains("gaze target") && !w.contains("joints")).collect::<Vec<_>>()
     };
     update(&svc, "b", json!({"score": null})).unwrap();
-    assert_eq!(only(json!("prop")), ["scoreNotPlayed gaze target: `w` holds nothing that shows"]);
-    assert_eq!(only(json!({"prop": "b"})), ["scoreNotPlayed gaze target: `b` holds nothing that shows"]);
+    assert_eq!(only(json!("prop")), ["scoreNotPlayed gaze target: `w` holds nothing"]);
+    assert_eq!(only(json!({"prop": "b"})), ["scoreNotPlayed gaze target: `b` holds nothing"]);
     assert_eq!(only(json!({"eyes": "w"})), ["scoreNotPlayed gaze target: `w` cannot look at itself"]);
     add(&svc, json!({"id": "cup", "asset_id": "BODY"}));
     update(&svc, "b", json!({"sockets": [{"joint": "hand_r", "placementId": "cup"}]})).unwrap();
     assert!(only(json!({"prop": "b"})).is_empty() && only(json!({"object": "b"})).is_empty());
+    // A hidden prop is still where the hand is, and the renderer finds it.
+    update(&svc, "cup", json!({"visible": false})).unwrap();
+    assert!(only(json!({"prop": "b"})).is_empty());
     // What only the model can refuse has its reason here, before anything is drawn.
     update(&svc, "b", json!({"visible": false})).unwrap();
     update(&svc, "w", json!({"score": {"data": {"tracks": {"AK_25_JawOpen": [[0, 1]], "JawOpen": [[0, 1]]}}}})).unwrap();

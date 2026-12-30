@@ -494,7 +494,7 @@ pub fn thaw(state: &AppState, cut_id: &str, take: &Take) -> Result<Loaded, Recon
 
 /// The cut with only who is in shot, so that everything else comes from the scene again. Camera, beats and lights stay.
 pub fn bare(cut: &CutDef) -> CutDef {
-    let mut out = cut.clone();
+    let mut out = CutDef { post_process: None, ..cut.clone() };
     for anchor in [&mut out.start, &mut out.end] {
         anchor.placements.values_mut().for_each(|o| *o = PlacementOverride { visible: o.visible, ..Default::default() });
         anchor.placements.retain(|_, o| o.visible.is_some());

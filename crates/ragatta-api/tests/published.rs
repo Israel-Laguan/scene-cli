@@ -203,6 +203,54 @@ fn a_sequence_that_stops_can_go_on_and_never_lies() {
 }
 
 #[test]
+fn a_sequence_never_takes_a_picture_out_of_a_set() {
+    let s = Stage::new();
+    s.roll(1.0);
+    s.still(json!({"set": true, "out_path": "sequence-wide/wide-00002-pbr.png"})).unwrap();
+    let before = s.files();
+    s.roll(2.0);
+    assert_eq!(s.render(json!({})).unwrap_err().status, 409);
+    assert_eq!(s.files(), before, "it stops before the first frame");
+    // The record of a single photo goes when a frame replaces it, and not before.
+    let photo = s.still(json!({"take": true, "out_path": "x/wide-00001-pbr.png"})).unwrap();
+    let record = s.out("x/wide-00001-pbr.png.sample.json");
+    *s.painter.left.lock().unwrap() = Some(1);
+    s.render(json!({"out_dir": "x"})).unwrap_err();
+    assert!(record.is_file() && photo["take"] == 1);
+    *s.painter.left.lock().unwrap() = None;
+    s.render(json!({"out_dir": "x"})).unwrap();
+    assert!(!record.exists());
+}
+
+/// A scene that is not saved can name a picture, and a timeline beside its frames does not say the name of their folder.
+#[test]
+fn pictures_of_the_open_scene_and_of_a_timeline_beside_them_are_used() {
+    let s = Stage::new();
+    s.still(json!({"set": true, "out_path": "sets/cloth.png"})).unwrap();
+    assert_eq!(s.clean().len(), 1);
+    s.svc.update_placement("actor".into(), req(json!({"material_overrides": {"color": s.out("sets/cloth.png")}}))).unwrap();
+    assert!(s.clean().is_empty(), "the scene was not saved since");
+    s.roll(1.0);
+    s.render(json!({"out_dir": "archive"})).unwrap();
+    s.svc.export_otio(req(json!({"out_path": "archive/film.otio", "pass": "pbr", "sequence_dirs": ["archive"]}))).unwrap();
+    let film = std::fs::read_to_string(s.out("archive/film.otio")).unwrap();
+    assert!(film.contains("\"./\"") && !film.contains("archive"), "{film}");
+    std::thread::sleep(std::time::Duration::from_millis(15));
+    s.roll(2.0);
+    s.render(json!({"out_dir": "new"})).unwrap();
+    assert!(s.clean().is_empty());
+    // One that was thrown away before the timeline came is not deleted either.
+    let away = s.dir.path().join("film.otio");
+    std::fs::rename(s.out("archive/film.otio"), &away).unwrap();
+    let code = s.svc.clean_files(CleanFilesReq::default()).unwrap()["confirm"].clone();
+    s.svc.clean_files(req(json!({"confirm": code}))).unwrap();
+    std::fs::create_dir_all(s.out("archive")).unwrap();
+    std::fs::rename(&away, s.out("archive/film.otio")).unwrap();
+    let trash = s.svc.empty_trash(EmptyTrashReq::default()).unwrap();
+    assert_eq!((trash["trash"].as_array().unwrap().len(), trash["usedAgain"].as_array().unwrap().len()), (0, 1));
+}
+
+#[test]
 fn only_pictures_that_nothing_names_are_unused() {
     let s = Stage::new();
     s.still(json!({"take": true})).unwrap();

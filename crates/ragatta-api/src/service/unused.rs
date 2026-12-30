@@ -90,12 +90,16 @@ fn walk(root: &Path, links: bool, skip: impl Fn(&Path) -> bool) -> Result<Vec<Pa
     Ok(files)
 }
 
-/// The text of all scenes and timelines. A picture that one of them names is used.
-struct Mentions(Vec<String>);
+/// The text of all scenes and timelines, and the folders that paths in them lead to. A picture that one of them names is used.
+#[derive(Default)]
+struct Mentions {
+    texts: Vec<String>,
+    folders: BTreeSet<PathBuf>,
+}
 
 impl Mentions {
     fn read(dirs: &BTreeSet<PathBuf>) -> Result<Self, ApiError> {
-        let mut texts = vec![];
+        let mut out = Self::default();
         for dir in dirs {
             let skip = |p: &Path| [".git", "target", "node_modules", TRASH].contains(&title(p).as_str());
             for path in walk(dir, true, skip)? {
@@ -105,20 +109,55 @@ impl Mentions {
                     continue;
                 }
                 let bytes = fs::read(&path).map_err(|e| unreadable(&path, &e))?;
-                let text = String::from_utf8_lossy(&bytes).into_owned();
-                // JSON can write any sign as a number, and links in it can do so in their own way.
-                let plain = serde_json::from_str::<Value>(&text).map(|v| v.to_string()).unwrap_or_default();
-                let links = without_percent(&plain);
-                texts.extend([text, plain, links].map(|t| t.to_lowercase()));
+                out.add(&String::from_utf8_lossy(&bytes), path.parent().unwrap_or(Path::new("")));
             }
         }
-        Ok(Self(texts))
+        Ok(out)
+    }
+
+    /// `dir` is where relative paths in the text start.
+    fn add(&mut self, text: &str, dir: &Path) {
+        // JSON can write any sign as a number, and links in it can do so in their own way.
+        let value = serde_json::from_str::<Value>(text).unwrap_or_default();
+        let plain = value.to_string();
+        let links = without_percent(&plain);
+        self.texts.extend([text, &plain, &links].map(str::to_lowercase));
+        self.follow(&value, &fs::canonicalize(dir).unwrap_or_else(|_| dir.to_owned()));
+    }
+
+    /// The folder of every path in a document. A timeline beside its frames only calls it `./`.
+    fn follow(&mut self, value: &Value, dir: &Path) {
+        match value {
+            Value::Array(all) => all.iter().for_each(|v| self.follow(v, dir)),
+            Value::Object(all) => all.values().for_each(|v| self.follow(v, dir)),
+            Value::String(s) if s.contains('/') || s.to_lowercase().ends_with(".png") => {
+                let s = without_percent(s);
+                let to = plain_path(&dir.join(s.strip_prefix("file://").unwrap_or(&s)));
+                let to = fs::canonicalize(&to).unwrap_or(to);
+                // A picture stands for its folder.
+                let folder = if to.extension().is_some() { to.parent().map(Path::to_owned) } else { None };
+                self.folders.extend(folder.into_iter().chain([to]));
+            }
+            _ => {}
+        }
     }
 
     /// Whether one has this name in it. A longer name with it inside counts too.
     fn has(&self, name: &str) -> bool {
-        name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)) || self.0.iter().any(|t| t.contains(&name.to_lowercase()))
+        name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)) || self.texts.iter().any(|t| t.contains(&name.to_lowercase()))
     }
+}
+
+/// The path without `.` and `..`. The files do not have to be there.
+fn plain_path(path: &Path) -> PathBuf {
+    path.components().fold(PathBuf::new(), |mut out, part| {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => _ = out.pop(),
+            _ => out.push(part),
+        }
+        out
+    })
 }
 
 fn without_percent(text: &str) -> String {
@@ -199,11 +238,17 @@ struct Uses {
     /// What the cuts and their takes show now.
     prints: BTreeSet<String>,
     mentions: Mentions,
+    /// The output directory, without links.
+    out: PathBuf,
 }
 
 impl Uses {
     fn named(&self, thing: &Thing) -> bool {
-        thing.titles.iter().any(|t| self.photos.contains(&t.to_lowercase()) || self.mentions.has(t))
+        // A thing in the trash is looked for where it was.
+        let path = fs::canonicalize(&thing.path).unwrap_or_else(|_| thing.path.clone());
+        let home = path.strip_prefix(self.out.join(TRASH)).ok().map(|p| self.out.join(p.components().skip(1).collect::<PathBuf>())).unwrap_or(path);
+        thing.sequence.is_some() && self.mentions.folders.contains(&home)
+            || thing.titles.iter().any(|t| self.photos.contains(&t.to_lowercase()) || self.mentions.has(t))
     }
 
     /// Why nothing needs a thing, among all of them. None if something does, or could.
@@ -264,7 +309,12 @@ impl Service {
         for cut in &scene.cuts {
             prints.insert(take::freeze(&state, &cut.id).map_err(rejected)?.print);
         }
-        Ok(Uses { scene: scene.id.clone(), photos, prints, mentions: Mentions::read(&dirs)? })
+        let mut mentions = Mentions::read(&dirs)?;
+        // What is not saved yet counts as well. The takes are above.
+        let live = json!({"scene": ragatta_core::SceneDoc { takes: BTreeMap::new(), ..scene.clone() }, "library": state.library});
+        mentions.add(&live.to_string(), Path::new(file).parent().unwrap_or(Path::new("")));
+        let out = fs::canonicalize(&self.out_dir).unwrap_or_else(|_| self.out_dir.clone());
+        Ok(Uses { scene: scene.id.clone(), photos, prints, mentions, out })
     }
 
     /// Pictures of the open scene that nothing uses. First a list with a code. With the code, they move to `.trash`.

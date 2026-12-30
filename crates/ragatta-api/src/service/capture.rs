@@ -51,7 +51,7 @@ pub(super) fn record_id(record: &Value) -> String {
     ragatta_capture::blob::sha256_hex(rest.to_string().as_bytes())
 }
 
-fn unwritten(e: std::io::Error) -> ApiError {
+pub(super) fn unwritten(e: std::io::Error) -> ApiError {
     match e.kind() {
         std::io::ErrorKind::AlreadyExists => ApiError::new(409, "exists", e.to_string()),
         std::io::ErrorKind::IsADirectory => ApiError::bad(e.to_string()),
@@ -223,14 +223,7 @@ impl Service {
             }
             None => {
                 let path = req.out_path.clone();
-                let old = publish::check_owner(&path, false).and_then(|()| publish::withdraw(&path)).map_err(unwritten)?;
-                self.engine.capture(state, req).map_err(|error| {
-                    // The old picture is still there, and its record is still true.
-                    if let Some(record) = old {
-                        let _ = publish::write(&publish::record_path(&path), &record);
-                    }
-                    with_warnings(error.into())
-                })?
+                self.over_photo(&path, || self.engine.capture(state, req).map_err(|e| with_warnings(e.into())))?
             }
         };
         if let Some(placements) = overlay {
@@ -268,6 +261,16 @@ impl Service {
             metadata["warnings"] = Value::Array(warnings);
         }
         Ok((metadata, png))
+    }
+
+    /// Draws a picture where another one with a record can be. That record goes first, and comes back if the picture stays.
+    pub(super) fn over_photo<T>(&self, path: &Path, draw: impl FnOnce() -> Result<T, ApiError>) -> Result<T, ApiError> {
+        let old = publish::withdraw(path).map_err(unwritten)?;
+        draw().inspect_err(|_| {
+            if let Some(record) = old {
+                let _ = publish::write(&publish::record_path(path), &record);
+            }
+        })
     }
 
     /// Draws one picture or a set beside its final place, and puts all of it there with a record. The caller holds `capture_write`.

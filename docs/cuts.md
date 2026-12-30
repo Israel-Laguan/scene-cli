@@ -138,7 +138,7 @@ Undo does not reach the disk, so photos stay when their take is gone. `clean_fil
 
 The first call lists them with a code. The call with that code moves them to `.trash` in the output directory. `empty_trash` deletes them in the same two steps.
 
-**In doubt a file counts as used.** Only pictures with a record of this scene count, and only if they are as they were written. That leaves out plain photos and everything from before there were records. A name in any scene or `.otio` file beside the scene file, in the output directory or in `scene_dirs` keeps a picture. The scene has to be saved. If one of these folders cannot be read, nothing is moved. What a take or a file names again is never deleted, and `usedAgain` lists it.
+**In doubt a file counts as used.** Only pictures with a record of this scene count, and only if they are as they were written. That leaves out plain photos and everything from before there were records. A name in the open scene, or in any scene or `.otio` file beside the scene file, in the output directory or in `scene_dirs` keeps a picture. So does a path in a timeline that leads to the folder of a sequence. The scene has to be saved. If one of these folders cannot be read, nothing is moved. What a take or a file names again is never deleted, and `usedAgain` lists it.
 
 ## Coming from Il Teatrino
 

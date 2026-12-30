@@ -206,10 +206,11 @@ fn a_comparison_names_each_setting_once() {
 fn starting_from_the_scene_keeps_the_camera_and_who_is_in_shot() {
     let s = change(
         &base(),
-        json!({"both": {"camera": {"rollDeg": 1}, "placements": {"pl_subject": {"transform": {"pos": [1, 0, 0]}}, "pl_observer": {"visible": false, "transform": {}}}}}),
+        json!({"postProcess": {"preset": "portrait"}, "both": {"camera": {"rollDeg": 1}, "placements": {"pl_subject": {"transform": {"pos": [1, 0, 0]}}, "pl_observer": {"visible": false, "transform": {}}}}}),
     );
+    assert!(s.active_scene().unwrap().cut_named(CUT).unwrap().post_process.is_some());
     let cut = bare(s.active_scene().unwrap().cut_named(CUT).unwrap());
-    assert_eq!(cut.start.camera.roll_deg, 1.0);
+    assert_eq!((cut.start.camera.roll_deg, cut.post_process), (1.0, None));
     let hidden = PlacementOverride { visible: Some(false), ..Default::default() };
     assert_eq!((cut.start.placements.get("pl_observer"), cut.end.placements.get("pl_subject").and_then(|o| o.transform.as_ref())), (Some(&hidden), None));
 }

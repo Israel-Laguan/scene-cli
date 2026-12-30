@@ -99,9 +99,8 @@ fn remove(path: &Path) -> Result<()> {
     }
 }
 
-/// Takes the record of a picture away before the picture changes, and returns it for the case that it does not change after all.
-/// Nothing else of a set may be left over.
-pub fn withdraw(picture: &Path) -> Result<Option<Vec<u8>>> {
+/// The record of a picture. An error if there are other pictures in it.
+fn own_record(picture: &Path) -> Result<Option<Vec<u8>>> {
     recover(picture)?;
     let bytes = match fs::read(record_path(picture)) {
         Ok(bytes) => bytes,
@@ -112,8 +111,23 @@ pub fn withdraw(picture: &Path) -> Result<Option<Vec<u8>>> {
     if PARTS.iter().skip(1).any(|(key, _)| !record["pictures"][key].is_null()) {
         return Err(Error::new(ErrorKind::AlreadyExists, format!("{} belongs to a set. Write the set again, or use another name", picture.display())));
     }
-    remove(&record_path(picture))?;
     Ok(Some(bytes))
+}
+
+/// Whether a single picture may be written here: over no picture of a set, the first one included.
+pub fn check_single(picture: &Path) -> Result<()> {
+    check_owner(picture, false)?;
+    own_record(picture).map(|_| ())
+}
+
+/// Takes the record of a picture away before the picture changes, and returns it for the case that it does not change after all.
+pub fn withdraw(picture: &Path) -> Result<Option<Vec<u8>>> {
+    check_owner(picture, false)?;
+    let record = own_record(picture)?;
+    if record.is_some() {
+        remove(&record_path(picture))?;
+    }
+    Ok(record)
 }
 
 /// Writes one file whole or not at all. Whoever reads it meanwhile gets the old one.

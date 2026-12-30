@@ -3,10 +3,11 @@
 
 use super::beats::{PathScope, path_warnings};
 use super::{ApiError, ApiResult, CutAnchorReq, Service, TransformReq, anchor};
-use ragatta_core::{AppState, Diff, PlacementOverride, ReconcileError, SceneDoc};
+use ragatta_core::{Acting, AppState, Diff, PlacementOverride, PoseVariation, ReconcileError, SceneDoc};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
+use std::collections::BTreeMap;
 
 /// `visible`, `transform`, `pose_or_anim`, `anim_time_sec`, `sockets`, `look_at` and `aim_at` are set on the placement's override at that anchor; fields listed
 /// in `unset` are removed and fall back to the base placement; the override's other fields keep their value. A `transform`
@@ -31,6 +32,16 @@ pub struct SetCutOverrideReq {
     pub aim_at: Option<Option<ragatta_core::AimAt>>,
     /// Morph target weights `{ name: weight }` at this anchor; `{}` clears base weights here. Interpolated linearly across cuts.
     pub morph_weights: Option<std::collections::BTreeMap<String, f32>>,
+    /// Silent acting at this anchor, in the shape of update_placement; `null` for none here.
+    #[serde(default, deserialize_with = "super::present")]
+    pub score: Option<Option<Acting>>,
+    /// Pose variation at this anchor; `null` for none of its own here.
+    #[serde(default, deserialize_with = "super::present")]
+    pub pose_variation: Option<Option<PoseVariation>>,
+    /// Material slots at this anchor. Other slots keep the values of the placement. `{}` is refused: use unset.
+    pub material_overrides: Option<BTreeMap<String, String>>,
+    /// Assembly slots at this anchor. Other slots keep the choices of the placement.
+    pub assembly_choices: Option<BTreeMap<String, String>>,
     /// Fields to remove from this anchor's override, so they fall back to the base placement. Cannot also be set here.
     #[serde(default)]
     pub unset: Vec<OverrideField>,
@@ -50,6 +61,10 @@ pub enum OverrideField {
     LookAt,
     AimAt,
     MorphWeights,
+    Score,
+    PoseVariation,
+    MaterialOverrides,
+    AssemblyChoices,
 }
 
 /// An override's `anim_time_sec` must sample a clip that its selection (else the base placement's) plays.
@@ -153,7 +168,11 @@ impl Service {
 
     pub fn set_cut_override(&self, cut_id: String, placement_id: String, r: SetCutOverrideReq) -> ApiResult {
         let anchor = anchor(&r.at.anchor)?;
-        let sets_rig = r.sockets.is_some() || r.look_at.is_some() || r.aim_at.is_some();
+        let sets_rig = r.sockets.is_some() || r.look_at.is_some() || r.aim_at.is_some() || r.score.is_some();
+        let sets_look = r.pose_variation.is_some() || r.material_overrides.is_some() || r.assembly_choices.is_some();
+        if !r.clear && [&r.material_overrides, &r.assembly_choices].into_iter().flatten().any(BTreeMap::is_empty) {
+            return Err(ApiError::bad("name at least one slot, or remove the field with unset"));
+        }
         if !r.clear
             && r.visible.is_none()
             && r.transform.is_none()
@@ -161,10 +180,11 @@ impl Service {
             && r.anim_time_sec.is_none()
             && r.morph_weights.is_none()
             && !sets_rig
+            && !sets_look
             && r.unset.is_empty()
         {
             return Err(ApiError::bad(
-                "give visible, transform, pose_or_anim, anim_time_sec, morph_weights, sockets, look_at and/or aim_at to set, unset to remove fields, or clear=true to remove the override",
+                "give visible, transform, pose_or_anim, anim_time_sec, morph_weights, sockets, look_at, aim_at, score, pose_variation, material_overrides and/or assembly_choices to set, unset to remove fields, or clear=true to remove the override",
             ));
         }
         let set = [
@@ -176,6 +196,10 @@ impl Service {
             (OverrideField::LookAt, r.look_at.is_some()),
             (OverrideField::AimAt, r.aim_at.is_some()),
             (OverrideField::MorphWeights, r.morph_weights.is_some()),
+            (OverrideField::Score, r.score.is_some()),
+            (OverrideField::PoseVariation, r.pose_variation.is_some()),
+            (OverrideField::MaterialOverrides, r.material_overrides.is_some()),
+            (OverrideField::AssemblyChoices, r.assembly_choices.is_some()),
         ];
         if let Some((field, _)) = set.iter().find(|(f, given)| !r.clear && *given && r.unset.contains(f)) {
             return Err(ApiError::bad(format!("{field:?} is both set and unset")));
@@ -205,6 +229,10 @@ impl Service {
                 aim_at: r.aim_at.or(old.aim_at.filter(|_| keep(OverrideField::AimAt))),
                 contacts: old.contacts,
                 morph_weights: r.morph_weights.or(old.morph_weights.filter(|_| keep(OverrideField::MorphWeights))),
+                score: r.score.or(old.score.filter(|_| keep(OverrideField::Score))),
+                pose_variation: r.pose_variation.or(old.pose_variation.filter(|_| keep(OverrideField::PoseVariation))),
+                material_overrides: r.material_overrides.or(old.material_overrides.filter(|_| keep(OverrideField::MaterialOverrides))),
+                assembly_choices: r.assembly_choices.or(old.assembly_choices.filter(|_| keep(OverrideField::AssemblyChoices))),
             };
             // Validate the merged result, so an unset selection or an unset frozen pose is judged by what remains.
             if changes_sample {

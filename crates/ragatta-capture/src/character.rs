@@ -101,6 +101,32 @@ pub fn libraries(paths: &[PathBuf]) -> Result<LibraryDoc, String> {
     Ok(all)
 }
 
+/// A frame from `state_at` with the clothes that its cut chooses. What the live scene wears was compiled for the selected cut.
+pub fn dress(mut at: AppState, blobs: &BlobStore) -> Result<AppState, ReconcileError> {
+    let chooses = |scene: &ragatta_core::SceneDoc| {
+        scene.cuts.iter().flat_map(|c| [&c.start, &c.end]).flat_map(|a| a.placements.values()).any(|o| o.assembly_choices.is_some())
+    };
+    if at.active_scene().is_some_and(chooses) {
+        prepare(&mut at, blobs)?;
+    }
+    Ok(at)
+}
+
+/// The libraries, and the models that were imported earlier into this blob directory, as far as the scene uses them and no library has
+/// them. So `photo`, `cuts` and `sequence` find what an agent imported.
+pub fn libraries_for(paths: &[PathBuf], blob_dir: &Path, scene: &ragatta_core::SceneDoc) -> Result<LibraryDoc, String> {
+    let mut all = libraries(paths)?;
+    // Every character of a library is checked against its model, also one that the scene does not use.
+    let characters = scene.character_overrides.values().chain(&all.characters).map(|c| &c.asset_id);
+    let mut missing: BTreeSet<String> = scene.placements.values().map(|p| &p.asset_id).chain(characters).cloned().collect();
+    missing.retain(|id| !all.assets.iter().any(|a| a.id == *id));
+    if !missing.is_empty() {
+        let imported = rebake::load_generated_library(blob_dir).map_err(|e| e.to_string())?;
+        all.assets.extend(imported.into_iter().filter(|a| missing.contains(&a.id)));
+    }
+    Ok(all)
+}
+
 /// Prepare only the active scene. Cache artifact paths never become authored asset IDs.
 pub fn prepare(state: &mut AppState, blobs: &BlobStore) -> Result<(), ReconcileError> {
     let mut compiled = BTreeMap::new();
@@ -164,6 +190,36 @@ mod tests {
             assert!(libraries(&paths).unwrap().assets[0].rig_profile.is_some());
             paths.reverse();
         }
+    }
+
+    #[test]
+    fn earlier_imports_fill_only_what_the_scene_needs_and_the_libraries_lack() {
+        let dir = tempfile::tempdir().unwrap();
+        let asset =
+            |id: &str, name: &str| -> AssetDef { serde_json::from_value(serde_json::json!({"id": id, "name": name, "sourceUri": "builtin:box"})).unwrap() };
+        for (id, name) in [("A", "import"), ("B", "import"), ("C", "import")] {
+            rebake::upsert_generated_library(dir.path(), &asset(id, name)).unwrap();
+        }
+        let library = dir.path().join("library.json");
+        std::fs::write(&library, serde_json::to_string(&[asset("A", "library")]).unwrap()).unwrap();
+        let place = |id: &str| serde_json::json!({"id": id, "assetId": id});
+        let scene = |ids: &[&str]| -> ragatta_core::SceneDoc {
+            let all: BTreeMap<_, _> = ids.iter().map(|id| (*id, place(id))).collect();
+            serde_json::from_value(serde_json::json!({"schemaVersion": 2, "id": "s", "name": "s", "placements": all})).unwrap()
+        };
+        let found = |ids: &[&str]| {
+            libraries_for(std::slice::from_ref(&library), dir.path(), &scene(ids)).map(|d| d.assets.into_iter().map(|a| (a.id, a.name)).collect::<Vec<_>>())
+        };
+        let pair = |id: &str, name: &str| (id.to_string(), name.to_string());
+        assert_eq!(found(&["A", "B", "nowhere"]).unwrap(), [pair("A", "library"), pair("B", "import")]);
+        // A cast in a library can have a model that was imported.
+        let cast = dir.path().join("cast.json");
+        std::fs::write(&cast, r#"{"schemaVersion":2,"assets":[],"characters":[{"id":"guest","assetId":"C"}]}"#).unwrap();
+        assert_eq!(libraries_for(&[cast], dir.path(), &scene(&["B"])).unwrap().assets.len(), 2);
+        // A broken list of imports matters only to a scene that needs it.
+        std::fs::write(dir.path().join("generated-library.json"), "{").unwrap();
+        assert_eq!(found(&["A"]).unwrap(), [pair("A", "library")]);
+        assert!(found(&["B"]).is_err());
     }
 
     /// Il Teatrino's tag makes a model a character, and names the finger and eye joints of one with its own names.

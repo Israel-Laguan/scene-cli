@@ -34,9 +34,11 @@ impl Service {
             overlay: false,
             overlay_placements: None,
             overlay_kinds: None,
+            take: false,
             photo: CapturePhotoReq { width, height, ..Default::default() },
         };
         let (state, frame) = still.evaluate(&self.bus.state())?;
+        let state = self.dressed(state)?;
         let scene = state.active_scene().ok_or_else(|| rejected(ReconcileError::NoActiveScene))?;
         let (width, height) = (width.unwrap_or(scene.render_width), height.unwrap_or(scene.render_height));
         let placements = self.observe_frame(&state, width, height, r.include_body_landmarks)?;

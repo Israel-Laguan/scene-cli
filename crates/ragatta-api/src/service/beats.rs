@@ -53,7 +53,7 @@ pub(super) fn path_warnings(scene: &SceneDoc, cut: &CutDef, scope: PathScope<'_>
     warnings
 }
 
-/// Action refs naming a missing action and follow beats that name a missing placement (both dormant), and follows active on an anchor's frame, which replace that anchor's
+/// Action refs and object clips naming something missing and follow beats that name a missing placement (both dormant), and follows active on an anchor's frame, which replace that anchor's
 /// camera position and target when rendered. `only` limits the second check to one anchor (an edit of that anchor's camera).
 pub(super) fn ref_warnings(scene: &SceneDoc, cut: &CutDef, only: Option<CutAnchorMode>) -> Vec<Value> {
     let last = cut.duration_frames.max(1) - 1;
@@ -65,6 +65,13 @@ pub(super) fn ref_warnings(scene: &SceneDoc, cut: &CutDef, only: Option<CutAncho
         {
             warnings.push(json!({"reason":"actionMissing","cutId":cut.id,"beatId":id,"actionId":action_id,
                 "message":"action_ref is dormant: the scene has no action with this id."}));
+        }
+        if let CutBeat::Known(KnownBeat::ObjectClip { id, clip_id, placement_id, .. }) = beat
+            && only.is_none()
+            && !(scene.object_clips.contains_key(clip_id) && scene.placements.contains_key(placement_id))
+        {
+            warnings.push(json!({"reason":"objectClipMissing","cutId":cut.id,"beatId":id,"clipId":clip_id,"placementId":placement_id,
+                "message":"object_clip is dormant: the scene has no such clip or placement."}));
         }
         let CutBeat::Known(KnownBeat::CameraFollow { id, placement_id, look_at_placement_id, start_frame, end_frame, .. }) = beat else { continue };
         let missing: Vec<_> =

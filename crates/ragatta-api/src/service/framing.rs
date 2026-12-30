@@ -89,9 +89,11 @@ impl Service {
             overlay: false,
             overlay_placements: None,
             overlay_kinds: None,
+            take: false,
             photo: Default::default(),
         };
-        let (mut state, frame_no) = still.evaluate(&live)?;
+        let (state, frame_no) = still.evaluate(&live)?;
+        let mut state = self.dressed(state)?;
         let scene = state.active_scene().ok_or_else(|| rejected(ReconcileError::NoActiveScene))?;
         let (w, h) = (r.width.unwrap_or(scene.render_width), r.height.unwrap_or(scene.render_height));
         for id in r.targets.iter().map(|t| &t.placement_id).chain(&r.pov_placement_id) {

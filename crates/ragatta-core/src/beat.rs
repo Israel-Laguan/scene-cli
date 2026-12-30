@@ -1,8 +1,8 @@
 //! Timeline beats: effects that run over a frame range of a cut, on top of the start/end interpolation.
 //!
 //! A beat is active for `startFrame <= frame <= endFrame` (inclusive) and has no effect outside that range, so a frame outside every
-//! beat renders exactly like the same cut without beats. Six kinds are typed (`light`, `camera_shake`, `placement_path`, `particles`,
-//! `camera_follow`, `action_ref`). Any other `kind` is kept as raw JSON so a manifest written by a newer version round-trips untouched.
+//! beat renders exactly like the same cut without beats. Seven kinds are typed (`light`, `camera_shake`, `placement_path`, `particles`,
+//! `camera_follow`, `action_ref`, `object_clip`). Any other `kind` is kept as raw JSON so a manifest written by a newer version round-trips untouched.
 //!
 //! Everything here is pure and wall-clock free: camera shake is a hash of (cut seed, beat id, sample index), never a thread RNG.
 
@@ -117,6 +117,20 @@ pub enum KnownBeat {
         #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
         extra: serde_json::Map<String, Value>,
     },
+    /// Plays the scene's object clip `clipId` on a placement, from `startSec` of the clip at `startFrame`. It replaces only what the
+    /// clip has keys for, in the placement's local space. Dormant while the clip or the placement is missing.
+    #[serde(rename_all = "camelCase")]
+    ObjectClip {
+        id: String,
+        start_frame: u32,
+        end_frame: u32,
+        placement_id: String,
+        clip_id: String,
+        #[serde(default)]
+        start_sec: f32,
+        #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
+        extra: serde_json::Map<String, Value>,
+    },
 }
 
 fn d_rate() -> f32 {
@@ -132,7 +146,7 @@ fn d_white() -> String {
     "#ffffff".into()
 }
 
-const KNOWN_KINDS: [&str; 6] = ["light", "camera_shake", "placement_path", "particles", "camera_follow", "action_ref"];
+const KNOWN_KINDS: [&str; 7] = ["light", "camera_shake", "placement_path", "particles", "camera_follow", "action_ref", "object_clip"];
 
 impl CutBeat {
     pub fn id(&self) -> Option<&str> {
@@ -225,7 +239,8 @@ impl KnownBeat {
             | KnownBeat::PlacementPath { id, .. }
             | KnownBeat::Particles { id, .. }
             | KnownBeat::CameraFollow { id, .. }
-            | KnownBeat::ActionRef { id, .. } => id,
+            | KnownBeat::ActionRef { id, .. }
+            | KnownBeat::ObjectClip { id, .. } => id,
         }
     }
 
@@ -237,7 +252,8 @@ impl KnownBeat {
             | KnownBeat::PlacementPath { start_frame, end_frame, .. }
             | KnownBeat::Particles { start_frame, end_frame, .. }
             | KnownBeat::CameraFollow { start_frame, end_frame, .. }
-            | KnownBeat::ActionRef { start_frame, end_frame, .. } => (*start_frame, *end_frame),
+            | KnownBeat::ActionRef { start_frame, end_frame, .. }
+            | KnownBeat::ObjectClip { start_frame, end_frame, .. } => (*start_frame, *end_frame),
         }
     }
 
@@ -303,6 +319,11 @@ impl KnownBeat {
                     return Err(format!("beat `{id}`: actionId must not be empty"));
                 }
             }
+            KnownBeat::ObjectClip { placement_id, clip_id, start_sec, .. } => {
+                if placement_id.is_empty() || clip_id.is_empty() || !start_sec.is_finite() {
+                    return Err(format!("beat `{id}`: placementId and clipId must not be empty, and startSec finite"));
+                }
+            }
         }
         Ok(())
     }
@@ -350,8 +371,8 @@ impl KnownBeat {
                 let Some(p) = placements.get_mut(placement_id) else { return };
                 p.transform.pos = along(waypoints, f64::from(*speed_m_s) * f64::from(local) / f64::from(fps));
             }
-            // Particles: `emit` adds them. Follow and action refs need the scene (`sequence.rs`).
-            KnownBeat::Particles { .. } | KnownBeat::CameraFollow { .. } | KnownBeat::ActionRef { .. } => {}
+            // Particles: `emit` adds them. Follow, action refs and object clips need the scene (`sequence.rs`).
+            KnownBeat::Particles { .. } | KnownBeat::CameraFollow { .. } | KnownBeat::ActionRef { .. } | KnownBeat::ObjectClip { .. } => {}
         }
     }
 

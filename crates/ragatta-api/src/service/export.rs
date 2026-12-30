@@ -42,7 +42,9 @@ impl Service {
                 .chain(scene.character_overrides.values().chain(&characters).map(|c| c.asset_id.as_str()))
                 .collect();
             for placement in scene.placements.values() {
-                for (slot, path) in placement.material_overrides.iter().filter(|(_, value)| !value.starts_with('#')) {
+                let in_cuts = scene.cuts.iter().flat_map(|c| [&c.start, &c.end]).filter_map(|a| a.placements.get(&placement.id)?.material_overrides.as_ref());
+                let textures: std::collections::BTreeSet<_> = in_cuts.chain([&placement.material_overrides]).flatten().collect();
+                for (slot, path) in textures.into_iter().filter(|(_, value)| !value.starts_with('#')) {
                     unresolved.push(json!({
                         "assetId": placement.asset_id,
                         "placementId": placement.id,

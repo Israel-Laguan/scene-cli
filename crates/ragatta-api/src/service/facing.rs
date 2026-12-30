@@ -87,6 +87,7 @@ impl Service {
                     overlay: false,
                     overlay_placements: None,
                     overlay_kinds: None,
+                    take: false,
                     photo: Default::default(),
                 };
                 still.evaluate(&state)?.0.active_camera.pos

@@ -4,6 +4,7 @@
 mod agent;
 
 use clap::{Parser, Subcommand};
+use ragatta_capture::{blob::BlobStore, character::dress};
 use ragatta_core::{AppState, CutAnchorMode, Diff, History, RenderPassMode, load_libraries, load_scene_file, state_at, state_at_anchor};
 use ragatta_runtime::{CaptureEngine, CaptureRequest};
 use std::path::PathBuf;
@@ -79,6 +80,9 @@ enum Cmd {
         /// Repeat to combine libraries; an id defined twice is an error.
         #[arg(long, default_value = "assets/library.json")]
         library: Vec<PathBuf>,
+        /// Where earlier imports are remembered. A model that the scene uses and no library has comes from there.
+        #[arg(long, default_value = ".ragatta/blobs")]
+        blob_dir: PathBuf,
         #[arg(long)]
         scene: PathBuf,
         /// One or more of pbr | mask (repeat the flag); default: the scene's renderPass.
@@ -103,6 +107,9 @@ enum Cmd {
         /// Repeat to combine libraries; an id defined twice is an error.
         #[arg(long, default_value = "assets/library.json")]
         library: Vec<PathBuf>,
+        /// Where earlier imports are remembered. A model that the scene uses and no library has comes from there.
+        #[arg(long, default_value = ".ragatta/blobs")]
+        blob_dir: PathBuf,
         #[arg(long)]
         scene: PathBuf,
         /// Cut id to render.
@@ -134,6 +141,9 @@ struct PhotoArgs {
     /// Repeat to combine libraries; an id defined twice is an error.
     #[arg(long, default_value = "assets/library.json")]
     library: Vec<PathBuf>,
+    /// Where earlier imports are remembered. A model that the scene uses and no library has comes from there.
+    #[arg(long, default_value = ".ragatta/blobs")]
+    blob_dir: PathBuf,
     #[arg(long)]
     scene: PathBuf,
     /// Jump to a cut before applying camera overrides.
@@ -174,22 +184,26 @@ fn vec3(s: &str) -> Result<[f32; 3], String> {
     v.try_into().map_err(|_| "expected x,y,z".to_string())
 }
 
-/// Library + scene loaded into a fresh `AppState` through `reconcile`, plus the scene's `(fps, width, height)`.
-fn load_state(library: &[PathBuf], scene: &std::path::Path) -> Result<(AppState, (u32, u32, u32)), String> {
+/// Library + scene loaded into a fresh `AppState` through `reconcile`, plus the store that its clothes are compiled into.
+fn load_state(library: &[PathBuf], blob_dir: &std::path::Path, scene: &std::path::Path) -> Result<(AppState, BlobStore), String> {
     let mut state = AppState::default();
-    let library = ragatta_capture::character::libraries(library)?;
+    let doc = load_scene_file(scene).map_err(|e| e.to_string())?;
+    let library = ragatta_capture::character::libraries_for(library, blob_dir, &doc)?;
     for asset in library.assets {
         state = ragatta_core::reconcile(&state, Diff::ImportAsset { asset }).map_err(|e| e.to_string())?.0;
     }
     for character in library.characters {
         state = ragatta_core::reconcile(&state, Diff::ImportCharacter { character }).map_err(|e| e.to_string())?.0;
     }
-    let doc = load_scene_file(scene).map_err(|e| e.to_string())?;
-    let dims = (doc.fps, doc.render_width, doc.render_height);
     state = ragatta_core::reconcile(&state, Diff::LoadScene { scene: doc }).map_err(|e| e.to_string())?.0;
-    let blobs = ragatta_capture::blob::BlobStore::open(".ragatta/blobs").map_err(|e| e.to_string())?;
+    let blobs = BlobStore::open(blob_dir).map_err(|e| e.to_string())?;
     ragatta_capture::character::prepare(&mut state, &blobs).map_err(|e| e.to_string())?;
-    Ok((state, dims))
+    Ok((state, blobs))
+}
+
+/// The scene's `(fps, width, height)`.
+fn dims(state: &AppState) -> Result<(u32, u32, u32), String> {
+    state.active_scene().map(|s| (s.fps, s.render_width, s.render_height)).ok_or_else(|| "no active scene".into())
 }
 
 /// Ids become file names: they must be a single path component so they cannot escape the output directory.
@@ -207,8 +221,9 @@ fn parse_pass(p: &str) -> Result<RenderPassMode, String> {
 
 /// Build the `AppState` and capture request for one photo; every mutation goes through `History`.
 fn prepare(a: PhotoArgs) -> Result<(AppState, CaptureRequest, u32), String> {
-    let PhotoArgs { library, scene, cut, anchor, pos, target, focal, roll, pass, width, height, out } = a;
-    let (mut state, (fps, w, h)) = load_state(&library, &scene)?;
+    let PhotoArgs { library, blob_dir, scene, cut, anchor, pos, target, focal, roll, pass, width, height, out } = a;
+    let (mut state, blobs) = load_state(&library, &blob_dir, &scene)?;
+    let (fps, w, h) = dims(&state)?;
     let mut history = History::default();
     let mut apply = |state: &mut AppState, diff: Diff| -> Result<(), String> {
         *state = history.apply(state, diff).map_err(|e| e.to_string())?.0;
@@ -219,7 +234,7 @@ fn prepare(a: PhotoArgs) -> Result<(AppState, CaptureRequest, u32), String> {
             Anchor::Start => CutAnchorMode::Start,
             Anchor::End => CutAnchorMode::End,
         };
-        state = state_at_anchor(&state, &cut_id, anchor).map_err(|e| e.to_string())?;
+        state = state_at_anchor(&state, &cut_id, anchor).and_then(|at| dress(at, &blobs)).map_err(|e| e.to_string())?;
     }
     let mut camera = state.active_camera.clone();
     camera.pos = pos.unwrap_or(camera.pos);
@@ -239,6 +254,7 @@ fn prepare(a: PhotoArgs) -> Result<(AppState, CaptureRequest, u32), String> {
 #[allow(clippy::too_many_arguments)]
 fn run_sequence(
     library: &[PathBuf],
+    blob_dir: &std::path::Path,
     scene: &std::path::Path,
     cut: &str,
     passes: &[String],
@@ -248,7 +264,8 @@ fn run_sequence(
     software: bool,
 ) -> Result<serde_json::Value, String> {
     single_component(cut)?;
-    let (state, (fps, w, h)) = load_state(library, scene)?;
+    let (state, blobs) = load_state(library, blob_dir, scene)?;
+    let (fps, w, h) = dims(&state)?;
     let frames = state
         .active_scene()
         .and_then(|s| s.cuts.iter().find(|c| c.id == cut))
@@ -267,7 +284,7 @@ fn run_sequence(
     let engine = CaptureEngine::spawn(fps);
     let mut results = Vec::new();
     for frame in first..=last {
-        let at = match state_at(&state, cut, frame) {
+        let at = match state_at(&state, cut, frame).and_then(|at| dress(at, &blobs)) {
             Ok(at) => at,
             Err(e) => {
                 engine.shutdown();
@@ -332,13 +349,13 @@ fn run(cli: Cli) -> Result<serde_json::Value, String> {
         let assets = load_libraries(library).map_err(|e| e.to_string())?;
         return Ok(serde_json::Value::String(ragatta_core::attribution_notice(&assets)));
     }
-    if let Cmd::Sequence { library, scene, cut, passes, out_dir, from, to, width, height, software } = cli.cmd {
-        return run_sequence(&library, &scene, &cut, &passes, &out_dir, (from, to), (width, height), software);
+    if let Cmd::Sequence { library, blob_dir, scene, cut, passes, out_dir, from, to, width, height, software } = cli.cmd {
+        return run_sequence(&library, &blob_dir, &scene, &cut, &passes, &out_dir, (from, to), (width, height), software);
     }
     let mut sheet_job = None;
     let (software, jobs) = match cli.cmd {
         Cmd::Photo { args, software } => (software, vec![args]),
-        Cmd::Cuts { library, scene, passes, out_dir, width, height, software, sheet } => {
+        Cmd::Cuts { library, blob_dir, scene, passes, out_dir, width, height, software, sheet } => {
             let doc = load_scene_file(&scene).map_err(|e| e.to_string())?;
             std::fs::create_dir_all(&out_dir).map_err(|e| format!("{}: {e}", out_dir.display()))?;
             // No --pass: use the scene's own pass, named like an explicit one (never a "default" file name).
@@ -361,6 +378,8 @@ fn run(cli: Cli) -> Result<serde_json::Value, String> {
                             "photo".into(),
                             "--scene".into(),
                             scene.clone().into(),
+                            "--blob-dir".into(),
+                            blob_dir.clone().into(),
                             // `--cut=<id>` keeps ids that start with `-` from being parsed as flags.
                             format!("--cut={}", cut.id).into(),
                             "--anchor".into(),

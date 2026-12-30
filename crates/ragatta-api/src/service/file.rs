@@ -76,6 +76,11 @@ fn write(path: &Path, bytes: &[u8], replace: bool) -> Result<(), ApiError> {
     })
 }
 
+/// Writes a file of ours again, or for the first time.
+pub(super) fn replace(path: &Path, bytes: &[u8]) -> Result<(), ApiError> {
+    write(path, bytes, path.is_file())
+}
+
 impl Service {
     fn active_scene(&self) -> Result<SceneDoc, ApiError> {
         self.bus.state().active_scene().cloned().ok_or_else(|| ApiError::new(409, "noActiveScene", "load a scene first"))

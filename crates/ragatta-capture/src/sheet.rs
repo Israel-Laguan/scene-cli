@@ -86,6 +86,62 @@ pub fn write_grid(dir: &Path, rows: &[String], columns: [&str; 2], pass: &str, t
     std::fs::write(&path, html).map_err(|e| format!("{}: {e}", path.display()))
 }
 
+/// A picture of a sheet with its words. Without a picture, the tile stays empty.
+pub struct Tile {
+    pub title: String,
+    pub text: String,
+    /// The file, and the way to it from the folder of the sheet as a URL.
+    pub picture: Option<(std::path::PathBuf, String)>,
+}
+
+/// Tiles in rows, as `contact-sheet.png` and `contact-sheet.html`. Takes no pictures itself.
+pub fn write_tiles(dir: &Path, tiles: &[Tile], columns: u32, title: &str) -> Result<(), String> {
+    const WIDTH: u32 = 320;
+    let columns = columns.max(1);
+    let small = |t: &Tile| -> Result<Option<RgbaImage>, String> {
+        let Some((path, _)) = &t.picture else { return Ok(None) };
+        let picture = image::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        Ok(Some(picture.resize(WIDTH, WIDTH, imageops::FilterType::Triangle).to_rgba8()))
+    };
+    let pictures = tiles.iter().map(small).collect::<Result<Vec<_>, _>>()?;
+    // All tiles are as high as the highest picture. Without any picture, they are as wide as a film.
+    let high = pictures.iter().flatten().map(RgbaImage::height).max().unwrap_or(WIDTH * 9 / 16);
+    let rows = (tiles.len() as u32).div_ceil(columns);
+    let (step_x, step_y) = (WIDTH + GAP, high + GAP);
+    let mut sheet = RgbaImage::from_pixel(GAP + columns * step_x, GAP + rows * step_y, Rgba([24, 24, 24, 255]));
+    let empty = RgbaImage::from_pixel(WIDTH, high, Rgba([52, 52, 52, 255]));
+    for (picture, i) in pictures.iter().zip(0..) {
+        let (x, y) = (GAP + i % columns * step_x, GAP + i / columns * step_y);
+        imageops::replace(&mut sheet, &empty, x.into(), y.into());
+        if let Some(p) = picture {
+            imageops::replace(&mut sheet, p, (x + (WIDTH - p.width()) / 2).into(), (y + (high - p.height()) / 2).into());
+        }
+    }
+    let png = dir.join("contact-sheet.png");
+    sheet.save(&png).map_err(|e| format!("{}: {e}", png.display()))?;
+    let mut html = format!(
+        "<!doctype html><meta charset=utf-8><title>{}</title>\n<style>body{{background:#181818;color:#ddd;font:14px sans-serif;display:grid;gap:8px;grid-template-columns:repeat({columns},{WIDTH}px)}}img,i{{display:block;width:{WIDTH}px}}i{{height:{high}px;background:#343434}}</style>\n",
+        esc(title)
+    );
+    for t in tiles {
+        let (title, text) = (esc(&t.title), esc(&t.text));
+        let picture = t.picture.as_ref().map_or("<i></i>".into(), |(_, url)| format!("<a href=\"{0}\"><img src=\"{0}\" alt=\"{title}\"></a>", esc(url)));
+        html += &format!("<div>{picture}<b>{title}</b><br>{text}</div>\n");
+    }
+    let path = dir.join("contact-sheet.html");
+    std::fs::write(&path, html).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Two pictures in one, at the size that they have.
+pub fn side_by_side(a: &Path, b: &Path) -> Result<RgbaImage, String> {
+    let open = |p: &Path| Ok::<_, String>(image::open(p).map_err(|e| format!("{}: {e}", p.display()))?.to_rgba8());
+    let (a, b) = (open(a)?, open(b)?);
+    let mut out = RgbaImage::from_pixel(a.width() + GAP + b.width(), a.height().max(b.height()), Rgba([24, 24, 24, 255]));
+    imageops::replace(&mut out, &a, 0, 0);
+    imageops::replace(&mut out, &b, i64::from(a.width() + GAP), 0);
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -104,6 +160,33 @@ mod tests {
         let html = std::fs::read_to_string(dir.path().join("contact-sheet.html")).unwrap();
         assert!(html.contains("./a%26b-start-pbr.png") && html.contains("<b>a&amp;b</b>") && !html.contains("a&b-"));
         assert_eq!(url_file("javascript:x#?.png"), "./javascript%3Ax%23%3F.png");
+    }
+
+    #[test]
+    fn tiles_stand_in_their_order_and_pictures_beside_each_other() {
+        let dir = tempfile::tempdir().unwrap();
+        let picture = |name: &str, size: (u32, u32), color: [u8; 4]| {
+            let path = dir.path().join(name);
+            RgbaImage::from_pixel(size.0, size.1, Rgba(color)).save(&path).unwrap();
+            path
+        };
+        let red = picture("red.png", (640, 320), [255, 0, 0, 255]);
+        let blue = picture("blue.png", (100, 200), [0, 0, 255, 255]);
+        let tile = |title: &str, p: Option<&std::path::PathBuf>| Tile {
+            title: title.into(),
+            text: "2 < 3".into(),
+            picture: p.map(|p| (p.clone(), "../a%20b.png".into())),
+        };
+        write_tiles(dir.path(), &[tile("1", Some(&red)), tile("2", None), tile("3", Some(&blue))], 2, "Takes").unwrap();
+        let sheet = image::open(dir.path().join("contact-sheet.png")).unwrap().to_rgba8();
+        // The blue one is as high as a tile can be, so all are.
+        assert_eq!(sheet.dimensions(), (2 * 328 + 8, 2 * 328 + 8));
+        let at = |x, y| sheet.get_pixel(x, y).0[..3].to_vec();
+        assert_eq!((at(8 + 160, 8 + 160), at(336 + 160, 8 + 160), at(8 + 160, 336 + 160)), (vec![255, 0, 0], vec![52, 52, 52], vec![0, 0, 255]));
+        let html = std::fs::read_to_string(dir.path().join("contact-sheet.html")).unwrap();
+        assert!(html.contains("src=\"../a%20b.png\"") && html.contains("2 &lt; 3") && html.matches("<img").count() == 2);
+        let both = side_by_side(&red, &blue).unwrap();
+        assert_eq!((both.dimensions(), both.get_pixel(700, 10).0[2]), ((640 + 8 + 100, 320), 255));
     }
 
     #[test]

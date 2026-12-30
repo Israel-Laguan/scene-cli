@@ -127,3 +127,55 @@ fn every_skin_of_a_garment_has_to_fit() {
     assert!(error.contains("inverse bind pose mismatch on joint `pelvis`"), "{error}");
     write(&|doc| two(doc, false)).unwrap();
 }
+
+/// A capturer that remembers which garment files each frame was compiled with.
+#[derive(Clone, Default)]
+struct Worn(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
+
+impl Capturer for Worn {
+    fn capture(&self, state: AppState, r: CaptureRequest) -> Result<CaptureResult, RuntimeError> {
+        let assembly = state.compiled["a"].assembly.clone().unwrap();
+        let choices = state.effective_placements().remove(0).assembly_choices;
+        self.0.lock().unwrap().push(assembly.worn("top", &choices).unwrap().0.to_owned());
+        NoFile.capture(state, r)
+    }
+    fn shutdown(&self) {}
+}
+
+/// A character is compiled with the clothes of the selected cut. Each cut still shows its own.
+#[test]
+fn a_character_wears_what_each_cut_chooses() {
+    let d = tempfile::tempdir().unwrap();
+    let worn = Worn::default();
+    let svc = Service::new(worn.clone(), d.path().join("out"), d.path().join("blobs")).unwrap();
+    let camera = json!({"pos": [0, 1, 3], "target": [0, 1, 0], "focalLengthMm": 50});
+    let cut = |id: &str, order: u32| json!({"id": id, "order": order, "name": id, "durationFrames": 2, "deterministicSeed": 0, "start": {"camera": camera}, "end": {"camera": camera}});
+    let scene = json!({"schemaVersion": 2, "id": "s", "name": "s", "cuts": [cut("c", 1), cut("d", 2)]});
+    svc.load_scene(LoadSceneReq { path: None, scene: Some(scene) }).unwrap();
+    let file = |name: &str, model: Model| model.write(&d.path().join(format!("{name}.gltf")));
+    import(&svc, "BODY", &file("body", body::body()));
+    add(&svc, json!({"id": "a", "asset_id": "BODY"}));
+    let (tunic, vest) = (file("tunic", garment("top", "tunic", &["torso"])), file("vest", garment("top", "vest", &[])));
+    fit(&svc, &[&tunic, &vest], "CC0-1.0").unwrap();
+    svc.upsert_character(serde_json::from_value(json!({"id": "guest", "assetId": "BODY", "proportions": {"height": 1.1}})).unwrap()).unwrap();
+    svc.set_placement_character("a".into(), serde_json::from_value(json!({"character_id": "guest"})).unwrap()).unwrap();
+    let choose = |svc: &Service, anchor: &str, v: &str| {
+        let changes = json!({anchor: {"placements": {"a": {"assemblyChoices": {"top": v}}}}});
+        svc.change_cut("d".into(), serde_json::from_value(json!({"changes": changes})).unwrap()).unwrap()
+    };
+    choose(&svc, "end", "vest");
+    let still = |cut: &str, frame: u32| {
+        svc.capture_still(serde_json::from_value(json!({"cut_id": cut, "frame": frame, "out_path": "x.png"})).unwrap()).unwrap();
+        worn.0.lock().unwrap().pop().unwrap()
+    };
+    assert_eq!([still("c", 0), still("d", 0), still("d", 1)], ["tunic", "tunic", "vest"]);
+    svc.render_sequence(serde_json::from_value(json!({"cut_id": "d"})).unwrap()).unwrap();
+    assert_eq!(std::mem::take(&mut *worn.0.lock().unwrap()), ["tunic", "vest"]);
+    // Also while the other clothes are on the stage.
+    svc.switch_cut("d".into(), serde_json::from_value(json!({"anchor": "end"})).unwrap()).unwrap();
+    assert_eq!([still("c", 0), still("d", 1)], ["tunic", "vest"]);
+    // A file that only a cut needs counts as missing too.
+    std::fs::remove_file(&vest).unwrap();
+    let summary = svc.get_scene_summary().unwrap();
+    assert_eq!(summary["unresolvedDependencies"][0]["variant"], "vest", "{summary}");
+}

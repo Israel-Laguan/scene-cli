@@ -64,10 +64,13 @@ mod authoring;
 mod beats;
 mod canonical;
 mod capture;
+mod change;
+mod clips;
 mod cuts;
 mod export;
 mod facing;
 mod file;
+mod film;
 mod frame;
 mod framing;
 mod groups;
@@ -75,15 +78,19 @@ mod pose_sheet;
 mod poses;
 mod scene;
 mod sheet;
+mod takes;
 pub use actions::UpsertActionReq;
 pub use assembly::{FitGarmentsReq, SetAssemblyChoiceReq, SetLicenseAllowlistReq};
 pub use authoring::*;
 pub use canonical::{CheckCanonicalFkReq, ImportCanonicalClipReq, RebakeCharacterReq, SetPlacementAssetReq, UpsertCanonicalPoseReq};
 pub use capture::CaptureStillReq;
 pub(crate) use capture::Shot;
+pub use change::{ChangeCutReq, SpreadCutReq};
+pub use clips::UpsertObjectClipReq;
 pub use cuts::{BulkCutOverrideReq, OverrideField, SetCutOverrideReq};
 pub use facing::{FaceCameraReq, FacePlacementReq, FaceScope};
 pub use file::{ReloadSceneReq, SaveSceneReq};
+pub use film::{ExportOtioReq, LabelCutReq, ListCutsReq, MoveCutReq, NoteCutReq, SearchScenesReq};
 pub use frame::FrameReportReq;
 pub use framing::{FrameCutReq, FrameTarget};
 pub use groups::{RemoveGroupReq, RemovePlacementsReq, UpsertGroupReq};
@@ -91,6 +98,7 @@ pub use pose_sheet::PoseTestSheetReq;
 pub use poses::UpsertPoseReq;
 pub use scene::InspectSceneReq;
 pub use sheet::ContactSheetReq;
+pub use takes::{CompareTakesReq, InspectTakeReq, LoadTakeReq, MarkTakeReq};
 
 pub type ApiResult = Result<Value, ApiError>;
 
@@ -288,6 +296,8 @@ pub struct SetCameraReq {
     pub pos: [f32; 3],
     pub target: [f32; 3],
     pub focal_length_mm: Option<f32>,
+    /// Vertical field of view in degrees, instead of focal_length_mm.
+    pub vertical_fov_deg: Option<f32>,
     pub roll_deg: Option<f32>,
     pub sensor_height_mm: Option<f32>,
     /// pbr | cel | depth | mask
@@ -334,6 +344,10 @@ pub struct RenderSequenceReq {
     pub height: Option<u32>,
     /// Relative directory inside the server's output directory (default `sequence-<cut_id>`).
     pub out_dir: Option<String>,
+    /// Also write `<cut_id>-<pass>.sequence.json`, which says what the frames show. `export_otio` needs it. A cut can be rendered in
+    /// several calls.
+    #[serde(default)]
+    pub record: bool,
 }
 
 /// A core validation error as the same 4xx the dispatch path would give.
@@ -366,6 +380,8 @@ pub struct Service {
     capture_write: Mutex<()>,
     /// Operation statuses for scene load, capture, and agent edits (F-025).
     statuses: Mutex<ragatta_core::OperationStatusMap>,
+    /// The highest number of a take that each cut gave out, by scene and cut.
+    take_numbers: Mutex<BTreeMap<(String, String), u32>>,
 }
 
 impl Service {
@@ -382,6 +398,7 @@ impl Service {
             transition: Mutex::new(()),
             capture_write: Mutex::new(()),
             statuses: Mutex::new(ragatta_core::OperationStatusMap::new()),
+            take_numbers: Mutex::default(),
         })
     }
 
@@ -737,8 +754,12 @@ impl Service {
             let mut p = source.clone();
             state.apply_character(scene, &mut p);
             let Some(assembly) = state.library.get(&p.asset_id).and_then(|a| scene.assembly(a)) else { continue };
-            for slot in assembly.slots.keys() {
-                let Some((variant, ragatta_core::assembly::Component::Skin { source_uri, .. })) = assembly.worn(slot, &p.assembly_choices) else { continue };
+            // What it wears in some cut counts too.
+            let in_cuts = scene.cuts.iter().flat_map(|c| [&c.start, &c.end]).filter_map(|a| a.placements.get(&source.id)?.assembly_choices.clone());
+            let looks: Vec<_> =
+                std::iter::once(p.assembly_choices.clone()).chain(in_cuts.map(|own| p.assembly_choices.clone().into_iter().chain(own).collect())).collect();
+            for (slot, choices) in assembly.slots.keys().flat_map(|slot| looks.iter().map(move |l| (slot, l))) {
+                let Some((variant, ragatta_core::assembly::Component::Skin { source_uri, .. })) = assembly.worn(slot, choices) else { continue };
                 if !checked.insert((p.asset_id.clone(), slot, variant)) {
                     continue;
                 }
@@ -873,6 +894,12 @@ impl Service {
         camera.focal_length_mm = r.focal_length_mm.unwrap_or(camera.focal_length_mm);
         camera.roll_deg = r.roll_deg.unwrap_or(camera.roll_deg);
         camera.sensor_height_mm = r.sensor_height_mm.unwrap_or(camera.sensor_height_mm);
+        if let Some(angle) = r.vertical_fov_deg {
+            if r.focal_length_mm.is_some() || !(angle > 0.0 && angle < 180.0) {
+                return Err(ApiError::bad("vertical_fov_deg must be above 0 and below 180, and replaces focal_length_mm"));
+            }
+            camera.focal_length_mm = CameraDef::focal_for_fov(angle.to_radians(), camera.sensor_height_mm);
+        }
         let move_camera = Diff::SetActiveCamera { camera: camera.clone() };
         self.dispatch_locked(match pass {
             Some(pass) => Diff::Batch { diffs: vec![move_camera, Diff::SetRenderPass { pass }] },
@@ -948,6 +975,11 @@ impl Service {
         Path::new(id).file_name() == Some(id.as_ref()) && !id.contains(['\\', '\0'])
     }
 
+    /// An evaluated frame with the clothes that its cut chooses.
+    fn dressed(&self, at: AppState) -> Result<AppState, ApiError> {
+        ragatta_capture::character::dress(at, &self.blobs).map_err(rejected)
+    }
+
     /// Blocking: renders every requested frame in order through the warm engine and logs per-frame progress.
     pub fn render_sequence(&self, r: RenderSequenceReq) -> ApiResult {
         let state = self.bus.state();
@@ -983,25 +1015,54 @@ impl Service {
         }
         let rel = r.out_dir.clone().unwrap_or_else(|| format!("sequence-{}", r.cut_id));
         let dir = self.output_directory(Path::new(&rel))?;
-        let filename = |frame: u32, pass: RenderPassMode| dir.join(format!("{}-{frame:05}-{}.png", r.cut_id, pass.tag()));
+        let filename = |frame: u32, pass: RenderPassMode| dir.join(film::Record::frame_file(&r.cut_id, frame, pass));
         for frame in first..=last {
             for &pass in &passes {
                 Self::check_destination(&filename(frame, pass))?;
             }
         }
         let (w, h) = (r.width.unwrap_or(scene.render_width), r.height.unwrap_or(scene.render_height));
+        let mut records = vec![];
+        if r.record {
+            let print = take::freeze(&state, &r.cut_id).map_err(rejected)?.print;
+            let files = self.cut_files(&state, &r.cut_id)?;
+            for &pass in &passes {
+                Self::check_destination(&dir.join(film::Record::file(&r.cut_id, pass)))?;
+                let (cut_id, print, files) = (r.cut_id.clone(), print.clone(), files.clone());
+                let new = film::Record { cut_id, print, pass, fps: scene.fps, duration_frames: frames, width: w, height: h, files, frames: BTreeMap::new() };
+                records.push(new);
+            }
+        }
         let mut results = Vec::new();
         for frame in first..=last {
-            let at = state_at(&state, &r.cut_id, frame).map_err(rejected)?;
+            let at = self.dressed(state_at(&state, &r.cut_id, frame).map_err(rejected)?)?;
             for &pass in &passes {
                 let out_path = filename(frame, pass);
                 let _guard = self.capture_write.lock().unwrap();
                 let res = self.engine.capture(at.clone(), CaptureRequest { width: w, height: h, pass, out_path })?;
                 self.bus.log.push("info", "sequence frame", json!({ "cutId": r.cut_id, "frame": frame, "last": last, "path": res.path, "sha256": res.sha256 }));
+                if let Some(record) = records.iter_mut().find(|r| r.pass == pass) {
+                    record.frames.insert(frame, res.sha256.clone());
+                }
                 results.push(res);
             }
         }
-        Ok(json!({ "cutId": r.cut_id, "frames": results }))
+        let mut out = json!({ "cutId": r.cut_id, "frames": results });
+        if r.record {
+            let _guard = self.capture_write.lock().unwrap();
+            for record in &mut records {
+                // Another call can have recorded other frames in the meantime.
+                let own = std::mem::take(&mut record.frames);
+                *record = record.clone().open(&dir);
+                record.frames.extend(own);
+                let path = dir.join(film::Record::file(&r.cut_id, record.pass));
+                let failed = |e: String| ApiError::new(500, "io", format!("{}: {e}", path.display()));
+                let bytes = serde_json::to_vec_pretty(record).map_err(|e| failed(e.to_string()))?;
+                file::replace(&path, &bytes)?;
+            }
+            out["records"] = json!(records.iter().map(|r| json!({"pass": r.pass, "missingFrames": frames as usize - r.frames.len()})).collect::<Vec<_>>());
+        }
+        Ok(out)
     }
 
     pub fn get_resource_status(&self) -> ApiResult {

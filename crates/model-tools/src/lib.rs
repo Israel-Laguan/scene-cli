@@ -5,6 +5,7 @@ pub mod document;
 pub mod files;
 pub mod meshopt_view;
 pub mod motion;
+pub mod optimize;
 pub mod scene;
 
 pub type Result<T> = std::result::Result<T, String>;

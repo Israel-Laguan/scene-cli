@@ -36,6 +36,13 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo +stable clippy --locked --workspace --all-targets -- -D warnings
+      - name: Test offline motion adapters with synthetic rigs
+        working-directory: tools/import
+        run: |
+          python3 -m venv "$RUNNER_TEMP/motion"
+          source "$RUNNER_TEMP/motion/bin/activate"
+          python -m pip install -r requirements.txt
+          python -m unittest rocketbox.test_anatomy rocketbox.test_adapters
       - name: Test with software Vulkan
         shell: bash # with pipefail
         env:

@@ -95,6 +95,8 @@ fn walk(root: &Path, links: bool, skip: impl Fn(&Path) -> bool) -> Result<Vec<Pa
 struct Mentions {
     texts: Vec<String>,
     folders: BTreeSet<PathBuf>,
+    /// Models that a document names and that are not there. What pictures they use, nobody can tell.
+    missing: Vec<PathBuf>,
 }
 
 impl Mentions {
@@ -140,6 +142,21 @@ impl Mentions {
             }
             _ => {}
         }
+    }
+
+    /// A model can use a picture as its texture. No document says that, so ask every model that one names.
+    fn add_textures(&mut self) -> Result<(), ApiError> {
+        let is_model = |p: &&PathBuf| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("gltf") || e.eq_ignore_ascii_case("glb"));
+        let mut used = vec![];
+        for path in self.folders.iter().filter(is_model) {
+            if path.symlink_metadata().is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) {
+                self.missing.push(path.clone());
+                continue;
+            }
+            used.extend(ingest::gltf_dependency_paths(path).map_err(|e| unreadable(path, &e))?);
+        }
+        self.folders.extend(used.iter().map(|p| real_path(p, 8)));
+        Ok(())
     }
 
     /// Whether one has this name in it. A longer name with it inside counts too.
@@ -354,9 +371,10 @@ impl Service {
             prints.insert(take::freeze(&state, &cut.id).map_err(rejected)?.print);
         }
         let mut mentions = Mentions::read(&dirs)?;
-        // What is not saved yet counts as well. The takes are above.
-        let live = json!({"scene": ragatta_core::SceneDoc { takes: BTreeMap::new(), ..scene.clone() }, "library": state.library});
+        // What is not saved yet counts as well.
+        let live = json!({"scene": scene, "library": state.library});
         mentions.add(&live.to_string(), Path::new(file).parent().unwrap_or(Path::new("")));
+        mentions.add_textures()?;
         let out = fs::canonicalize(&self.out_dir).unwrap_or_else(|_| self.out_dir.clone());
         let drawing = self.drawing.lock().unwrap().clone();
         Ok(Uses { scene: scene.id.clone(), photos, prints, mentions, out, drawing })
@@ -373,7 +391,7 @@ impl Service {
         let found: Vec<_> = all.iter().filter_map(|t| Some((t, uses.why_unused(t, &all)?))).collect();
         let list: Vec<_> = found.iter().map(|(t, _)| (*t).clone()).collect();
         let code = code("clean", &list);
-        let mut out = json!({"unused": found.iter().map(|(t, why)| row(t, Some(why.clone()))).collect::<Vec<_>>(), "bytes": list.iter().map(bytes).sum::<u64>(), "done": false});
+        let mut out = json!({"unused": found.iter().map(|(t, why)| row(t, Some(why.clone()))).collect::<Vec<_>>(), "bytes": list.iter().map(bytes).sum::<u64>(), "missingModels": uses.mentions.missing, "done": false});
         let Some(confirm) = r.confirm else {
             out["confirm"] = json!((!list.is_empty()).then_some(code));
             return Ok(out);
@@ -464,7 +482,7 @@ impl Service {
         let code = code("empty", &list);
         let rows = |all: &[Thing]| all.iter().map(|t| row(t, None)).collect::<Vec<_>>();
         let known: usize = list.iter().chain(&again).map(|t| t.files.len()).sum();
-        let mut out = json!({"trash": rows(&list), "usedAgain": rows(&again), "otherFiles": files.len() - known, "bytes": list.iter().map(bytes).sum::<u64>(), "done": false});
+        let mut out = json!({"trash": rows(&list), "usedAgain": rows(&again), "otherFiles": files.len() - known, "missingModels": uses.mentions.missing, "bytes": list.iter().map(bytes).sum::<u64>(), "done": false});
         let Some(confirm) = r.confirm else {
             out["confirm"] = json!((!list.is_empty()).then_some(code));
             return Ok(out);

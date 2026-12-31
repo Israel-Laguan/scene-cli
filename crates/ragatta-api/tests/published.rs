@@ -51,6 +51,9 @@ fn req<T: serde::de::DeserializeOwned>(v: Value) -> T {
     serde_json::from_value(v).unwrap()
 }
 
+/// The smallest file that is a model.
+const MODEL: &str = r#"{"asset": {"version": "2.0"}}"#;
+
 struct Stage {
     svc: Service,
     dir: tempfile::TempDir,
@@ -64,7 +67,7 @@ impl Stage {
         let svc = Service::new(painter.clone(), dir.path().join("out"), dir.path().join("blobs")).unwrap();
         for id in ["TEST-CESIUMMAN", "TEST-RIGGEDFIGURE"] {
             let model = dir.path().join(format!("{id}.glb"));
-            std::fs::write(&model, "model").unwrap();
+            std::fs::write(&model, MODEL).unwrap();
             svc.dispatch(Diff::ImportAsset { asset: req(json!({"id": id, "name": id, "sourceUri": model})) }).unwrap();
         }
         let scene: Value = serde_json::from_str(include_str!("../../../docs/schemas/storyboard.example.json")).unwrap();
@@ -216,7 +219,7 @@ fn a_sequence_that_stops_can_go_on_and_never_lies() {
     assert_eq!(s.render(json!({})).unwrap_err().body["error"], "filesChanged");
     assert_eq!(record()["frames"], json!({}));
     // Also if a later frame fails, which is what the error says then.
-    std::fs::write(s.dir.path().join("TEST-CESIUMMAN.glb"), "model").unwrap();
+    std::fs::write(s.dir.path().join("TEST-CESIUMMAN.glb"), MODEL).unwrap();
     *s.painter.left.lock().unwrap() = Some(1);
     let e = s.render(json!({})).unwrap_err();
     assert_eq!((&e.body["error"], &e.body["records"]), (&json!("capture"), &json!([])));
@@ -352,6 +355,38 @@ fn a_picture_that_the_scene_shows_through_a_link_is_used() {
     wear(json!({"color": alias}));
     let trash = s.svc.empty_trash(EmptyTrashReq::default()).unwrap();
     assert_eq!((trash["trash"].as_array().unwrap().len(), trash["usedAgain"].as_array().unwrap().len()), (1, 1));
+}
+
+/// A take that is not saved yet still has the texture that it was taken with.
+#[test]
+fn a_texture_that_only_a_take_shows_is_used() {
+    let s = Stage::new();
+    s.still(json!({"set": true, "out_path": "sets/source.png"})).unwrap();
+    let wear = |color: Value| s.svc.update_placement("actor".into(), req(json!({"material_overrides": {"color": color}}))).unwrap();
+    wear(json!(s.out("sets/source.png")));
+    s.still(json!({"take": true})).unwrap();
+    wear(json!("#ffffff"));
+    assert!(s.clean().is_empty(), "{:?}", s.clean());
+}
+
+/// A model of the scene can have a picture as its texture, and only the model says so.
+#[test]
+fn a_texture_of_a_model_is_used() {
+    let s = Stage::new();
+    for name in ["albedo", "other"] {
+        s.still(json!({"set": true, "out_path": format!("assets/{name}.png")})).unwrap();
+    }
+    let model = s.out("assets/mesh.gltf");
+    std::fs::write(&model, r#"{"asset": {"version": "2.0"}, "images": [{"uri": "albedo%2Epng"}]}"#).unwrap();
+    s.svc.dispatch(Diff::ImportAsset { asset: req(json!({"id": "MESH", "name": "mesh", "sourceUri": model})) }).unwrap();
+    assert_eq!(s.clean().iter().map(|u| u.0.as_str()).collect::<Vec<_>>(), ["other.png"]);
+    // One that cannot be read could use any of them.
+    std::fs::write(&model, "{").unwrap();
+    assert_eq!(s.svc.clean_files(CleanFilesReq::default()).unwrap_err().body["error"], "unreadable");
+    // One that is gone is named, so that somebody can look for it first.
+    std::fs::remove_file(&model).unwrap();
+    let list = s.svc.clean_files(CleanFilesReq::default()).unwrap();
+    assert_eq!((list["unused"].as_array().unwrap().len(), &list["missingModels"]), (2, &json!([model.canonicalize().unwrap_or(model)])));
 }
 
 /// A name in the trash is taken. If the trash cannot be read, no name is free.

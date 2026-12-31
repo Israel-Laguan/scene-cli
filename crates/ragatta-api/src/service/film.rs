@@ -106,17 +106,22 @@ impl Record {
     pub fn is_in(&self, dir: &Path) -> bool {
         self.there(dir).is_some_and(|t| Self { frames: BTreeMap::new(), ..t } == Self { frames: BTreeMap::new(), ..self.clone() })
     }
-    /// Takes frames that are about to change out of the record in this folder, so that it never describes other pictures. Returns the
-    /// record as it was.
-    pub fn withdraw(dir: &Path, cut: &str, pass: RenderPassMode, frames: std::ops::RangeInclusive<u32>) -> Result<Option<Self>, ApiError> {
-        let path = dir.join(Self::file(cut, pass));
-        let Some(mut old) = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice::<Self>(&b).ok()) else { return Ok(None) };
-        let before = old.clone();
-        old.frames.retain(|f, _| !frames.contains(f));
-        if old != before {
-            old.write(&path)?;
+    /// Takes frames that are about to change out of the records in this folder, so that they never describe other pictures. Returns the
+    /// records as they were. All new ones are written before the first one takes its place, so a full disk changes nothing.
+    pub fn withdraw(dir: &Path, cut: &str, passes: &[RenderPassMode], frames: &std::ops::RangeInclusive<u32>) -> Result<Vec<Self>, ApiError> {
+        let (mut before, mut ready) = (vec![], vec![]);
+        for &pass in passes {
+            let path = dir.join(Self::file(cut, pass));
+            let Some(old) = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice::<Self>(&b).ok()) else { continue };
+            let mut new = old.clone();
+            new.frames.retain(|f, _| !frames.contains(f));
+            if new != old {
+                ready.push(file::Prepared::again(&path, &new.bytes()?)?);
+            }
+            before.push(old);
         }
-        Ok(Some(before))
+        ready.into_iter().try_for_each(file::Prepared::commit)?;
+        Ok(before)
     }
     /// Leaves out frames whose files somebody changed since.
     pub fn keep_true(&mut self, dir: &Path) {
@@ -130,8 +135,10 @@ impl Record {
         (!there.frames.is_empty() && !self.is_in(dir)).then_some(there)
     }
     pub fn write(&self, path: &Path) -> Result<(), ApiError> {
-        let bytes = serde_json::to_vec_pretty(self).map_err(|e| ApiError::new(500, "internal", e.to_string()))?;
-        file::replace(path, &bytes)
+        file::replace(path, &self.bytes()?)
+    }
+    fn bytes(&self) -> Result<Vec<u8>, ApiError> {
+        serde_json::to_vec_pretty(self).map_err(|e| ApiError::new(500, "internal", e.to_string()))
     }
 }
 

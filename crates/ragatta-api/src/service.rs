@@ -1067,7 +1067,7 @@ impl Service {
                 records.push(new);
             }
         }
-        let mut before = vec![];
+        let mut before;
         // Until the records are complete again.
         let _drawing = unused::Drawing::start(self, &dir);
         {
@@ -1076,9 +1076,7 @@ impl Service {
             for &(frame, pass) in &all {
                 publish::check_single(&filename(frame, pass)).map_err(capture::unwritten)?;
             }
-            for &pass in &passes {
-                before.extend(film::Record::withdraw(&dir, &r.cut_id, pass, first..=last)?);
-            }
+            before = film::Record::withdraw(&dir, &r.cut_id, &passes, &(first..=last))?;
         }
         let mut results = Vec::new();
         let mut draw = || -> Result<(), ApiError> {

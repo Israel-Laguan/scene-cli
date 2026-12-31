@@ -60,20 +60,44 @@ fn revision(path: &Path) -> Result<Option<String>, ApiError> {
 
 /// Writes beside the target and renames, so an interrupted save leaves the old file.
 fn write(path: &Path, bytes: &[u8], replace: bool) -> Result<(), ApiError> {
-    let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    let mut file = tempfile::NamedTempFile::new_in(dir).map_err(|e| io(path, e))?;
-    file.write_all(bytes).and_then(|()| file.as_file().sync_all()).map_err(|e| io(path, e))?;
-    // Temporary files are private; a scene keeps its own permissions, or gets those of any new file.
-    let permissions =
-        if replace { std::fs::metadata(path).map_err(|e| io(path, e))?.permissions() } else { std::os::unix::fs::PermissionsExt::from_mode(0o644) };
-    file.as_file().set_permissions(permissions).map_err(|e| io(path, e))?;
-    if replace { file.persist(path) } else { file.persist_noclobber(path) }.map(|_| ()).map_err(|e| {
-        if e.error.kind() == std::io::ErrorKind::AlreadyExists {
-            ApiError::new(409, "exists", format!("{} exists; load it to edit it, or save under another name", path.display()))
-        } else {
-            io(path, e.error)
-        }
-    })
+    Prepared::new(path, bytes, replace)?.commit()
+}
+
+/// A file that is written completely, but not yet in its place. Without `commit`, it goes away again.
+pub(super) struct Prepared {
+    path: PathBuf,
+    file: tempfile::NamedTempFile,
+    replace: bool,
+}
+
+impl Prepared {
+    /// For a file of ours that is there.
+    pub fn again(path: &Path, bytes: &[u8]) -> Result<Self, ApiError> {
+        Self::new(path, bytes, true)
+    }
+
+    fn new(path: &Path, bytes: &[u8], replace: bool) -> Result<Self, ApiError> {
+        let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        let mut file = tempfile::NamedTempFile::new_in(dir).map_err(|e| io(path, e))?;
+        file.write_all(bytes).and_then(|()| file.as_file().sync_all()).map_err(|e| io(path, e))?;
+        // Temporary files are private; a scene keeps its own permissions, or gets those of any new file.
+        let permissions =
+            if replace { std::fs::metadata(path).map_err(|e| io(path, e))?.permissions() } else { std::os::unix::fs::PermissionsExt::from_mode(0o644) };
+        file.as_file().set_permissions(permissions).map_err(|e| io(path, e))?;
+        Ok(Self { path: path.to_owned(), file, replace })
+    }
+
+    pub fn commit(self) -> Result<(), ApiError> {
+        let Self { path, file, replace } = self;
+        let path = path.as_path();
+        if replace { file.persist(path) } else { file.persist_noclobber(path) }.map(|_| ()).map_err(|e| {
+            if e.error.kind() == std::io::ErrorKind::AlreadyExists {
+                ApiError::new(409, "exists", format!("{} exists; load it to edit it, or save under another name", path.display()))
+            } else {
+                io(path, e.error)
+            }
+        })
+    }
 }
 
 /// Writes a file of ours again, or for the first time.

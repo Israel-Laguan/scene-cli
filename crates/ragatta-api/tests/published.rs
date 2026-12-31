@@ -389,6 +389,30 @@ fn a_texture_of_a_model_is_used() {
     assert_eq!((list["unused"].as_array().unwrap().len(), &list["missingModels"]), (2, &json!([model.canonicalize().unwrap_or(model)])));
 }
 
+/// A library beside its models names them without a folder.
+#[test]
+fn a_texture_of_a_model_beside_another_library_is_used() {
+    let s = Stage::new();
+    for name in ["albedo", "other"] {
+        s.still(json!({"set": true, "out_path": format!("assets/{name}.png")})).unwrap();
+    }
+    std::fs::write(s.out("assets/mesh.gltf"), r#"{"asset": {"version": "2.0"}, "images": [{"uri": "albedo%2Epng"}]}"#).unwrap();
+    let library = s.out("assets/library.json");
+    let throw_away = || {
+        let code = s.svc.clean_files(CleanFilesReq::default()).unwrap()["confirm"].clone();
+        s.svc.clean_files(req(json!({"confirm": code}))).unwrap();
+    };
+    let write = || std::fs::write(&library, json!({"assets": [{"id": "MESH", "sourceUri": "mesh.gltf"}]}).to_string()).unwrap();
+    write();
+    assert_eq!(s.clean().iter().map(|u| u.0.as_str()).collect::<Vec<_>>(), ["other.png"]);
+    // And in the trash, when the library comes later.
+    std::fs::remove_file(&library).unwrap();
+    throw_away();
+    write();
+    let trash = s.svc.empty_trash(EmptyTrashReq::default()).unwrap();
+    assert_eq!((trash["trash"].as_array().unwrap().len(), trash["usedAgain"].as_array().unwrap().len()), (1, 1));
+}
+
 /// A name in the trash is taken. If the trash cannot be read, no name is free.
 #[cfg(unix)]
 #[test]

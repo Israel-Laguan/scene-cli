@@ -132,7 +132,7 @@ impl Mentions {
         match value {
             Value::Array(all) => all.iter().for_each(|v| self.follow(v, dir)),
             Value::Object(all) => all.values().for_each(|v| self.follow(v, dir)),
-            Value::String(s) if s.contains('/') || s.to_lowercase().ends_with(".png") => {
+            Value::String(s) if s.contains('/') || s.to_lowercase().ends_with(".png") || is_model(Path::new(s)) => {
                 let s = without_percent(s);
                 let to = dir.join(s.strip_prefix("file://").unwrap_or(&s));
                 let to = real_path(&to, 8);
@@ -146,9 +146,8 @@ impl Mentions {
 
     /// A model can use a picture as its texture. No document says that, so ask every model that one names.
     fn add_textures(&mut self) -> Result<(), ApiError> {
-        let is_model = |p: &&PathBuf| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("gltf") || e.eq_ignore_ascii_case("glb"));
         let mut used = vec![];
-        for path in self.folders.iter().filter(is_model) {
+        for path in self.folders.iter().filter(|p| is_model(p)) {
             if path.symlink_metadata().is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) {
                 self.missing.push(path.clone());
                 continue;
@@ -163,6 +162,10 @@ impl Mentions {
     fn has(&self, name: &str) -> bool {
         name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)) || self.texts.iter().any(|t| t.contains(&name.to_lowercase()))
     }
+}
+
+fn is_model(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("gltf") || e.eq_ignore_ascii_case("glb"))
 }
 
 /// Where a path leads. After a link, `..` is somewhere else than the text says. A file that is gone still has its folder, and a link to

@@ -112,6 +112,17 @@ impl Record {
         }
         Ok(Some(before))
     }
+    /// Leaves out frames whose files somebody changed since.
+    pub fn keep_true(&mut self, dir: &Path) {
+        let (cut, pass) = (&self.cut_id, self.pass);
+        self.frames.retain(|f, sum| std::fs::read(dir.join(Self::frame_file(cut, *f, pass))).is_ok_and(|b| ragatta_capture::blob::sha256_hex(&b) == *sum));
+    }
+    /// The record in this folder with the frames that are still true, if it is about something else and has any.
+    pub fn another(&self, dir: &Path) -> Option<Self> {
+        let mut there: Self = serde_json::from_slice(&std::fs::read(dir.join(Self::file(&self.cut_id, self.pass))).ok()?).ok()?;
+        there.keep_true(dir);
+        (!there.frames.is_empty() && !self.is_in(dir)).then_some(there)
+    }
     pub fn write(&self, path: &Path) -> Result<(), ApiError> {
         let bytes = serde_json::to_vec_pretty(self).map_err(|e| ApiError::new(500, "internal", e.to_string()))?;
         file::replace(path, &bytes)

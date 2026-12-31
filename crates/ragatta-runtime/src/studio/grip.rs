@@ -1,7 +1,7 @@
 //! Brings hands to a prop, fits them to it on their own skin, and moves the prop. What a grip means is in
 //! `ragatta_core::performance::grip`. This reads the loaded model for it and writes the joints and the prop's place.
 
-use super::performance::{Rest, parent};
+use super::performance::{Rest, parent, stands};
 use super::rig::{SocketSize, global, joint};
 use super::*;
 use bevy::mesh::VertexAttributeValues;
@@ -209,7 +209,7 @@ pub(super) fn reach(world: &mut World, roots: &HashMap<String, (Entity, Placed)>
     let size = Vec3::from(placed.placement.transform.scale) * world.get::<SocketSize>(root).map_or(Vec3::ONE, |s| s.0);
     let grip = grip.for_size(size.abs().element_sum() / 3.);
     // The actor stands where its placement has its position.
-    let scene = rigid(global(world, root)).then(Pose { at: placed.pivot, turn: Quat::IDENTITY });
+    let scene = stands(world, root, placed);
     let inside = |world: &World, e: Entity| scene.inverse().then(rigid(global(world, e)));
     let limbs = [ContactLimb::LeftHand, ContactLimb::RightHand];
     let chains = limbs.map(|limb| {

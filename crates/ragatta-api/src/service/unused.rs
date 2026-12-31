@@ -132,8 +132,11 @@ impl Mentions {
             Value::Object(all) => all.values().for_each(|v| self.follow(v, dir)),
             Value::String(s) if s.contains('/') || s.to_lowercase().ends_with(".png") => {
                 let s = without_percent(s);
-                let to = plain_path(&dir.join(s.strip_prefix("file://").unwrap_or(&s)));
-                let to = fs::canonicalize(&to).unwrap_or(to);
+                let to = dir.join(s.strip_prefix("file://").unwrap_or(&s));
+                // After a link, `..` is somewhere else than the text says. A file that is gone still has its folder.
+                let real = |p: &Path| fs::canonicalize(p).ok();
+                let beside = || Some(real(to.parent()?)?.join(to.file_name()?));
+                let to = real(&to).or_else(beside).unwrap_or_else(|| plain_path(&to));
                 // A picture stands for its folder.
                 let folder = if to.extension().is_some() { to.parent().map(Path::to_owned) } else { None };
                 self.folders.extend(folder.into_iter().chain([to]));
@@ -248,7 +251,9 @@ impl Uses {
         let path = fs::canonicalize(&thing.path).unwrap_or_else(|_| thing.path.clone());
         let home = path.strip_prefix(self.out.join(TRASH)).ok().map(|p| self.out.join(p.components().skip(1).collect::<PathBuf>())).unwrap_or(path);
         thing.sequence.is_some() && self.mentions.folders.contains(&home)
-            || thing.titles.iter().any(|t| self.photos.contains(&t.to_lowercase()) || self.mentions.has(t))
+            || thing.titles.iter().any(|t| self.mentions.has(t))
+            // A photo of a take can be a frame of a sequence.
+            || thing.files.iter().any(|f| self.photos.contains(&title(&f.0).to_lowercase()))
     }
 
     /// Why nothing needs a thing, among all of them. None if something does, or could.

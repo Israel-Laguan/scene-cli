@@ -297,7 +297,7 @@ fn a_wrist_track_plays_once_with_and_without_a_grip() {
 fn an_actor_in_a_small_seat_is_fitted_at_its_size() {
     // One stands at 60 percent, and one is made that small by a socket of the model that carries it.
     let grip = bar(json!({"position": [0, 1.2, 0.32], "rotation": [0, 90, 0], "holds": [{"hand": "L", "start": 0}, {"hand": "R", "start": 0}]}));
-    let held = |seated: bool| {
+    let held = |seated: bool, pivot: [f32; 3]| {
         let size = if seated { 1. } else { 0.6 };
         let mut more = json!({"a": {"contacts": [], "transform": {"pos": ACTOR, "rot": [0, YAW, 0], "scale": [size, size, size]}}});
         if seated {
@@ -307,18 +307,23 @@ fn an_actor_in_a_small_seat_is_fitted_at_its_size() {
         let socket = json!({"joint": "head", "offsetM": [0, 0, 0], "rotDeg": [0, 0, 0], "scale": [0.6, 0.6, 0.6]});
         seat.model_sockets.insert("seat".into(), serde_json::from_value(socket).unwrap());
         let mut stage = Stage::new();
-        stage.show(&scene_with(seat, grip.clone(), more));
+        let mut state = scene_with(seat, grip.clone(), more);
+        state.library.get_mut("F").unwrap().pivot = pivot;
+        stage.show(&state);
         let bar = stage.root("bar");
         let bar = stage.matrix(bar);
         let (_, turn, _) = bar.to_scale_rotation_translation();
         let middle = bar.transform_point3(Vec3::Y * 0.5);
-        ["hand.L", "hand.R", "Bip01 L Finger12", "Bip01 R Finger02"].map(|n| {
+        ["hand.L", "hand.R", "Bip01 L Finger12", "Bip01 R Finger02", "head"].map(|n| {
             let e = stage.node("a", n);
             turn.inverse() * (stage.matrix(e).w_axis.truncate() - middle)
         })
     };
-    for (free, seated) in held(false).into_iter().zip(held(true)) {
-        assert!(free.distance(seated) < 1e-3, "{free} and {seated}");
+    // The grip counts from the point of the actor that is at its position, which shrinks with it.
+    for pivot in [[0.; 3], [0.1, 0.2, 0.]] {
+        for (free, seated) in held(false, pivot).into_iter().zip(held(true, pivot)) {
+            assert!(free.distance(seated) < 1e-3, "{pivot:?}: {free} and {seated}");
+        }
     }
 }
 

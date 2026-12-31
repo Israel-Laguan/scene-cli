@@ -1106,7 +1106,7 @@ impl Service {
             records.clear();
         }
         // The frames before a failure are whole, and a later call can add the rest.
-        let kept = if r.record { self.keep_records(&dir, frames, &mut records, false)? } else { vec![] };
+        let kept = if r.record { self.keep_records(&dir, frames, &mut records, false, drawn.is_err())? } else { vec![] };
         if !r.record {
             // Frames that came out the same are still what the record says.
             let same = |o: &film::Record, f: &u32, sum: &String| results.iter().any(|r| r.pass == o.pass && r.path == filename(*f, o.pass) && r.sha256 == *sum);
@@ -1114,7 +1114,7 @@ impl Service {
                 let all = old.clone();
                 old.frames.retain(|f, sum| same(&all, f, sum));
             }
-            self.keep_records(&dir, frames, &mut before, true)?;
+            self.keep_records(&dir, frames, &mut before, true, false)?;
         }
         if let Err(mut e) = drawn {
             e.body["framesWritten"] = json!(results.len());
@@ -1128,13 +1128,20 @@ impl Service {
         Ok(out)
     }
 
-    /// Adds new frames to the records in a folder. `old` ones only go back to a record about the same.
-    fn keep_records(&self, dir: &Path, frames: u32, records: &mut Vec<film::Record>, old: bool) -> Result<Vec<Value>, ApiError> {
+    /// Adds new frames to the records in a folder. `old` ones only go back to a record about the same. Those of a call that `stopped`
+    /// do not take the place of another record.
+    fn keep_records(&self, dir: &Path, frames: u32, records: &mut Vec<film::Record>, old: bool, stopped: bool) -> Result<Vec<Value>, ApiError> {
         let _guard = self.capture_write.lock().unwrap();
         // Another call can have started a new record meanwhile.
         records.retain(|r| !old || r.is_in(dir));
+        // Or have drawn over our frames.
+        records.iter_mut().for_each(|r| r.keep_true(dir));
         let mut out = vec![];
         for record in records.iter_mut().filter(|r| !r.frames.is_empty()) {
+            if stopped && let Some(other) = record.another(dir) {
+                other.write(&dir.join(film::Record::file(&other.cut_id, other.pass)))?;
+                continue;
+            }
             // Another call can have recorded other frames in the meantime.
             let own = std::mem::take(&mut record.frames);
             *record = record.clone().open(dir);

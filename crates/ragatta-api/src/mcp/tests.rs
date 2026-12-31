@@ -259,7 +259,7 @@ fn every_operator_of_the_editor_has_a_row() {
             "{line}"
         );
         // A word with an underscore is a tool, or a parameter or place that is listed here.
-        let snake = |w: &&String| w.contains('_') && w.chars().all(|c| c.is_ascii_lowercase() || c == '_');
+        let snake = |w: &&String| w.contains('_') && w.chars().all(|c| c.is_ascii_alphabetic() || c == '_');
         for word in words(cells[1]).iter().filter(snake) {
             assert!(tools.contains(word) || OTHER.contains(&word.as_str()), "{word} is no tool");
         }

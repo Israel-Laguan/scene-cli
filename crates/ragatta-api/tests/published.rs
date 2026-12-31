@@ -12,11 +12,22 @@ use std::sync::{Arc, Mutex};
 struct Painter {
     left: Arc<Mutex<Option<u32>>>,
     touches: Arc<Mutex<Option<PathBuf>>>,
+    /// Files that somebody else brings from one folder to another when the pictures run out.
+    brings: Arc<Mutex<Option<[PathBuf; 2]>>>,
 }
 impl Capturer for Painter {
     fn capture(&self, state: AppState, r: CaptureRequest) -> Result<CaptureResult, RuntimeError> {
         if let Some(left) = &mut *self.left.lock().unwrap() {
-            *left = left.checked_sub(1).ok_or_else(|| RuntimeError::Timeout("a model".into()))?;
+            let Some(less) = left.checked_sub(1) else {
+                if let Some([from, to]) = &*self.brings.lock().unwrap() {
+                    for file in std::fs::read_dir(from)? {
+                        let file = file?;
+                        std::fs::copy(file.path(), to.join(file.file_name()))?;
+                    }
+                }
+                return Err(RuntimeError::Timeout("a model".into()));
+            };
+            *left = less;
         }
         if let Some(path) = &*self.touches.lock().unwrap() {
             std::fs::write(path, "another model")?;
@@ -209,6 +220,67 @@ fn a_sequence_that_stops_can_go_on_and_never_lies() {
     let e = s.render(json!({})).unwrap_err();
     assert_eq!((&e.body["error"], &e.body["records"]), (&json!("capture"), &json!([])));
     assert_eq!(record()["frames"], json!({}));
+}
+
+/// Two calls can draw into one folder. The one that fails must not take away what the other one finished.
+#[test]
+fn a_sequence_that_stops_leaves_the_record_of_another_call() {
+    let s = Stage::new();
+    s.roll(1.0);
+    s.render(json!({"out_dir": "other", "width": 32})).unwrap();
+    *s.painter.left.lock().unwrap() = Some(1);
+    *s.painter.brings.lock().unwrap() = Some([s.out("other"), s.out("x")]);
+    let e = s.render(json!({"out_dir": "x"})).unwrap_err();
+    assert_eq!((&e.body["framesWritten"], &e.body["records"]), (&json!(1), &json!([])));
+    let name = "wide-pbr.sequence.json";
+    assert_eq!(std::fs::read(s.out("x").join(name)).unwrap(), std::fs::read(s.out("other").join(name)).unwrap());
+    // With the same size and another picture, only frames that are still ours get into a record.
+    let same = Stage::new();
+    same.roll(1.0);
+    std::fs::create_dir_all(same.out("other")).unwrap();
+    std::fs::write(same.out("other/wide-00000-pbr.png"), "another picture").unwrap();
+    *same.painter.left.lock().unwrap() = Some(2);
+    *same.painter.brings.lock().unwrap() = Some([same.out("other"), same.out("x")]);
+    let e = same.render(json!({"out_dir": "x"})).unwrap_err();
+    assert_eq!(e.body["records"], json!([{"pass": "PbrLit", "missingFrames": 2}]));
+}
+
+/// A photo of a take can become a frame, and then the sequence belongs to that take, too.
+#[test]
+fn a_sequence_with_the_photo_of_a_take_is_used() {
+    let s = Stage::new();
+    s.roll(1.0);
+    s.still(json!({"take": true, "frame": 1, "out_path": "archive/wide-00001-pbr.png"})).unwrap();
+    s.render(json!({"out_dir": "archive"})).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(15));
+    s.render(json!({"out_dir": "new"})).unwrap();
+    assert!(s.clean().is_empty(), "{:?}", s.clean());
+    // Without the take, it goes. When the take comes back, the trash keeps it.
+    s.svc.undo().unwrap();
+    let code = s.svc.clean_files(CleanFilesReq::default()).unwrap()["confirm"].clone();
+    assert_eq!(s.clean().len(), 1);
+    s.svc.clean_files(req(json!({"confirm": code}))).unwrap();
+    s.svc.redo().unwrap();
+    let trash = s.svc.empty_trash(EmptyTrashReq::default()).unwrap();
+    assert_eq!((trash["trash"].as_array().unwrap().len(), trash["usedAgain"].as_array().unwrap().len()), (0, 1));
+}
+
+/// After a link, `..` is the folder above the place where the link leads.
+#[cfg(unix)]
+#[test]
+fn a_timeline_that_goes_back_from_a_link_still_uses_its_frames() {
+    let s = Stage::new();
+    s.roll(1.0);
+    s.render(json!({"out_dir": "archive"})).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(15));
+    s.render(json!({"out_dir": "new"})).unwrap();
+    assert_eq!(s.clean().len(), 1);
+    std::fs::create_dir(s.out("archive/inside")).unwrap();
+    std::os::unix::fs::symlink(s.out("archive/inside"), s.dir.path().join("scenes/alias")).unwrap();
+    for path in ["alias/../", "alias/../wide-00000-pbr.png", "alias/../gone.png"] {
+        std::fs::write(s.dir.path().join("scenes/film.otio"), json!({"url": path}).to_string()).unwrap();
+        assert!(s.clean().is_empty(), "{path}");
+    }
 }
 
 /// A texture that only a worn variant names is one of the files that a set shows.

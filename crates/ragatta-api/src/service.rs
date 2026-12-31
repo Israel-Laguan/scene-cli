@@ -1145,6 +1145,7 @@ impl Service {
             // Another call can have recorded other frames in the meantime.
             let own = std::mem::take(&mut record.frames);
             *record = record.clone().open(dir);
+            record.keep_true(dir);
             record.frames.extend(own);
             record.write(&dir.join(film::Record::file(&record.cut_id, record.pass)))?;
             out.push(json!({"pass": record.pass, "missingFrames": frames as usize - record.frames.len()}));

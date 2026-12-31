@@ -245,6 +245,18 @@ fn a_sequence_that_stops_leaves_the_record_of_another_call() {
     assert_eq!(e.body["records"], json!([{"pass": "PbrLit", "missingFrames": 2}]));
 }
 
+/// A later call adds its frames to a record, and does not confirm older ones that somebody changed.
+#[test]
+fn a_record_that_goes_on_loses_frames_that_changed() {
+    let s = Stage::new();
+    s.roll(1.0);
+    s.render(json!({"to": 1})).unwrap();
+    std::fs::write(s.out("sequence-wide/wide-00000-pbr.png"), "another picture").unwrap();
+    assert_eq!(s.render(json!({"from": 2})).unwrap()["records"][0]["missingFrames"], 1);
+    let record: Value = serde_json::from_slice(&std::fs::read(s.out("sequence-wide/wide-pbr.sequence.json")).unwrap()).unwrap();
+    assert_eq!(record["frames"].as_object().unwrap().keys().collect::<Vec<_>>(), ["1", "2"]);
+}
+
 /// A photo of a take can become a frame, and then the sequence belongs to that take, too.
 #[test]
 fn a_sequence_with_the_photo_of_a_take_is_used() {

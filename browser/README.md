@@ -28,6 +28,10 @@ Choose a GLB, a glTF with the files beside it, or a folder. The page shows the r
 - `--simplify` protects skin boundaries, so a densely blended mesh may exceed the triangle budget of a profile. The page then shows the same refusal as the command.
 - The browser needs module workers and WebGL 2. Only Chromium was tried.
 
+## Play a character
+
+`play.html` plays body, hands, face, gaze, tails and wings at the same time. See [Acting in a browser](../docs/browser-acting.md) for the page and for its code.
+
 ## Who owns the bytes
 
 `run` in [src/job.ts](src/job.ts) starts a new worker for each job, because the memory of a WebAssembly module never shrinks and a crashed module cannot be used again. Starting a job ends the one before it.
@@ -45,5 +49,7 @@ npm test
 ```
 
 [wasm.test.ts](test/wasm.test.ts) compares reports and files with the native commands byte for byte, and checks that refused models do not make the module's memory grow. [worker.test.ts](test/worker.test.ts) calls `run` with the real worker in a Node thread, also after failures and when one job replaces another.
+
+[acting.test.ts](test/acting.test.ts) plays actors in Three.js and compares them with samples of the renderer. `node bench/acting.ts` measures a frame.
 
 `npm run bench -- NAME=MODEL.glb` compares the module with [glTF-Transform](https://gltf-transform.dev/) in Chrome on Linux. Set `CHROME` to use another browser command and `CHROME_FLAGS` to add arguments. Results go to `dist/bench.json`.

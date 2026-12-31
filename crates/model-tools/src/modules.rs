@@ -16,7 +16,7 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::path::Path;
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
 }
 
@@ -74,7 +74,7 @@ fn overrides(options: &Options) -> (Vec<(Bone, String)>, Vec<Stop>) {
 }
 
 /// What the pure part needs to know, and the way from the file to metres, Y up and facing +Z.
-fn look(source: &Source, options: &Options) -> Result<(Evidence, DMat4)> {
+pub(crate) fn look(source: &Source, options: &Options) -> Result<(Evidence, DMat4)> {
     let doc = &source.model.doc;
     let tree = Tree::new(doc)?;
     let count = list(doc, "nodes").len();
@@ -299,7 +299,7 @@ fn positions(model: &Model, worlds: &[DMat4], shape: Option<usize>) -> BTreeMap<
 }
 
 /// An accessor with this many numbers for each element.
-fn wide<'a>(model: &'a Model, accessor: &Value, width: usize) -> Option<&'a Array> {
+pub(crate) fn wide<'a>(model: &'a Model, accessor: &Value, width: usize) -> Option<&'a Array> {
     model.array(accessor).ok().filter(|a| a.width == width)
 }
 
@@ -385,7 +385,7 @@ pub fn compare(source: &Model, derived: &Model, space: DMat4) -> Result<Comparis
 }
 
 /// The largest value for any of these, with all processors.
-fn most_of<T: Sync>(all: &[T], value: impl Fn(&T) -> f64 + Sync) -> f64 {
+pub(crate) fn most_of<T: Sync>(all: &[T], value: impl Fn(&T) -> f64 + Sync) -> f64 {
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
     let part = |all: &[T]| all.iter().map(&value).fold(0., f64::max);
     // A browser has no threads.
@@ -425,8 +425,12 @@ pub struct Derived {
 
 /// Makes the character of a plan, reads it again and compares it with the source.
 pub fn derive(path: &Path, name: &str, options: &Options, expected: &str) -> std::result::Result<Derived, Refused> {
-    let source = Source::read(path)?;
-    let first = inspect(&source, options)?;
+    derive_from(&Source::read(path)?, name, options, expected)
+}
+
+/// The same for a model that was read already.
+pub fn derive_from(source: &Source, name: &str, options: &Options, expected: &str) -> std::result::Result<Derived, Refused> {
+    let first = inspect(source, options)?;
     if first.plan_id != expected {
         return Err(Refused::Stale(format!("the plan is {} by now, because the file, the options or this program changed", first.plan_id)));
     }
@@ -435,7 +439,7 @@ pub fn derive(path: &Path, name: &str, options: &Options, expected: &str) -> std
     }
     let mut made = Source { model: source.model.clone(), sha256: source.sha256.clone() };
     let mut options = numbered(&source.model.doc, options)?;
-    let (_, space) = look(&source, &options)?;
+    let (_, space) = look(source, &options)?;
     let body = first.manifest.module("body").is_some_and(|b| b.checks.iter().all(|c| c.passed));
     let converted = humanoid(&source.model.doc).is_none() && body;
     if converted {
@@ -494,6 +498,26 @@ fn numbered(doc: &Value, options: &Options) -> Result<Options> {
     out.body.values_mut().for_each(number);
     out.modules.values_mut().filter_map(|m| m.joints.as_mut()).flatten().for_each(number);
     out.equipment.values_mut().filter_map(|e| e.joint.as_mut()).for_each(number);
+    Ok(out)
+}
+
+/// The same options with a name for every number, because another program numbers the nodes in its own way. A name that several nodes
+/// have stays a number.
+pub fn by_names(source: &Source, options: &Options) -> Result<Options> {
+    let doc = &source.model.doc;
+    let tree = Tree::new(doc)?;
+    let name = |node: &mut String| {
+        let found = node.strip_prefix('#').and_then(|i| i.parse::<usize>().ok()).and_then(|i| doc["nodes"][i]["name"].as_str());
+        if let Some(found) =
+            found.filter(|n| !n.is_empty() && !n.starts_with('#') && tree.order.iter().filter(|i| doc["nodes"][**i]["name"] == **n).count() == 1)
+        {
+            *node = found.to_owned();
+        }
+    };
+    let mut out = options.clone();
+    out.body.values_mut().for_each(name);
+    out.modules.values_mut().filter_map(|m| m.joints.as_mut()).flatten().for_each(name);
+    out.equipment.values_mut().filter_map(|e| e.joint.as_mut()).for_each(name);
     Ok(out)
 }
 

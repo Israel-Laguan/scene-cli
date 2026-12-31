@@ -127,7 +127,8 @@ pub fn frame_at(sec: f32) -> f32 {
     if (frame - whole).abs() < 1e-3 { whole } else { frame }
 }
 
-fn phase(seed: u32) -> f32 {
+/// Where the blinks of an actor start, from 0 to 1, so that two do not blink together.
+pub fn phase(seed: u32) -> f32 {
     if seed == 0 {
         return 0.;
     }

@@ -323,6 +323,27 @@ impl RagattaMcp {
     }
 
     #[tool(
+        description = "Start a repair that plan_rig asks for: copies the model into a job folder and says what would put the module right. That is options without any repair (options), changes for a repair program (changes), or steps for a person. Runs nothing. adapter says whether this server can run one."
+    )]
+    async fn start_rig_repair(&self, Parameters(r): Parameters<StartRepairReq>) -> Result<CallToolResult, ErrorData> {
+        self.blocking(move |s| s.start_rig_repair(r)).await
+    }
+
+    #[tool(
+        description = "Make approved changes ({op:'attach', joint, parent}) in a repair job with the program that this server was started with, such as Blender, and compare the result with the source: rest pose, clips, weights, materials, shapes, tag and every other module. Returns the report, preview pictures (before, after) and, if it passed, a code for finish_rig_repair. Registers nothing. Takes no program code."
+    )]
+    async fn run_rig_repair(&self, Parameters(r): Parameters<RunRepairReq>) -> Result<CallToolResult, ErrorData> {
+        self.blocking(move |s| s.run_rig_repair(r)).await
+    }
+
+    #[tool(
+        description = "End a repair job. action 'import' registers the repaired model with the code of the run whose report and previews were looked at (id, name, attribution as in import_asset). action 'discard' stops the program if it still runs and removes the job."
+    )]
+    async fn finish_rig_repair(&self, Parameters(r): Parameters<FinishRepairReq>) -> Result<CallToolResult, ErrorData> {
+        self.blocking(move |s| s.finish_rig_repair(r)).await
+    }
+
+    #[tool(
         description = "Import a server-local .glb/.gltf (incl. Three.js GLTFExporter output) into the content-addressed library. It is remembered for later runs with the same blob directory. A model with files beside it (textures, buffers) is used where it is, so do not move it. With rig { plan_id: the planId of plan_rig, options: the same as there }, a derived copy is imported whose tag has the modules, after it was read again and compared with the source; the source is never changed."
     )]
     async fn import_asset(&self, Parameters(r): Parameters<ImportAssetReq>) -> Result<CallToolResult, ErrorData> {

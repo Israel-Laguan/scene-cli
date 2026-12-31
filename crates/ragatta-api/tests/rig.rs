@@ -158,6 +158,12 @@ fn trousers_need_an_opening_for_a_tail() {
     m.doc["scenes"][0]["extras"] = json!({"il_teatrino": {"schema": 1, "kind": "garment", "openings": ["tail"]}});
     let torn = m.export("torn.glb").unwrap().0.write(s.dir.path()).unwrap();
     assert!(fit(&torn).unwrap_err().body["detail"].to_string().contains("openings"));
+    // The same for the body: a tag that nobody can read says nothing about its parts.
+    let mut m = Model::read(&body).unwrap();
+    m.doc["nodes"][0]["extras"] = m.doc["scenes"][0]["extras"].take();
+    m.doc["scenes"][0]["extras"] = json!({"il_teatrino": {"schema": 1, "kind": "canonical_humanoid", "modules": {"version": 2}}});
+    let odd = m.export("odd.glb").unwrap().0.write(s.dir.path()).unwrap();
+    assert_eq!(ragatta_capture::fitting::fit(&odd, &open).unwrap().slot, "bottom");
     // Modules of a later version are refused, also without a plan.
     let later = dressed(s.dir.path(), &made, |t| t["modules"] = json!({"version": 2}), "later.glb");
     let e = s.svc.import_asset(req(json!({"path": later, "id": "LATER"}))).unwrap_err();

@@ -42,6 +42,12 @@ enum Cmd {
         /// Force Mesa llvmpipe (Lavapipe) for byte-identical output across machines.
         #[arg(long)]
         software: bool,
+        /// The program that may repair rigs, with its arguments, split at spaces. See docs/rig-repair.md. Without it, nothing is started.
+        #[arg(long)]
+        repair_command: Option<String>,
+        /// Seconds that a repair may take.
+        #[arg(long, default_value_t = 120)]
+        repair_timeout: u64,
     },
     /// Upgrade a library and optional scene into a new directory. Source files are preserved.
     Upgrade {
@@ -76,6 +82,18 @@ enum Cmd {
         plan: Option<String>,
         #[arg(long, requires = "plan")]
         out_dir: Option<PathBuf>,
+    },
+    /// Compare a model that was repaired by hand with its source, as a repair program's result is compared. Fails if anything but the
+    /// module changed, or if the module still fails its checks.
+    RigCompare {
+        source: PathBuf,
+        repaired: PathBuf,
+        /// The module of the repair request, such as `wing.L.0`.
+        #[arg(long)]
+        module: String,
+        /// The options of the plan.
+        #[arg(long)]
+        options: Option<PathBuf>,
     },
     /// Print the NOTICE "Third-party assets" credit lines generated from the library's attribution fields.
     Notice {
@@ -358,12 +376,13 @@ fn run(cli: Cli) -> Result<serde_json::Value, String> {
     if let Cmd::Status { files, scene } = cli.cmd {
         return agent::status(&files, scene);
     }
-    if let Cmd::Mcp { files, scene, log, out_dir, software } = cli.cmd {
+    if let Cmd::Mcp { files, scene, log, out_dir, software, repair_command, repair_timeout } = cli.cmd {
         if software {
             // SAFETY: set before the runtime, render and telemetry threads exist.
             unsafe { std::env::set_var("WGPU_ADAPTER_NAME", "llvmpipe") };
         }
-        return agent::serve(&files, scene, out_dir, log).map(|()| serde_json::Value::String(String::new()));
+        let repair = repair_command.map(|c| (c, repair_timeout));
+        return agent::serve(&files, scene, out_dir, log, repair).map(|()| serde_json::Value::String(String::new()));
     }
     if let Cmd::Film { files, scene, from, passes, out_dir, width, height, software } = cli.cmd {
         if software {
@@ -395,6 +414,9 @@ fn run(cli: Cli) -> Result<serde_json::Value, String> {
     }
     if let Cmd::Rig { model, options, json, plan, out_dir } = &cli.cmd {
         return agent::rig(model, options.as_deref(), *json, plan.as_deref().zip(out_dir.as_deref()));
+    }
+    if let Cmd::RigCompare { source, repaired, module, options } = &cli.cmd {
+        return agent::rig_compare(source, repaired, module, options.as_deref());
     }
     if let Cmd::Notice { library } = &cli.cmd {
         let assets = load_libraries(library).map_err(|e| e.to_string())?;
@@ -453,7 +475,14 @@ fn run(cli: Cli) -> Result<serde_json::Value, String> {
             }
             (software, parsed)
         }
-        Cmd::Status { .. } | Cmd::Mcp { .. } | Cmd::Film { .. } | Cmd::Upgrade { .. } | Cmd::Rig { .. } | Cmd::Notice { .. } | Cmd::Sequence { .. } => {
+        Cmd::Status { .. }
+        | Cmd::Mcp { .. }
+        | Cmd::Film { .. }
+        | Cmd::Upgrade { .. }
+        | Cmd::Rig { .. }
+        | Cmd::RigCompare { .. }
+        | Cmd::Notice { .. }
+        | Cmd::Sequence { .. } => {
             unreachable!("handled above")
         }
         Cmd::Batch { jobs, software } => {

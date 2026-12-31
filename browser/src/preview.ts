@@ -1,28 +1,7 @@
-import { Box3, Color, DirectionalLight, HemisphereLight, Line, LoadingManager, Mesh, type Object3D, PerspectiveCamera, Points, Scene, SkinnedMesh, Texture, TextureLoader, Vector3, WebGLRenderer } from 'three'
+import { Box3, Color, DirectionalLight, HemisphereLight, type Object3D, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import type { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js'
 import type { Files } from './job'
-import { plain } from './names'
-
-/** Three.js frees none of this by itself. */
-function dispose(model: Object3D) {
-  model.traverse(node => {
-    if (!(node instanceof Mesh || node instanceof Line || node instanceof Points)) return
-    if (node instanceof SkinnedMesh) node.skeleton.dispose()
-    node.geometry.dispose()
-    for (const material of [node.material].flat()) {
-      for (const value of Object.values(material)) {
-        if (!(value instanceof Texture)) continue
-        value.dispose()
-        if (value.image instanceof ImageBitmap) value.image.close()
-      }
-      material.dispose()
-    }
-  })
-  model.removeFromParent()
-}
+import { dispose, parse } from './model'
 
 export class Preview {
   #canvas: HTMLCanvasElement
@@ -53,21 +32,12 @@ export class Preview {
   }
 
   /** Returns a note for the reader if something cannot be shown. The files themselves are never changed. */
-  async show([model, ...others]: Files): Promise<string> {
+  async show(files: Files): Promise<string> {
     this.clear()
     const wanted = this.#wanted
-    const manager = new LoadingManager()
-    const blobs = new Map(others.map(([name, bytes]) => [name, URL.createObjectURL(new Blob([bytes]))]))
-    const missing = new Set<string>()
-    manager.setURLModifier(url => /^(blob|data):/.test(url) ? url : blobs.get(plain(url)) ?? 'data:,')
-    manager.onError = url => missing.add(url)
     try {
       this.#renderer ??= new WebGLRenderer({ canvas: this.#canvas, antialias: true })
-      const [name, bytes] = model!
-      const isText = name.toLowerCase().endsWith('.gltf')
-      // The plain loader cannot read KTX2 either, but then only the texture is missing. Without a loader, a model that requires KTX2 is refused.
-      const loader = new GLTFLoader(manager).setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(new TextureLoader(manager) as unknown as KTX2Loader)
-      const { scene } = await loader.parseAsync(isText ? new TextDecoder().decode(bytes) : bytes.buffer, '')
+      const { gltf: { scene }, missing } = await parse(files)
       if (wanted !== this.#wanted) {
         dispose(scene)
         return ''
@@ -75,11 +45,9 @@ export class Preview {
       this.#model = scene
       this.#scene.add(scene)
       this.#frame(scene)
-      return missing.size ? 'This preview cannot show some textures, such as KTX2. The file itself keeps them.' : ''
+      return missing ? 'This preview cannot show some textures, such as KTX2. The file itself keeps them.' : ''
     } catch (error) {
       return `This model has no preview: ${error instanceof Error ? error.message : error}`
-    } finally {
-      for (const url of blobs.values()) URL.revokeObjectURL(url)
     }
   }
 

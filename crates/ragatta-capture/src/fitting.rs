@@ -20,16 +20,6 @@ pub struct Fit {
     pub unknown_regions: Vec<String>,
 }
 
-type Tags = (Vec<IlTeatrinoTag>, Vec<String>);
-
-/// The tags and the node names of the scene that is drawn.
-fn tags(doc: &gltf::Document) -> Tags {
-    let nodes = drawn_nodes(doc);
-    let scenes = doc.scenes().take(1).filter_map(|s| s.extras().as_ref().and_then(|e| tag::parse_extras_json(e.get())));
-    let own = nodes.iter().filter_map(|n| n.extras().as_ref().and_then(|e| tag::parse_extras_json(e.get())));
-    (scenes.chain(own).collect(), nodes.iter().filter_map(|n| n.name().map(str::to_owned)).collect())
-}
-
 /// Every joint of every skinned mesh that is drawn, with its inverse bind. Skins can share a joint and disagree about it.
 fn binds(doc: &gltf::Document, buffers: &[Vec<u8>]) -> Result<Vec<(String, Mat4)>, String> {
     let mut out = vec![];
@@ -55,17 +45,17 @@ fn raw_tags(doc: &gltf::Document) -> Vec<serde_json::Value> {
     scenes.chain(drawn_nodes(doc).iter().filter_map(|n| n.extras().as_ref().and_then(|e| tag::tag_value(e.get())))).collect()
 }
 
-fn modules(body: &gltf::Document) -> Result<Option<Manifest>, String> {
-    raw_tags(body).iter().find(|t| t["kind"] == "canonical_humanoid" && !t["modules"].is_null()).map_or(Ok(None), Manifest::from_tag)
-}
-
 /// What `garment` is on `body`, or why it does not fit.
 pub fn fit(body: &Path, garment: &Path) -> Result<Fit, String> {
     let (body, body_data) = load_gltf_with_buffers(body)?;
     let (cloth, cloth_data) = load_gltf_with_buffers(garment)?;
-    let (of_body, nodes) = tags(&body);
-    let slots = of_body.into_iter().find_map(|t| if let IlTeatrinoTag::CanonicalHumanoid { skeleton, slots, .. } = t { Some((skeleton, slots)) } else { None });
-    let (skeleton, slots) = slots.ok_or("the body has no tag that names its slots")?;
+    let nodes: Vec<_> = drawn_nodes(&body).iter().filter_map(|n| n.name().map(str::to_owned)).collect();
+    // The parts of the body are in the same tag as its slots.
+    let wearer = raw_tags(&body).into_iter().find_map(|raw| match tag::parse_tag(&raw)? {
+        IlTeatrinoTag::CanonicalHumanoid { skeleton, slots, .. } => Some((skeleton, slots, Manifest::from_tag(&raw))),
+        _ => None,
+    });
+    let (skeleton, slots, modules) = wearer.ok_or("the body has no tag that names its slots")?;
     // What it leaves open, such as `tail`, is in the same tag. That of a buckle on it does not count.
     let worn = raw_tags(&cloth).into_iter().find_map(|raw| match tag::parse_tag(&raw)? {
         IlTeatrinoTag::Garment { skeleton, slot, variant, hide_body_regions } => {
@@ -81,7 +71,7 @@ pub fn fit(body: &Path, garment: &Path) -> Result<Fit, String> {
     if !slots.contains(&slot) {
         return Err(format!("the body has no slot `{slot}`, only {}", if slots.is_empty() { "none".into() } else { slots.join(", ") }));
     }
-    if let Some(why) = modules(&body)?.and_then(|m| m.refuses(&slot, &openings)) {
+    if let Some(why) = modules?.and_then(|m| m.refuses(&slot, &openings)) {
         return Err(why);
     }
     let base: HashMap<_, _> = binds(&body, &body_data)?.into_iter().collect();

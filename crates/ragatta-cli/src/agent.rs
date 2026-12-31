@@ -2,7 +2,7 @@
 
 use ragatta_api::{
     mcp::RagattaMcp,
-    service::{ExportOtioReq, LoadSceneReq, RenderSequenceReq, Service, rig},
+    service::{ExportOtioReq, LoadSceneReq, RenderSequenceReq, RepairAdapter, Service, repair, rig},
 };
 use ragatta_capture::{CaptureRequest, CaptureResult, Capturer, RuntimeError};
 use ragatta_core::{AppState, Diff};
@@ -53,12 +53,21 @@ pub fn status(files: &Files, scene: PathBuf) -> Result<serde_json::Value, String
     svc.get_scene_summary().map_err(|e| e.body.to_string())
 }
 
+fn rig_options(path: Option<&Path>) -> Result<Option<serde_json::Value>, String> {
+    let given = path.map(|p| std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()))).transpose()?;
+    given.map(|b| serde_json::from_slice(&b).map_err(|e| format!("options: {e}"))).transpose()
+}
+
+pub fn rig_compare(source: &Path, repaired: &Path, module: &str, options: Option<&Path>) -> Result<serde_json::Value, String> {
+    let report = repair::compare_by_hand(source, repaired, rig_options(options)?, module)?;
+    let text = serde_json::to_value(&report).map_err(|e| e.to_string())?;
+    if report.passed { Ok(text) } else { Err(text.to_string()) }
+}
+
 /// The plan for a rig, or the character that is made from one.
 pub fn rig(model: &Path, options: Option<&Path>, json: bool, make: Option<(&str, &Path)>) -> Result<serde_json::Value, String> {
     use model_tools::modules::{Refused, Source, derive, inspect};
-    let given = options.map(|p| std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()))).transpose()?;
-    let given = given.map(|b| serde_json::from_slice(&b).map_err(|e| format!("options: {e}"))).transpose()?;
-    let options = rig::options(given)?;
+    let options = rig::options(rig_options(options)?)?;
     let Some((plan, out_dir)) = make else {
         let plan = inspect(&Source::read(model)?, &options)?;
         return if json { serde_json::to_value(plan).map_err(|e| e.to_string()) } else { Ok(rig::text(&plan).into()) };
@@ -126,10 +135,15 @@ pub fn film(
 }
 
 /// Serves MCP over stdin and stdout. Every change is logged to stderr, and to `log` if given, as one JSON object per line.
-pub fn serve(files: &Files, scene: Option<PathBuf>, out_dir: PathBuf, log: Option<PathBuf>) -> Result<(), String> {
+pub fn serve(files: &Files, scene: Option<PathBuf>, out_dir: PathBuf, log: Option<PathBuf>, repair: Option<(String, u64)>) -> Result<(), String> {
     let mut log = log.map(|p| std::fs::File::options().create(true).append(true).open(&p).map_err(|e| format!("{}: {e}", p.display()))).transpose()?;
     let runtime = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
-    let svc = Arc::new(Service::new(ragatta_runtime::CaptureEngine::spawn(24), out_dir, files.blob_dir.clone()).map_err(|e| e.to_string())?);
+    let mut svc = Service::new(ragatta_runtime::CaptureEngine::spawn(24), out_dir, files.blob_dir.clone()).map_err(|e| e.to_string())?;
+    if let Some((command, seconds)) = repair {
+        let command = command.split_whitespace().map(str::to_owned).collect();
+        svc = svc.with_repair_adapter(RepairAdapter { command, timeout: std::time::Duration::from_secs(seconds) });
+    }
+    let svc = Arc::new(svc);
     let result = load(&svc, files, scene).and_then(|()| {
         let mut events = svc.bus.subscribe();
         runtime.spawn(async move {

@@ -30,8 +30,10 @@ python3.11 -m venv blender && blender/bin/pip install "bpy==4.5.*" "numpy<2"
 ```
 
 ```bash
-scene-cli mcp --repair-command "blender/bin/python tools/repair/blender_adapter.py"
+scene-cli mcp --repair-command "$PWD/blender/bin/python $PWD/tools/repair/blender_adapter.py"
 ```
+
+Both paths have to start at `/`, because the program starts in the folder of the job.
 
 The adapter refuses anything but Blender 4.5. Each run starts a new Blender with factory settings, so your open files and preferences are not touched, and scripts in files do not run.
 
@@ -50,9 +52,11 @@ The repaired file goes through the same reader and the same checks as an import.
 | The module | Passes every check that failed before |
 | All other modules | Offer the same as before, and none is new |
 | Joints | The same names, parents, places and axes, within 0.2 mm. Only the approved joint has another parent |
-| Vertices | The same places within 0.1 mm, and the same weights |
-| Clips | The same names and lengths. At 17 moments of each, everything outside of the module is within 0.5 mm |
-| Materials, face shapes, tag | The same names, colours, textures and values |
+| Vertices | The same places within 0.1 mm, the same weights, and moved by every face shape in the same way |
+| Faces | The same triangles with the same way around, texture coordinates, vertex colours, and normals within 3 degrees |
+| Clips | The same names and lengths. At every key of either file and between them, everything outside of the module is within 0.5 mm, and the weights of the face shapes are the same |
+| Materials | The same names, colours, factors, transparency and pixels of every texture. A material with textures in an extension is refused, because nothing here can compare it |
+| Face shapes, tag | The same names and values |
 
 **A name never makes a grip.** Finger joints without skin stay `wrist` only after any repair that does not add weights.
 

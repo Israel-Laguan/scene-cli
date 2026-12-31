@@ -219,3 +219,36 @@ fn the_root_follows_the_arc_of_a_turning_parent() {
         assert!(off < 2e-4 && v.length() > 0.2, "{off} with {} samples", clip.sample_times_sec.len());
     }
 }
+
+/// A thing that swings beside the body is not in the clip, so it adds nothing to it.
+#[test]
+fn only_what_carries_a_bone_adds_samples() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = model(dir.path(), "LINEAR");
+    let mut doc: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    // Half a turn and back in one second, with keys only at its ends.
+    let keys = [[0f32, 0., 0., 0.], [0., 0., 0., 1.], [0., 0., 7., 0.], [0., 0., 7., 0.], [0., 0., 0., 1.], [0., 0., 0., 0.]].concat();
+    let bytes: Vec<u8> = [0f32, 1.].iter().chain(&keys).flat_map(|v| v.to_le_bytes()).collect();
+    std::fs::write(dir.path().join("swing.bin"), &bytes).unwrap();
+    let mut add = |list: &str, value: serde_json::Value| {
+        let all = doc[list].as_array_mut().unwrap();
+        all.push(value);
+        all.len() - 1
+    };
+    let buffer = add("buffers", serde_json::json!({"uri": "swing.bin", "byteLength": bytes.len()}));
+    let views = [(0, 8), (8, 96)].map(|(from, long)| add("bufferViews", serde_json::json!({"buffer": buffer, "byteOffset": from, "byteLength": long})));
+    let input = add("accessors", serde_json::json!({"bufferView": views[0], "componentType": 5126, "count": 2, "type": "SCALAR", "min": [0], "max": [1]}));
+    let output = add("accessors", serde_json::json!({"bufferView": views[1], "componentType": 5126, "count": 6, "type": "VEC4"}));
+    let thing = add("nodes", serde_json::json!({"name": "thing"}));
+    doc["scenes"][0]["nodes"].as_array_mut().unwrap().push(thing.into());
+    let hip = doc["skins"][0]["joints"][0].as_u64().unwrap() as usize;
+    let samples = |node: usize| {
+        let mut doc = doc.clone();
+        doc["animations"] = serde_json::json!([{"samplers": [{"input": input, "output": output, "interpolation": "CUBICSPLINE"}],
+            "channels": [{"sampler": 0, "target": {"node": node, "path": "rotation"}}]}]);
+        std::fs::write(&path, doc.to_string()).unwrap();
+        import_canonical_clip(&path, "swing", None, None, false, &BTreeMap::new()).unwrap().sample_times_sec.len()
+    };
+    assert!(samples(hip) > 20);
+    assert_eq!(samples(thing), 2);
+}

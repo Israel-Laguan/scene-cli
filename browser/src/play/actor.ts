@@ -164,26 +164,25 @@ export class Actor {
     const acting = stage()
     try {
       const { gltf, missing } = await parse(files, textures)
-      return new Actor(gltf, acting, made, missing)
+      // The loader forgets which object is which node of all scenes but the last one, and still has the objects.
+      const nodes = await Promise.all((gltf.parser.json.nodes as object[]).map((_, i) => gltf.parser.getDependency('node', i) as Promise<Object3D>))
+      return new Actor(gltf, nodes, acting, made, missing)
     } catch (error) {
       acting.free()
       throw error
     }
   }
 
-  private constructor(gltf: GLTF, acting: Acting, made: Actor['made'], untextured: boolean) {
+  private constructor(gltf: GLTF, nodes: Object3D[], acting: Acting, made: Actor['made'], untextured: boolean) {
     this.scene = gltf.scene
     this.made = made
     this.untextured = untextured
     this.#acting = acting
     this.#about = JSON.parse(acting.about())
     this.modules = this.#about.modules.modules
-    this.#nodes = Array.from({ length: gltf.parser.json.nodes.length })
-    gltf.scene.traverse(object => {
-      const node = gltf.parser.associations.get(object)?.nodes
-      // A mesh with several primitives is a group, and only the group is the node.
-      if (node !== undefined) this.#nodes[node] ??= object
-    })
+    const shown = new Set<Object3D>()
+    gltf.scene.traverse(object => shown.add(object))
+    this.#nodes = nodes.map(object => shown.has(object) ? object : undefined)
     this.#rest = new Float32Array(this.#nodes.length * SIZE)
     this.#nodes.forEach((object, i) => {
       const at = i * SIZE
@@ -457,6 +456,14 @@ export class Actor {
     return this.scene.worldToLocal(v.setFromMatrixPosition(place.matrixWorld)).toArray()
   }
 
+  /** Whether a place moves with this actor. */
+  #owns(place: Place) {
+    if (!('isObject3D' in place)) return false
+    let above: Object3D | null = place
+    while (above && above !== this.scene) above = above.parent
+    return above !== null
+  }
+
   /** Shows the actor at a moment, in seconds of any clock. Going back is as good as going on. */
   update(now: number) {
     this.#now = now
@@ -464,18 +471,29 @@ export class Actor {
     for (const layer of [this.#base, ...this.#more.values()]) if (layer && layer.strength > 0) this.#sample(layer, pose, weights)
     for (const layer of this.#chains.values()) if (layer.strength > 0) this.#bend(layer, pose)
 
-    const layers = [], seen: Record<string, Point> = {}
-    for (const name of SCORES) {
-      const layer = this.#scores.get(name)
-      if (!layer || !layer.strength) continue
-      layers.push({ score: name, seconds: layer.clock.time, weight: layer.strength, seed: layer.seed })
-      for (const [target, place] of layer.targets) seen[target] = this.#place(place)
-    }
+    // Joints can be targets as well, and they have to be where this frame has them.
+    this.#write(pose, weights)
+    const played = SCORES.map(name => this.#scores.get(name)).filter(layer => layer !== undefined && layer.strength > 0) as PlayedLayer[]
     const contacts = [...LIMBS].flatMap(limb => {
       const c = this.#contacts.get(limb)
       return c && c.strength > 0 ? [{ limb, at: this.#place(c.at), turn: c.turn, ball: c.ball, weight: c.strength }] : []
     })
-    this.reached = layers.length || contacts.length ? JSON.parse(this.#acting.act(JSON.stringify({ layers, contacts, seen }), pose, weights)) : []
+    if (!played.length && !contacts.length) {
+      this.reached = []
+      return
+    }
+    const act = (pose: Float32Array, weights: Float32Array, see: boolean): Reached[] => {
+      const layers = played.map(({ name, clock, strength, seed, targets }) =>
+        ({ score: name, seconds: clock.time, weight: strength, seed, seen: see ? Object.fromEntries([...targets].map(([target, place]) => [target, this.#place(place)])) : {} }))
+      return JSON.parse(this.#acting.act(JSON.stringify({ layers, contacts }), pose, weights))
+    }
+    // Who looks at the own hand looks at it where fingers and contacts bring it.
+    if (played.some(layer => [...layer.targets.values()].some(place => this.#owns(place)))) {
+      const [first, faces] = [pose.slice(), weights.slice()]
+      act(first, faces, false)
+      this.#write(first, faces)
+    }
+    this.reached = act(pose, weights, true)
     this.#write(pose, weights)
   }
 
@@ -490,7 +508,10 @@ export class Actor {
         q.fromArray(pose, at)
         r.fromArray(value as number[]).normalize()
         if (from && 'turn' in from) r.premultiply(from.turn)
-        if (layer.additive) q.multiply(s.identity().slerp(r.premultiply(s.fromArray(this.#rest, at).invert()), part))
+        if (layer.additive) {
+          r.premultiply(s.fromArray(this.#rest, at).invert())
+          q.multiply(s.identity().slerp(r, part))
+        }
         else q.slerp(r, part)
         q.normalize().toArray(pose, at)
       } else {

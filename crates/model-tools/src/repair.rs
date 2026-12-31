@@ -1,10 +1,12 @@
 //! What to change for a repair request, and whether a repaired file is still the same model everywhere else (#29). Another program
 //! numbers nodes and vertices in its own way, so everything is compared by its name and its place.
 use crate::Result;
+use crate::array::Array;
 use crate::document::{Model, index, list};
-use crate::modules::{Source, inspect, look};
+use crate::modules::{Source, by_names, inspect, look, most_of, wide};
 use crate::scene::{Clip, Tree};
-use glam::{DMat4, DVec3, DVec4};
+use crate::surface;
+use glam::{DMat3, DMat4, DVec3, DVec4};
 use il_teatrino_model::modules::{Options, Plan, RepairRequest, Tolerances};
 use ragatta_core::CanonicalBone as Bone;
 use ragatta_core::modules::{Check, Kind};
@@ -93,6 +95,8 @@ pub struct Report {
     pub after: Vec<Check>,
     /// Vertices of the source that were found again, of how many.
     pub vertices: [usize; 2],
+    /// Triangles outside of a part that was modelled again, with the same corners, normals and texture coordinates, of how many.
+    pub faces: [usize; 2],
     pub rest_vertex_m: f64,
     pub animated_vertex_m: f64,
     pub joint_m: f64,
@@ -101,10 +105,32 @@ pub struct Report {
     pub repaired_sha256: String,
 }
 
+struct Follow {
+    name: String,
+    node: usize,
+    /// From the mesh to the joint.
+    bind: DMat4,
+    weight: f64,
+}
+
+/// A vertex in its mesh, with everything that makes it what it is.
 struct Vertex {
-    /// In the mesh, with what it follows: a joint and a matrix from the mesh to that joint.
-    follows: Vec<(String, DMat4, f64)>,
+    follows: Vec<Follow>,
+    /// It belongs to a node without a skin and without a name, so another program may have made up a name.
+    unnamed: bool,
     point: DVec4,
+    /// How each face shape moves it at rest, in the scene. Shapes that do not are left out.
+    shapes: Vec<(usize, DVec3)>,
+    /// In the scene at rest.
+    normal: Option<DVec3>,
+    uvs: Vec<[f64; 2]>,
+    colour: Option<[f64; 4]>,
+}
+
+/// A triangle, line or point: its vertices and its material.
+struct Face {
+    corners: Vec<usize>,
+    material: Option<usize>,
 }
 
 struct Shape<'a> {
@@ -112,51 +138,116 @@ struct Shape<'a> {
     tree: Tree,
     by_name: HashMap<&'a str, usize>,
     vertices: Vec<Vertex>,
+    faces: Vec<Face>,
+}
+
+/// The names of the face shapes of a mesh. Without names, programs count them in their own way.
+fn shape_names(mesh: &Value) -> Vec<String> {
+    let count = list(mesh, "primitives").iter().map(|p| list(p, "targets").len()).max().unwrap_or(0);
+    let plain = |name: &str| {
+        let number = name.strip_prefix("target").map(|n| n.trim_start_matches('_'));
+        number.filter(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit())).map_or_else(|| name.to_owned(), |n| format!("#{n}"))
+    };
+    (0..count).map(|i| mesh["extras"]["targetNames"][i].as_str().map_or_else(|| format!("#{i}"), plain)).collect()
+}
+
+/// Turns a direction like the surface that it stands on.
+fn upright(m: &DMat4) -> DMat3 {
+    let m = DMat3::from_mat4(*m);
+    if m.determinant().abs() < 1e-18 { m } else { m.inverse().transpose() }
 }
 
 impl<'a> Shape<'a> {
-    fn new(model: &'a Model) -> Result<Self> {
+    /// `known` gives every name of a face shape a number, the same one for both files.
+    fn new(model: &'a Model, known: &mut BTreeMap<String, usize>) -> Result<Self> {
         let doc = &model.doc;
         let tree = Tree::new(doc)?;
+        let worlds = tree.rest(doc);
         let by_name = tree.order.iter().filter_map(|i| Some((doc["nodes"][*i]["name"].as_str()?, *i))).collect();
-        let mut vertices = vec![];
+        let (mut vertices, mut faces) = (vec![], vec![]);
         for &i in &tree.order {
             let node = &doc["nodes"][i];
-            let Some(mesh) = index(&node["mesh"]) else { continue };
+            let Some(mesh) = index(&node["mesh"]).and_then(|m| list(doc, "meshes").get(m)) else { continue };
             let skin = index(&node["skin"]).and_then(|s| list(doc, "skins").get(s));
             let name = |i: usize| doc["nodes"][i]["name"].as_str().unwrap_or_default().to_owned();
-            let bones: Vec<(String, DMat4)> = match skin {
-                None => vec![(name(i), DMat4::IDENTITY)],
+            let bones: Vec<(usize, String, DMat4)> = match skin {
+                None => vec![(i, name(i), DMat4::IDENTITY)],
                 Some(skin) => {
-                    let binds = Some(&skin["inverseBindMatrices"]).filter(|b| !b.is_null()).map(|b| model.array(b)).transpose()?;
+                    let binds = Some(&skin["inverseBindMatrices"]).filter(|b| !b.is_null());
+                    let binds = binds.map(|b| wide(model, b, 16).ok_or("a skin has damaged bind matrices")).transpose()?;
                     let bind =
                         |k: usize| binds.filter(|b| k < b.len()).map_or(DMat4::IDENTITY, |b| DMat4::from_cols_array(&std::array::from_fn(|c| b.get(k, c))));
-                    list(skin, "joints").iter().filter_map(index).enumerate().map(|(k, j)| (name(j), bind(k))).collect()
+                    list(skin, "joints").iter().filter_map(index).enumerate().map(|(k, j)| (j, name(j), bind(k))).collect()
                 }
             };
-            for primitive in list(&doc["meshes"][mesh], "primitives") {
+            let numbers: Vec<usize> = shape_names(mesh)
+                .into_iter()
+                .map(|n| {
+                    let next = known.len();
+                    *known.entry(n).or_insert(next)
+                })
+                .collect();
+            for primitive in list(mesh, "primitives") {
                 let a = &primitive["attributes"];
-                let p = model.array(&a["POSITION"])?;
-                let sets: Vec<_> =
-                    (0..).map_while(|n| Some((model.array(a.get(format!("JOINTS_{n}"))?).ok()?, model.array(a.get(format!("WEIGHTS_{n}"))?).ok()?))).collect();
-                for v in 0..p.len() {
-                    let mut follows: Vec<_> = if skin.is_none() { vec![(bones[0].0.clone(), bones[0].1, 1.)] } else { vec![] };
-                    for (j, w) in sets.iter().filter(|_| skin.is_some()) {
-                        for c in 0..4 {
-                            if let Some((name, bind)) = bones.get(j.get(v, c) as usize).filter(|_| w.get(v, c) > 0.) {
-                                follows.push((name.clone(), *bind, w.get(v, c)));
-                            }
-                        }
-                    }
-                    vertices.push(Vertex { follows, point: DVec4::new(p.get(v, 0), p.get(v, 1), p.get(v, 2), 1.) });
+                let read = |v: &Value, width: usize| wide(model, v, width).ok_or_else(|| "a mesh has damaged vertices".to_owned());
+                let p = read(&a["POSITION"], 3)?;
+                let all = |key: &str, width: usize| (0..).map_while(|n| a.get(format!("{key}_{n}"))).map(|v| read(v, width)).collect::<Result<Vec<_>>>();
+                let (joints, weights, uvs) = (all("JOINTS", 4)?, all("WEIGHTS", 4)?, all("TEXCOORD", 2)?);
+                let normals = a.get("NORMAL").map(|v| read(v, 3)).transpose()?;
+                let colours = a.get("COLOR_0").and_then(|v| model.array(v).ok()).filter(|c| c.len() == p.len() && c.width >= 3);
+                let moves = list(primitive, "targets").iter().map(|t| if t["POSITION"].is_null() { Ok(None) } else { read(&t["POSITION"], 3).map(Some) });
+                let moves: Vec<_> = moves.collect::<Result<_>>()?;
+                let lengths = joints.iter().chain(&weights).chain(&uvs).chain(&normals).chain(moves.iter().flatten()).map(|a| a.len());
+                if lengths.into_iter().any(|n| n != p.len()) {
+                    return Err("a mesh has parts of different lengths".into());
                 }
+                let first = vertices.len();
+                for v in 0..p.len() {
+                    let mut follows = vec![];
+                    let mut follow = |k: usize, weight: f64| {
+                        if let Some((node, name, bind)) = bones.get(k).filter(|_| weight > 0.) {
+                            follows.push(Follow { name: name.clone(), node: *node, bind: *bind, weight });
+                        }
+                    };
+                    if skin.is_none() {
+                        follow(0, 1.);
+                    } else {
+                        joints.iter().zip(&weights).for_each(|(j, w)| (0..4).for_each(|c| follow(j.get(v, c) as usize, w.get(v, c))));
+                    }
+                    let at = |a: &Array| DVec3::new(a.get(v, 0), a.get(v, 1), a.get(v, 2));
+                    let sum: f64 = follows.iter().map(|f| f.weight).sum::<f64>().max(1e-9);
+                    let shapes = moves.iter().zip(&numbers).filter_map(|(m, n)| {
+                        let by = at((*m)?);
+                        let by = if by == DVec3::ZERO {
+                            by
+                        } else {
+                            follows.iter().map(|f| (worlds[f.node] * f.bind).transform_vector3(by) * f.weight).sum::<DVec3>() / sum
+                        };
+                        (by.length_squared() > 1e-14).then_some((*n, by))
+                    });
+                    let mut shapes: Vec<_> = shapes.collect();
+                    shapes.sort_by_key(|s| s.0);
+                    let normal =
+                        normals.map(|n| follows.iter().map(|f| upright(&(worlds[f.node] * f.bind)) * at(n) * f.weight).sum::<DVec3>().normalize_or_zero());
+                    vertices.push(Vertex {
+                        unnamed: skin.is_none() && follows.iter().all(|f| f.name.is_empty()),
+                        point: at(p).extend(1.),
+                        shapes,
+                        normal,
+                        uvs: uvs.iter().map(|u| [u.get(v, 0), u.get(v, 1)]).collect(),
+                        colour: colours.map(|c| std::array::from_fn(|k| if k < c.width { c.get(v, k) } else { 1. })),
+                        follows,
+                    });
+                }
+                let material = index(&primitive["material"]);
+                faces.extend(surface::faces(model, primitive)?.into_iter().map(|c| Face { corners: c.iter().map(|v| first + v).collect(), material }));
             }
         }
-        Ok(Self { model, tree, by_name, vertices })
+        Ok(Self { model, tree, by_name, vertices, faces })
     }
 
     fn at(&self, v: &Vertex, worlds: &[DMat4]) -> DVec3 {
-        let sum: DVec4 = v.follows.iter().filter_map(|(name, bind, w)| Some(worlds[*self.by_name.get(name.as_str())?] * *bind * v.point * *w)).sum();
+        let sum: DVec4 = v.follows.iter().map(|f| worlds[f.node] * f.bind * v.point * f.weight).sum();
         (sum / sum.w.max(1e-9)).truncate()
     }
 
@@ -168,40 +259,220 @@ impl<'a> Shape<'a> {
         let up = self.tree.parents[*self.by_name.get(name)?]?;
         self.model.doc["nodes"][up]["name"].as_str()
     }
+
+    /// The names of the face shapes that are drawn.
+    fn shapes(&self) -> BTreeSet<String> {
+        let nodes = self.tree.order.iter().filter_map(|i| list(&self.model.doc, "meshes").get(index(&self.model.doc["nodes"][*i]["mesh"])?));
+        nodes.flat_map(shape_names).collect()
+    }
 }
 
 fn weights(v: &Vertex) -> BTreeMap<&str, f64> {
     let mut out = BTreeMap::new();
-    v.follows.iter().for_each(|(name, _, w)| *out.entry(name.as_str()).or_insert(0.) += w);
+    v.follows.iter().for_each(|f| *out.entry(f.name.as_str()).or_insert(0.) += f.weight);
     out
 }
 
-/// Finds the vertices of one model in another, by place and weights.
-fn matches(a: &Shape, b: &Shape, within: f64) -> Vec<Option<usize>> {
-    let (rest_a, rest_b) = (a.rest(), b.rest());
-    let cell = (within * 4.).max(1e-3);
-    let key = |p: DVec3| (p / cell).floor().as_i64vec3();
-    let mut grid: HashMap<_, Vec<(usize, DVec3)>> = HashMap::new();
-    for (i, v) in b.vertices.iter().enumerate() {
-        let p = b.at(v, &rest_b);
-        grid.entry(key(p)).or_default().push((i, p));
-    }
-    let same = |v: &Vertex, w: &Vertex| {
+/// Whether two vertices follow the same joints and the same face shapes.
+fn alike(v: &Vertex, w: &Vertex, within: f64) -> bool {
+    let joints = v.unnamed || w.unnamed || {
         let (v, w) = (weights(v), weights(w));
         v.keys().chain(w.keys()).all(|k| (v.get(k).unwrap_or(&0.) - w.get(k).unwrap_or(&0.)).abs() < 0.02)
     };
-    let find = |v: &Vertex| {
-        let p = a.at(v, &rest_a);
+    let by = |v: &Vertex, n: usize| v.shapes.binary_search_by_key(&n, |s| s.0).map_or(DVec3::ZERO, |i| v.shapes[i].1);
+    joints && v.shapes.iter().chain(&w.shapes).all(|(n, _)| by(v, *n).distance(by(w, *n)) <= within)
+}
+
+/// The vertices of a model at rest, to look them up by their place.
+struct Grid<'a> {
+    shape: &'a Shape<'a>,
+    cell: f64,
+    cells: HashMap<glam::I64Vec3, Vec<(usize, DVec3)>>,
+}
+
+impl<'a> Grid<'a> {
+    fn new(shape: &'a Shape<'a>, within: f64) -> Self {
+        let mut out = Self { shape, cell: (within * 4.).max(1e-3), cells: HashMap::new() };
+        let rest = shape.rest();
+        for (i, v) in shape.vertices.iter().enumerate() {
+            let p = shape.at(v, &rest);
+            out.cells.entry(out.key(p)).or_default().push((i, p));
+        }
+        out
+    }
+
+    fn key(&self, p: DVec3) -> glam::I64Vec3 {
+        (p / self.cell).floor().as_i64vec3()
+    }
+
+    /// The vertices that are alike and not further away.
+    fn around(&self, v: &'a Vertex, p: DVec3, within: f64) -> impl Iterator<Item = (usize, f64)> {
         let near = (-1..=1).flat_map(|x| (-1..=1).flat_map(move |y| (-1..=1).map(move |z| glam::I64Vec3::new(x, y, z))));
-        let all = near.filter_map(|d| grid.get(&(key(p) + d))).flatten().filter(|(_, q)| p.distance(*q) <= within);
-        all.filter(|(i, _)| same(v, &b.vertices[*i])).min_by(|x, y| x.1.distance(p).total_cmp(&y.1.distance(p))).map(|(i, _)| *i)
-    };
-    a.vertices.iter().map(find).collect()
+        let all = near.filter_map(move |d| self.cells.get(&(self.key(p) + d))).flatten().map(move |(i, q)| (*i, p.distance(*q)));
+        all.filter(move |(i, d)| *d <= within && alike(v, &self.shape.vertices[*i], within.max(1e-4)))
+    }
+}
+
+/// Finds the vertices of one model in another, by place, weights and face shapes.
+fn matches(a: &Shape, b: &Grid, within: f64) -> Vec<Option<usize>> {
+    let rest = a.rest();
+    a.vertices.iter().map(|v| b.around(v, a.at(v, &rest), within).min_by(|x, y| x.1.total_cmp(&y.1).then(x.0.cmp(&y.0))).map(|(i, _)| i)).collect()
+}
+
+/// The same place on a surface: texture coordinates, normal and colour. `b` can say more than `a`.
+fn painted(a: &Vertex, b: &Vertex) -> bool {
+    a.uvs.iter().enumerate().all(|(i, u)| b.uvs.get(i).is_some_and(|w| (u[0] - w[0]).abs() < 1e-4 && (u[1] - w[1]).abs() < 1e-4))
+        // About 3 degrees, because some programs store normals in few bits.
+        && a.normal.filter(|n| *n != DVec3::ZERO).is_none_or(|n| b.normal.is_some_and(|m| n.distance(m) < 0.05))
+        && a.colour.is_none_or(|c| b.colour.is_some_and(|d| c.iter().zip(d).all(|(x, y)| (x - y).abs() < 0.02)))
+}
+
+/// A face of the repaired file, with its corners in the order of its key.
+struct Candidate {
+    corners: Vec<usize>,
+    material: Option<usize>,
+    face: usize,
+}
+
+/// Where a face is.
+enum Spot {
+    /// Two corners are at one place, so it has no surface. Some programs leave such faces out.
+    Flat,
+    /// A corner is at a place that the other file does not have.
+    Lost,
+    /// The places of its corners from the smallest number on, with the same way around, and the corners in that order.
+    At(Vec<usize>, Vec<usize>),
+}
+
+fn spot(f: &Face, place: &[Option<usize>]) -> Spot {
+    let Some(at) = f.corners.iter().map(|c| place[*c]).collect::<Option<Vec<_>>>() else { return Spot::Lost };
+    if at.iter().collect::<BTreeSet<_>>().len() < at.len() {
+        return Spot::Flat;
+    }
+    let first = (0..at.len()).min_by_key(|i| at[*i]).unwrap_or(0);
+    let turn = |v: &[usize]| v[first..].iter().chain(&v[..first]).copied().collect();
+    Spot::At(turn(&at), turn(&f.corners))
+}
+
+/// Compares every face. `place` gives each vertex the number of its place, the same one for both files, and `free` says which vertices
+/// may change. Returns how many faces of `a` were found, how many of `b` are new, and what is different about materials.
+fn compare_faces(a: &Shape, b: &Shape, place: [&[Option<usize>]; 2], free: impl Fn(&Vertex) -> bool) -> ([usize; 2], usize, BTreeSet<String>) {
+    let mut known: HashMap<Vec<usize>, Vec<Candidate>> = HashMap::new();
+    let mut fresh: Vec<_> = b.faces.iter().map(|f| !f.corners.iter().any(|c| free(&b.vertices[*c]))).collect();
+    for (face, f) in b.faces.iter().enumerate() {
+        match spot(f, place[1]) {
+            Spot::Flat => fresh[face] = false,
+            Spot::Lost => {}
+            Spot::At(key, corners) => known.entry(key).or_default().push(Candidate { corners, material: f.material, face }),
+        }
+    }
+    let mut same: HashMap<_, Vec<&'static str>> = HashMap::new();
+    let (mut found, mut all, mut other) = (0, 0, BTreeSet::new());
+    for f in a.faces.iter().filter(|f| !f.corners.iter().any(|c| free(&a.vertices[*c]))) {
+        let (key, corners) = match spot(f, place[0]) {
+            Spot::Flat => continue,
+            Spot::Lost => (vec![], vec![]),
+            Spot::At(key, corners) => (key, corners),
+        };
+        all += 1;
+        let mut least: Option<Vec<&'static str>> = None;
+        for c in known.get(&key).into_iter().flatten() {
+            if !corners.iter().zip(&c.corners).all(|(i, j)| painted(&a.vertices[*i], &b.vertices[*j])) {
+                continue;
+            }
+            fresh[c.face] = false;
+            let differs = same.entry((f.material, c.material)).or_insert_with(|| surface::materials((a.model, f.material), (b.model, c.material)));
+            if least.as_ref().is_none_or(|l| differs.len() < l.len()) {
+                least = Some(differs.clone());
+            }
+        }
+        found += usize::from(least.is_some());
+        if let Some(differs) = least.filter(|d| !d.is_empty()) {
+            let name = f.material.and_then(|m| a.model.doc["materials"][m]["name"].as_str()).unwrap_or("unnamed");
+            other.insert(format!("the material `{name}` has another {}", differs.join(" and another ")));
+        }
+    }
+    ([found, all], fresh.into_iter().filter(|f| *f).count(), other)
+}
+
+/// The weights of all face shapes at a moment of a clip, or without one.
+struct Mimic {
+    /// The names and the usual weights of each mesh.
+    nodes: BTreeMap<usize, (Vec<String>, Vec<f64>)>,
+    tracks: Vec<(usize, Vec<f64>, Vec<f64>, String)>,
+}
+
+impl Mimic {
+    fn new(shape: &Shape, clip: Option<&Value>) -> Result<Self> {
+        let model = shape.model;
+        let mut out = Self { nodes: BTreeMap::new(), tracks: vec![] };
+        for &i in &shape.tree.order {
+            let node = &model.doc["nodes"][i];
+            let Some(mesh) = index(&node["mesh"]).and_then(|m| list(&model.doc, "meshes").get(m)) else { continue };
+            let names = shape_names(mesh);
+            let usual = if node["weights"].is_null() { list(mesh, "weights") } else { list(node, "weights") };
+            let usual = (0..names.len()).map(|k| usual.get(k).and_then(Value::as_f64).unwrap_or(0.)).collect();
+            out.nodes.insert(i, (names, usual));
+        }
+        for channel in clip.into_iter().flat_map(|c| list(c, "channels")).filter(|c| c["target"]["path"] == "weights") {
+            let sampler = index(&channel["sampler"]).and_then(|s| list(clip?, "samplers").get(s)).ok_or("an animation channel has no sampler")?;
+            let Some((node, count)) = index(&channel["target"]["node"]).and_then(|n| Some((n, out.nodes.get(&n)?.0.len()))) else { continue };
+            let read = |key: &str| Ok::<_, String>(model.array(&sampler[key])?.to_floats().into_iter().map(f64::from).collect::<Vec<_>>());
+            let (times, values, by) = (read("input")?, read("output")?, sampler["interpolation"].as_str().unwrap_or("LINEAR").to_owned());
+            if times.is_empty() || values.len() != times.len() * count * if by == "CUBICSPLINE" { 3 } else { 1 } {
+                return Err("an animation sampler has mismatched keys and values".into());
+            }
+            out.tracks.push((node, times, values, by));
+        }
+        Ok(out)
+    }
+
+    fn times(&self) -> impl Iterator<Item = f64> {
+        self.tracks.iter().flat_map(|t| t.1.iter().copied())
+    }
+
+    fn at(&self, t: f64) -> BTreeMap<&str, Vec<f64>> {
+        let mut out: BTreeMap<&str, Vec<f64>> = BTreeMap::new();
+        for (node, (names, usual)) in &self.nodes {
+            let track = self.tracks.iter().find(|t| t.0 == *node);
+            for (k, name) in names.iter().enumerate() {
+                let value = track.map_or(usual[k], |(_, times, values, by)| {
+                    let (n, cubic) = (names.len(), by == "CUBICSPLINE");
+                    // Of the three rows of a cubic key, the middle one is the value.
+                    let row = |key: usize, part: usize| values[if cubic { (key * 3 + part) * n + k } else { key * n + k }];
+                    let next = times.partition_point(|x| *x <= t);
+                    if next == 0 || next == times.len() || by == "STEP" {
+                        return row(next.saturating_sub(1), 1);
+                    }
+                    let span = times[next] - times[next - 1];
+                    let u = (t - times[next - 1]) / span;
+                    let (a, b) = (row(next - 1, 1), row(next, 1));
+                    if !cubic {
+                        return a + (b - a) * u;
+                    }
+                    let (u2, u3) = (u * u, u * u * u);
+                    (2. * u3 - 3. * u2 + 1.) * a + (u3 - 2. * u2 + u) * span * row(next - 1, 2) + (3. * u2 - 2. * u3) * b + (u3 - u2) * span * row(next, 0)
+                });
+                out.entry(name).or_default().push(value);
+            }
+        }
+        out
+    }
+
+    /// The largest difference at a moment. Several meshes can share a name, so each value needs one that is close.
+    fn apart(&self, other: &Self, t: f64) -> f64 {
+        let (a, b) = (self.at(t), other.at(t));
+        let one = |a: &BTreeMap<&str, Vec<f64>>, b: &BTreeMap<&str, Vec<f64>>| {
+            let near = |name: &str, x: f64| b.get(name).map_or(x.abs(), |all| all.iter().map(|y| (x - y).abs()).fold(f64::INFINITY, f64::min));
+            a.iter().flat_map(|(name, all)| all.iter().map(move |x| near(name, *x)).collect::<Vec<_>>()).fold(0., f64::max)
+        };
+        one(&a, &b).max(one(&b, &a))
+    }
 }
 
 /// Compares a repaired file with its source. Only the module of the request may be another one, and it has to pass its checks now.
 pub fn review(source: &Source, repaired: &Source, options: &Options, request: &RepairRequest, changes: &[Change]) -> Result<Report> {
-    let (old, new) = (inspect(source, options)?, inspect(repaired, options)?);
+    let (old, new) = (inspect(source, options)?, inspect(repaired, &by_names(source, options)?)?);
     let mut out =
         Report { module: request.module.clone(), source_sha256: source.sha256.clone(), repaired_sha256: repaired.sha256.clone(), ..Report::default() };
     let mut problems = vec![];
@@ -239,29 +510,35 @@ pub fn review(source: &Source, repaired: &Source, options: &Options, request: &R
         .filter_map(|p| p.manifest.module(&request.module))
         .flat_map(|m| m.joints.iter().map(|j| j.node.name.clone()).chain(m.others.iter().map(|n| n.name.clone())))
         .collect();
-    let (a, b) = (Shape::new(&source.model)?, Shape::new(&repaired.model)?);
+    let mut known = BTreeMap::new();
+    let (a, b) = (Shape::new(&source.model, &mut known)?, Shape::new(&repaired.model, &mut known)?);
     let joints = |m: &Model| -> BTreeSet<String> {
         let of =
             |s: &Value| list(s, "joints").iter().filter_map(index).filter_map(|j| Some(m.doc["nodes"][j]["name"].as_str()?.to_owned())).collect::<Vec<_>>();
         list(&m.doc, "skins").iter().flat_map(of).collect()
     };
     let (joints_a, joints_b) = (joints(&source.model), joints(&repaired.model));
-    for name in joints_a.iter().filter(|n| !joints_b.contains(*n) && !own.contains(*n)) {
+    // Some programs make a joint of every node that has joints below it, so a node that both files have is nothing new.
+    for name in joints_a.iter().filter(|n| !b.by_name.contains_key(n.as_str()) && !own.contains(*n)) {
         problems.push(format!("the joint `{name}` is gone"));
     }
-    for name in joints_b.iter().filter(|n| !joints_a.contains(*n) && !own.contains(*n)) {
+    for name in joints_b.iter().filter(|n| !a.by_name.contains_key(n.as_str()) && !own.contains(*n)) {
         problems.push(format!("the joint `{name}` is new"));
     }
+    let both: BTreeSet<_> = joints_a.union(&joints_b).filter(|n| a.by_name.contains_key(n.as_str()) && b.by_name.contains_key(n.as_str())).collect();
     let moved: BTreeMap<_, _> = changes.iter().map(|Change::Attach { joint, parent }| (joint.as_str(), parent.as_str())).collect();
-    for name in joints_a.iter().filter(|n| joints_b.contains(*n)) {
-        let (was, is) = (a.parent(name).filter(|p| joints_a.contains(*p)), b.parent(name).filter(|p| joints_b.contains(*p)));
-        let wanted = moved.get(name.as_str()).copied().or(was);
-        if is != wanted && !(moved.is_empty() && own.contains(name)) {
+    for name in &both {
+        let among = |p: &&str| both.iter().any(|n| n == p);
+        let (is, wanted) = match moved.get(name.as_str()) {
+            Some(parent) => (b.parent(name), Some(*parent)),
+            None => (b.parent(name).filter(among), a.parent(name).filter(among)),
+        };
+        if is != wanted && !(moved.is_empty() && own.contains(*name)) {
             problems.push(format!("`{name}` hangs on {} and not on {}", is.unwrap_or("nothing"), wanted.unwrap_or("nothing")));
         }
     }
     let (rest_a, rest_b) = (a.rest(), b.rest());
-    let shared: Vec<_> = joints_a.iter().filter_map(|n| Some((n, *a.by_name.get(n.as_str())?, *b.by_name.get(n.as_str())?))).collect();
+    let shared: Vec<_> = both.iter().map(|n| (*n, a.by_name[n.as_str()], b.by_name[n.as_str()])).collect();
     // The axes of a joint count too, or every pose of it would turn it another way.
     let apart = |x: &DMat4, y: &DMat4| (0..4).map(|c| (x.col(c) - y.col(c)).truncate().length()).fold(0., f64::max);
     for (name, i, j) in &shared {
@@ -273,25 +550,33 @@ pub fn review(source: &Source, repaired: &Source, options: &Options, request: &R
     }
 
     let Tolerances { rest_vertex_m, animated_vertex_m } = request.tolerances;
-    let found = matches(&a, &b, rest_vertex_m);
-    let mine = |v: &Vertex| v.follows.iter().filter(|(n, ..)| own.contains(n)).map(|(.., w)| w).sum::<f64>() > 0.5;
+    let (grid_a, grid_b) = (Grid::new(&a, rest_vertex_m), Grid::new(&b, rest_vertex_m));
+    let (found, back) = (matches(&a, &grid_b, rest_vertex_m), matches(&b, &grid_a, rest_vertex_m));
+    let mine = |v: &Vertex| v.follows.iter().filter(|f| own.contains(&f.name)).map(|f| f.weight).sum::<f64>() > 0.5;
     out.vertices = [found.iter().flatten().count(), found.len()];
     // A repair by hand may model the part again. A change of the hierarchy moves nothing.
     let lost = a.vertices.iter().zip(&found).filter(|(v, f)| f.is_none() && !(moved.is_empty() && mine(v))).count();
     if lost > 0 {
-        problems.push(format!("{lost} of {} vertices are not where they were, or follow other joints", found.len()));
+        problems.push(format!("{lost} of {} vertices are not where they were, or follow other joints or face shapes", found.len()));
     }
     let known: BTreeSet<_> = found.iter().flatten().copied().collect();
-    let extra = matches(&b, &a, rest_vertex_m)
-        .iter()
-        .enumerate()
-        .filter(|(i, f)| f.is_none() && !known.contains(i) && !(moved.is_empty() && mine(&b.vertices[*i])))
-        .count();
+    let extra = back.iter().enumerate().filter(|(i, f)| f.is_none() && !known.contains(i) && !(moved.is_empty() && mine(&b.vertices[*i]))).count();
     if extra > 0 {
         problems.push(format!("{extra} vertices are new"));
     }
     let pairs: Vec<_> = a.vertices.iter().zip(&found).filter_map(|(v, f)| Some((v, &b.vertices[(*f)?]))).collect();
-    let pairs: Vec<_> = pairs.iter().step_by((pairs.len() / 3000).max(1)).collect();
+    // Vertices at one place count as one, because programs split them in different ways.
+    let first: Vec<_> = a.vertices.iter().map(|v| grid_a.around(v, a.at(v, &rest_a), 1e-6).map(|(i, _)| i).min()).collect();
+    let place: Vec<_> = back.iter().map(|i| first[(*i)?]).collect();
+    let (faces, fresh, other) = compare_faces(&a, &b, [&first, &place], |v| moved.is_empty() && mine(v));
+    out.faces = faces;
+    if faces[0] < faces[1] {
+        problems.push(format!("{} of {} faces are gone, or have other normals, texture coordinates or colours", faces[1] - faces[0], faces[1]));
+    }
+    if fresh > 0 {
+        problems.push(format!("{fresh} faces are new"));
+    }
+    problems.extend(other);
     out.rest_vertex_m = pairs.iter().map(|(v, w)| a.at(v, &rest_a).distance(b.at(w, &rest_b))).fold(0., f64::max);
 
     let name = |clip: &Value| clip["name"].as_str().unwrap_or("unnamed").to_owned();
@@ -307,44 +592,46 @@ pub fn review(source: &Source, repaired: &Source, options: &Options, request: &R
         if (last(&x) - last(&y)).abs() > 1e-3 {
             problems.push(format!("the clip `{}` takes {:.3} s and not {:.3} s", name(clip), last(&y), last(&x)));
         }
-        for k in 0..=16 {
-            let t = last(&x) * f64::from(k) / 16.;
-            let (wa, wb) = (a.tree.worlds(x.locals(t)), b.tree.worlds(y.locals(t)));
-            // The repaired part follows the body now, so only everything else has to move as before.
-            let off = pairs.iter().filter(|(v, _)| !v.follows.iter().any(|(n, ..)| own.contains(n))).map(|(v, w)| a.at(v, &wa).distance(b.at(w, &wb)));
-            out.animated_vertex_m = off.fold(out.animated_vertex_m, f64::max);
+        let (face_a, face_b) = (Mimic::new(&a, Some(clip))?, Mimic::new(&b, Some(other))?);
+        // Every key of both files, and the moments between them.
+        let mut times: Vec<_> = x.times().into_iter().chain(y.times()).chain(face_a.times()).chain(face_b.times()).collect();
+        times.sort_by(f64::total_cmp);
+        times.dedup();
+        times.extend(times.windows(2).map(|w| (w[0] + w[1]) / 2.).collect::<Vec<_>>());
+        let ending = |m: &Mimic| m.times().fold(0., f64::max);
+        if (ending(&face_a) - ending(&face_b)).abs() > 1e-3 || most_of(&times, |t| face_a.apart(&face_b, *t)) > 2e-3 {
+            problems.push(format!("the clip `{}` moves the face in another way", name(clip)));
         }
+        // The repaired part follows the body now, so only everything else has to move as before.
+        let rest: Vec<_> = pairs.iter().filter(|(v, _)| !v.follows.iter().any(|f| own.contains(&f.name))).collect();
+        let off = |t: &f64| {
+            let (wa, wb) = (a.tree.worlds(x.locals(*t)), b.tree.worlds(y.locals(*t)));
+            rest.iter().map(|(v, w)| a.at(v, &wa).distance(b.at(w, &wb))).fold(0., f64::max)
+        };
+        out.animated_vertex_m = out.animated_vertex_m.max(most_of(&times, off));
     }
     problems.extend(clips_b.iter().filter(|c| !clips_a.iter().any(|a| name(a) == name(c))).map(|c| format!("the clip `{}` is new", name(c))));
     if out.animated_vertex_m > animated_vertex_m {
         problems.push(format!("a vertex outside of the module is {:.2} mm away in a clip", out.animated_vertex_m * 1e3));
     }
-    problems.extend(looks(&source.model, &repaired.model));
+    if Mimic::new(&a, None)?.apart(&Mimic::new(&b, None)?, 0.) > 2e-3 {
+        problems.push("the face shapes start with other weights".into());
+    }
+    problems.extend(looks(&a, &b));
     (out.passed, out.problems) = (problems.is_empty(), problems);
     Ok(out)
 }
 
-/// Face shapes, materials and tags.
-fn looks(a: &Model, b: &Model) -> Vec<String> {
+/// The names of face shapes and materials, and the tag. What a material says is compared with the faces that use it.
+fn looks(shape_a: &Shape, shape_b: &Shape) -> Vec<String> {
+    let (a, b) = (shape_a.model, shape_b.model);
     let mut out = vec![];
-    let shapes = |m: &Model| {
-        list(&m.doc, "meshes").iter().flat_map(|m| list(&m["extras"], "targetNames")).filter_map(|n| Some(n.as_str()?.to_owned())).collect::<BTreeSet<_>>()
-    };
-    if shapes(a) != shapes(b) {
+    if shape_a.shapes() != shape_b.shapes() {
         out.push("the face shapes have other names, or some are gone".into());
     }
-    let colour = |m: &Value| -> [f64; 4] { std::array::from_fn(|i| m["pbrMetallicRoughness"]["baseColorFactor"][i].as_f64().unwrap_or(1.)) };
-    let textured = |m: &Value| !m["pbrMetallicRoughness"]["baseColorTexture"].is_null();
-    for m in list(&a.doc, "materials") {
-        let name = m["name"].as_str().unwrap_or("unnamed");
-        match list(&b.doc, "materials").iter().find(|n| n["name"] == m["name"]) {
-            None => out.push(format!("the material `{name}` is gone")),
-            Some(n) if textured(m) != textured(n) || colour(m).iter().zip(colour(n)).any(|(x, y)| (x - y).abs() > 2e-3) => {
-                out.push(format!("the material `{name}` has another colour or texture"))
-            }
-            Some(_) => {}
-        }
-    }
+    let used =
+        |s: &Shape| -> BTreeSet<String> { s.faces.iter().filter_map(|f| Some(s.model.doc["materials"][f.material?]["name"].as_str()?.to_owned())).collect() };
+    out.extend(used(shape_a).difference(&used(shape_b)).map(|name| format!("the material `{name}` is gone")));
     let tag = |m: &Model| {
         let own = |v: &Value| v["extras"].get("il_teatrino").cloned();
         own(&m.doc["scenes"][0]).or_else(|| list(&m.doc, "nodes").iter().find_map(own))

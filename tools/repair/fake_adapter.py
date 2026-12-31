@@ -52,7 +52,9 @@ def main():
     mode, job = sys.argv[1], json.loads(Path(sys.argv[2]).read_text())
     if mode == 'slow':
         # With a program of its own, which has to end too.
-        subprocess.Popen([sys.executable, '-c', 'import time, pathlib; time.sleep(3); pathlib.Path("late").write_text("x")'])
+        child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])
+        Path('child.part').write_text(str(child.pid))
+        Path('child.part').rename('child.pid')
         time.sleep(60)
     if mode == 'crash':
         print('no more memory')
@@ -76,6 +78,13 @@ def main():
         doc['animations'][0]['channels'].pop(0)
     if mode == 'colour':
         doc['materials'][0]['pbrMetallicRoughness']['baseColorFactor'] = [1, 0, 0, 1]
+    if mode == 'metal':
+        doc['materials'][0]['pbrMetallicRoughness']['metallicFactor'] = 1
+    if mode == 'flat':
+        view = doc['bufferViews'][doc['accessors'][doc['meshes'][0]['primitives'][0]['indices']]['bufferView']]
+        # After the length and the kind of the second chunk.
+        start = 8+view.get('byteOffset', 0)
+        rest[start:start+view['byteLength']] = bytes(view['byteLength'])
     if mode == 'source':
         Path(job['source']).write_bytes(b'x')
     write(out, doc, rest)

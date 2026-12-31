@@ -299,7 +299,7 @@ fn positions(model: &Model, worlds: &[DMat4], shape: Option<usize>) -> BTreeMap<
 }
 
 /// An accessor with this many numbers for each element.
-fn wide<'a>(model: &'a Model, accessor: &Value, width: usize) -> Option<&'a Array> {
+pub(crate) fn wide<'a>(model: &'a Model, accessor: &Value, width: usize) -> Option<&'a Array> {
     model.array(accessor).ok().filter(|a| a.width == width)
 }
 
@@ -385,7 +385,7 @@ pub fn compare(source: &Model, derived: &Model, space: DMat4) -> Result<Comparis
 }
 
 /// The largest value for any of these, with all processors.
-fn most_of<T: Sync>(all: &[T], value: impl Fn(&T) -> f64 + Sync) -> f64 {
+pub(crate) fn most_of<T: Sync>(all: &[T], value: impl Fn(&T) -> f64 + Sync) -> f64 {
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
     let part = |all: &[T]| all.iter().map(&value).fold(0., f64::max);
     // A browser has no threads.
@@ -498,6 +498,26 @@ fn numbered(doc: &Value, options: &Options) -> Result<Options> {
     out.body.values_mut().for_each(number);
     out.modules.values_mut().filter_map(|m| m.joints.as_mut()).flatten().for_each(number);
     out.equipment.values_mut().filter_map(|e| e.joint.as_mut()).for_each(number);
+    Ok(out)
+}
+
+/// The same options with a name for every number, because another program numbers the nodes in its own way. A name that several nodes
+/// have stays a number.
+pub fn by_names(source: &Source, options: &Options) -> Result<Options> {
+    let doc = &source.model.doc;
+    let tree = Tree::new(doc)?;
+    let name = |node: &mut String| {
+        let found = node.strip_prefix('#').and_then(|i| i.parse::<usize>().ok()).and_then(|i| doc["nodes"][i]["name"].as_str());
+        if let Some(found) =
+            found.filter(|n| !n.is_empty() && !n.starts_with('#') && tree.order.iter().filter(|i| doc["nodes"][**i]["name"] == **n).count() == 1)
+        {
+            *node = found.to_owned();
+        }
+    };
+    let mut out = options.clone();
+    out.body.values_mut().for_each(name);
+    out.modules.values_mut().filter_map(|m| m.joints.as_mut()).flatten().for_each(name);
+    out.equipment.values_mut().filter_map(|e| e.joint.as_mut()).for_each(name);
     Ok(out)
 }
 

@@ -2,17 +2,18 @@
 //! somebody approved, and its result is compared with the source before anything is registered. Everything else works without it.
 use super::rig::options;
 use super::*;
-use model_tools::modules::{Source, inspect};
+use model_tools::modules::{Source, by_names, inspect};
 use model_tools::repair::{Change, Proposal, Report, propose, review};
 use serde::Serialize;
 use std::fs;
+use std::io::{Read, Seek, SeekFrom};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 const WORK: &str = "work";
 const STATE: &str = "state.json";
 /// More of an answer than this is no answer.
-const LOG_BYTES: usize = 4000;
+const LOG_BYTES: u64 = 4000;
 
 /// The program that repairs. Only whoever starts the server can choose it.
 #[derive(Clone, Debug)]
@@ -22,16 +23,54 @@ pub struct RepairAdapter {
     pub timeout: Duration,
 }
 
-/// The adapter and the jobs that run now, by the id of their process.
+/// The adapter and the jobs that somebody works on now.
 #[derive(Default)]
 pub(super) struct Repairs {
     adapter: Option<RepairAdapter>,
-    running: Mutex<BTreeMap<String, u32>>,
+    running: Mutex<Running>,
+}
+
+#[derive(Default)]
+struct Running {
+    /// The server stops, so nothing starts any more.
+    closed: bool,
+    /// With the id of the process, while the program runs.
+    jobs: BTreeMap<String, Option<u32>>,
+}
+
+/// Keeps a job for one call. It is free again when this goes.
+struct Reserved<'a> {
+    repairs: &'a Repairs,
+    id: String,
+}
+
+impl Drop for Reserved<'_> {
+    fn drop(&mut self) {
+        self.repairs.running.lock().unwrap().jobs.remove(&self.id);
+    }
 }
 
 impl Repairs {
     pub fn end_all(&self) {
-        std::mem::take(&mut *self.running.lock().unwrap()).into_values().for_each(end);
+        let mut running = self.running.lock().unwrap();
+        running.closed = true;
+        std::mem::take(&mut running.jobs).into_values().flatten().for_each(end);
+    }
+
+    fn reserve(&self, id: &str) -> Result<Reserved<'_>, ApiError> {
+        let mut running = self.running.lock().unwrap();
+        if running.jobs.contains_key(id) {
+            return Err(ApiError::new(409, "running", "this repair runs already"));
+        }
+        running.jobs.insert(id.into(), None);
+        Ok(Reserved { repairs: self, id: id.into() })
+    }
+}
+
+impl Reserved<'_> {
+    /// Fails if somebody discarded the job meanwhile.
+    fn check(&self) -> Result<(), ApiError> {
+        if self.repairs.running.lock().unwrap().jobs.contains_key(&self.id) { Ok(()) } else { Err(ApiError::new(409, "cancelled", "the repair was discarded")) }
     }
 }
 
@@ -86,8 +125,12 @@ fn io(e: std::io::Error) -> ApiError {
 
 /// The end of what a program said.
 fn tail(path: &Path) -> String {
-    let bytes = fs::read(path).unwrap_or_default();
-    String::from_utf8_lossy(&bytes[bytes.len().saturating_sub(LOG_BYTES)..]).into_owned()
+    let mut bytes = vec![];
+    if let Ok(mut file) = fs::File::open(path) {
+        let start = file.metadata().map_or(0, |m| m.len().saturating_sub(LOG_BYTES));
+        _ = file.seek(SeekFrom::Start(start)).and_then(|_| file.take(LOG_BYTES).read_to_end(&mut bytes));
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
 }
 
 /// Ends a program and everything that it started.
@@ -192,6 +235,8 @@ impl Service {
         let own = options(state.options.clone()).map_err(ApiError::bad)?;
         let (plan, proposal) = propose(&source, &own, &state.module).map_err(ApiError::bad)?;
         self.allowed(&plan, &proposal, &changes)?;
+        // From here on, nobody else changes the files of this job.
+        let reserved = self.repairs.reserve(&r.job_id)?;
         let work = folder.join(WORK);
         for old in ["repaired.glb", "before.png", "after.png", "adapter.json", "adapter.log"] {
             match fs::remove_file(work.join(old)) {
@@ -206,7 +251,7 @@ impl Service {
         let job = json!({"version": 1, "source": "source.glb", "output": "repaired.glb", "previews": true, "changes": changes});
         fs::write(work.join("job.json"), job.to_string()).map_err(io)?;
         let started = Instant::now();
-        self.run_adapter(adapter, &r.job_id, &work)?;
+        self.run_adapter(adapter, &reserved, &work)?;
         // The program had this folder, so nothing in it is taken as it is.
         let made = work.join("repaired.glb");
         if !plain(&made) {
@@ -217,8 +262,13 @@ impl Service {
         }
         let source = Self::job_source(&state)?;
         let repaired = Source::read(&made).map_err(|e| ApiError::new(422, "repairFailed", format!("the repaired file cannot be read: {e}")))?;
+        // The import takes this one file, so all of the model has to be in it.
+        if fs::read(&made).map_or(true, |b| ragatta_capture::blob::sha256_hex(&b) != repaired.sha256) {
+            return Err(ApiError::new(422, "repairFailed", "the repaired file needs other files, or changed again"));
+        }
         let report = review(&source, &repaired, &own, &proposal.request, &changes).map_err(ApiError::bad)?;
         let code = take::short(&json!([r.job_id, repaired.sha256, changes]));
+        reserved.check()?;
         if report.passed {
             state.made = Some((repaired.sha256.clone(), code.clone()));
             save(&state)?;
@@ -252,7 +302,7 @@ impl Service {
         if changes.len() > 1 { refuse("one joint can be attached once".into()) } else { Ok(()) }
     }
 
-    fn run_adapter(&self, adapter: &RepairAdapter, id: &str, work: &Path) -> Result<(), ApiError> {
+    fn run_adapter(&self, adapter: &RepairAdapter, job: &Reserved, work: &Path) -> Result<(), ApiError> {
         let (program, before) = adapter.command.split_first().ok_or_else(|| ApiError::bad("the repair command is empty"))?;
         let work = &work.canonicalize().map_err(io)?;
         let log = fs::File::create(work.join("adapter.log")).map_err(io)?;
@@ -266,16 +316,22 @@ impl Service {
         #[cfg(unix)]
         std::os::unix::process::CommandExt::process_group(&mut command, 0);
         let mut child = {
+            // Under the lock, so that a discard or the end of the server comes before or after the start, and never in between.
             let mut running = self.repairs.running.lock().unwrap();
-            if running.contains_key(id) {
-                return Err(ApiError::new(409, "running", "this repair runs already"));
+            if running.closed {
+                return Err(ApiError::new(503, "stopping", "the server stops"));
             }
+            let Some(slot) = running.jobs.get_mut(&job.id) else { return Err(ApiError::new(409, "cancelled", "the repair was discarded")) };
             let child = command.spawn().map_err(|e| ApiError::new(422, "repairFailed", format!("`{program}` cannot be started: {e}")))?;
-            running.insert(id.into(), child.id());
+            *slot = Some(child.id());
             child
         };
         let ended = wait(&mut child, adapter.timeout);
-        let cancelled = self.repairs.running.lock().unwrap().remove(id).is_none();
+        let cancelled = match self.repairs.running.lock().unwrap().jobs.get_mut(&job.id) {
+            // Its number can belong to another process soon.
+            Some(slot) => slot.take().is_none(),
+            None => true,
+        };
         let said = tail(&work.join("adapter.log"));
         match ended.map_err(io)? {
             _ if cancelled => Err(ApiError::new(409, "cancelled", "the repair was discarded")),
@@ -296,7 +352,7 @@ impl Service {
         match r.action.as_str() {
             "discard" => {
                 let folder = self.job_folder(&r.job_id)?;
-                if let Some(pid) = self.repairs.running.lock().unwrap().remove(&r.job_id) {
+                if let Some(Some(pid)) = self.repairs.running.lock().unwrap().jobs.remove(&r.job_id) {
                     end(pid);
                 }
                 // The program can still be writing its last file.
@@ -314,20 +370,25 @@ impl Service {
                 }
             }
             "import" => {
+                self.job_folder(&r.job_id)?;
+                let _reserved = self.repairs.reserve(&r.job_id)?;
                 let (folder, state) = self.job(&r.job_id)?;
                 let (sha256, code) = state.made.as_ref().ok_or_else(|| ApiError::new(409, "notReady", "no run of this repair has passed yet"))?;
                 if r.code.as_ref() != Some(code) {
                     return Err(ApiError::new(409, "notReady", "the code is not the one of the last run. Look at its report and previews first"));
                 }
-                Self::job_source(&state)?;
+                let source = Self::job_source(&state)?;
                 let made = folder.join(WORK).join("repaired.glb");
-                if !plain(&made) || Source::read(&made).map_or(true, |m| m.sha256 != *sha256) {
-                    return Err(ApiError::new(409, "filesChanged", "the repaired file is another one than the one that was compared"));
-                }
-                let own = options(state.options.clone()).map_err(ApiError::bad)?;
+                let bytes = Some(&made).filter(|p| plain(p)).and_then(|p| fs::read(p).ok()).filter(|b| ragatta_capture::blob::sha256_hex(b) == *sha256);
+                let bytes = bytes.ok_or_else(|| ApiError::new(409, "filesChanged", "the repaired file is another one than the one that was compared"))?;
+                // A copy of what was compared, where no program was told to write.
+                let copy = tempfile::Builder::new().prefix(".draft-").tempdir_in(self.blobs.root()).map_err(io)?;
+                let made = copy.path().join("repaired.glb");
+                fs::write(&made, bytes).map_err(io)?;
+                let own = by_names(&source, &options(state.options.clone()).map_err(ApiError::bad)?).map_err(ApiError::bad)?;
                 let plan = Source::read(&made).and_then(|s| inspect(&s, &own)).map_err(ApiError::bad)?;
                 let name = r.name.unwrap_or_else(|| Path::new(&state.path).file_stem().unwrap_or_default().to_string_lossy().into_owned());
-                let rig = ImportRig { plan_id: plan.plan_id, options: state.options.clone() };
+                let rig = ImportRig { plan_id: plan.plan_id, options: Some(json!(own)) };
                 let mut out = self.import_asset(ImportAssetReq {
                     path: made.display().to_string(),
                     id: r.id,

@@ -585,6 +585,14 @@ pub fn import_canonical_clip(
     let m_canon = Quat::from_array(profile.model_to_canonical_rot).normalize();
     let pelvis_rest_pos = profile.bones.get(&CanonicalBone::Pelvis).map(|bp| m_canon * rest_world[bp.node_index].w_axis.truncate()).unwrap_or(Vec3::ZERO);
 
+    // Only what carries a bone can turn it. Other smooth joints, such as those of a prop, are not in the clip.
+    let mut carries = BTreeSet::new();
+    for bone in profile.bones.values() {
+        let mut next = Some(bone.node_index);
+        while let Some(i) = next.filter(|i| carries.insert(*i)) {
+            next = skel.nodes[i].parent;
+        }
+    }
     // How each bone is turned from its parent, and how far the hip is from its rest, in heights of the hip.
     let at = |tick: u32| {
         let mut nodes = skel.nodes.clone();
@@ -604,7 +612,10 @@ pub fn import_canonical_clip(
         };
         let pelvis_pos = profile.bones.get(&CanonicalBone::Pelvis).map(|bp| m_canon * world_t[bp.node_index].w_axis.truncate()).unwrap_or(Vec3::ZERO);
         // Turns above the bones can hide each other at some moments, so the smooth ones count on their own, too.
-        let own = channels_data.iter().filter(|(_, by, ..)| *by == Interpolation::CubicSpline).map(|(node, ..)| nodes[*node].local_rotation);
+        let own = channels_data
+            .iter()
+            .filter(|(node, by, ..)| *by == Interpolation::CubicSpline && carries.contains(node))
+            .map(|(node, ..)| nodes[*node].local_rotation);
         let turns: Vec<_> = profile.bones.keys().map(local).chain(own).collect();
         (turns, (pelvis_pos - pelvis_rest_pos) / profile.hip_height_m)
     };

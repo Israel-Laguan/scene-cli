@@ -109,7 +109,10 @@ impl Source {
     }
 
     fn whole(&self) -> Result<model_tools::modules::Source> {
-        Ok(model_tools::modules::Source { model: self.read()?, sha256: String::new() })
+        let mut model = self.read()?;
+        // Three.js shows the scene that the file starts with, too.
+        select_scene(&mut model)?;
+        Ok(model_tools::modules::Source { model, sha256: String::new() })
     }
 
     fn output(&self) -> Result<String> {

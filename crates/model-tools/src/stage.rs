@@ -2,7 +2,7 @@
 //! calls it for every frame, and it uses the same rules as the pictures of scene-cli (#30). Places are in the frame of the model.
 use crate::Result;
 use crate::document::{Model, index, list};
-use crate::modules::{Source, inspect};
+use crate::modules::{Source, inspect, wide};
 use crate::scene::{Tree, local};
 use glam::{Mat4, Quat, Vec3};
 use il_teatrino_model::modules::Options;
@@ -89,6 +89,9 @@ pub struct Play {
     /// Where its blinks start, as the `seed` of a score in a scene.
     #[serde(default)]
     pub seed: u32,
+    /// Where the targets of its gaze are, by name. The camera is `camera`. A target that is not here is not looked at.
+    #[serde(default)]
+    pub seen: BTreeMap<String, [f32; 3]>,
 }
 
 impl Play {
@@ -103,8 +106,6 @@ impl Play {
 pub struct Moment {
     pub layers: Vec<Play>,
     pub contacts: Vec<Contact>,
-    /// Where the targets of a gaze are, by name. The camera is `camera`. A target that is not here is not looked at.
-    pub seen: BTreeMap<String, [f32; 3]>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -163,7 +164,9 @@ impl Stage {
         let tree = Tree::new(doc)?;
         let raw = |v: &Value| v["extras"].get("il_teatrino").map(|_| v["extras"].to_string());
         let on_nodes: Vec<_> = list(doc, "nodes").iter().filter_map(raw).collect();
-        let tag = actor_tag(raw(&doc["scenes"][0]).as_deref(), on_nodes.iter().map(String::as_str)).map(|(_, _, tag)| tag).unwrap_or_default();
+        let tag = actor_tag(raw(&doc["scenes"][0]).as_deref(), on_nodes.iter().map(String::as_str)).map(|(_, _, tag)| tag);
+        // Names alone do not say which joints are fingers and eyes.
+        let tag = tag.ok_or("the model has no tag of an actor. Turn it into one first")?;
         let mut names = RigProfile::from_tag(&tag).unwrap_or_default();
         let find = |name: &str| tree.order.iter().copied().find(|i| doc["nodes"][*i]["name"] == name);
         let controls: BTreeMap<_, _> = CanonicalBone::CORE_BONES.iter().filter_map(|b| Some((*b, find(b.crosswalk_name())?))).collect();
@@ -317,12 +320,11 @@ impl Stage {
         for &i in &self.tree.order {
             let (Some(mesh), Some(skin)) = (index(&doc["nodes"][i]["mesh"]), index(&doc["nodes"][i]["skin"])) else { continue };
             let skin = &doc["skins"][skin];
-            let bind = model.array(&skin["inverseBindMatrices"])?;
-            let joints: Vec<_> = list(skin, "joints")
-                .iter()
-                .enumerate()
-                .map(|(k, j)| moves(index(j)?).map(|(joint, at)| (joint, at * Mat4::from_cols_array(&std::array::from_fn(|c| bind.get(k, c) as f32)))))
-                .collect();
+            // Without matrices, the skin was bound where its joints are at the origin.
+            let binds = Some(&skin["inverseBindMatrices"]).filter(|b| !b.is_null());
+            let binds = binds.map(|b| wide(model, b, 16).ok_or("a skin has damaged bind matrices")).transpose()?;
+            let bind = |k: usize| binds.filter(|b| k < b.len()).map_or(Mat4::IDENTITY, |b| Mat4::from_cols_array(&std::array::from_fn(|c| b.get(k, c) as f32)));
+            let joints: Vec<_> = list(skin, "joints").iter().enumerate().map(|(k, j)| moves(index(j)?).map(|(joint, at)| (joint, at * bind(k)))).collect();
             if joints.iter().all(Option::is_none) {
                 continue;
             }
@@ -434,20 +436,20 @@ impl Stage {
         let mut shapes = weights.to_vec();
         let grips =
             ["hand.L", "hand.R"].map(|h| moment.contacts.iter().filter(|c| c.limb == h && c.ball.is_some()).map(|c| c.weight.clamp(0., 1.)).fold(0., f32::max));
-        let spot = |t: &Target| match t {
+        let spot = |play: &Play, t: &Target| match t {
             Target::None => None,
             Target::Point(at) => Some(*at),
-            other => moment.seen.get(&target_name(other)).copied().map(Vec3::from),
+            other => play.seen.get(&target_name(other)).copied().map(Vec3::from),
         };
         for (l, score) in &layers {
             self.part(l.weight, &mut all, &mut shapes, |all, _| self.fingers(score, l.now(), grips, all));
         }
         let reached = moment.contacts.iter().map(|c| self.reach(c, &mut all)).collect::<Result<Vec<_>>>()?;
         for (l, score) in &layers {
-            self.part(l.weight, &mut all, &mut shapes, |all, shapes| self.face(score, l.now(), all, shapes));
+            self.part(l.weight, &mut all, &mut shapes, |all, shapes| self.face(score, l.now(), &|t| spot(l, t), all, shapes));
         }
         for (l, score) in &layers {
-            self.part(l.weight, &mut all, &mut shapes, |all, shapes| self.look(score, l.now(), &spot, all, shapes));
+            self.part(l.weight, &mut all, &mut shapes, |all, shapes| self.look(score, l.now(), &|t| spot(l, t), all, shapes));
         }
         all.iter().zip(locals.chunks_mut(LOCAL)).for_each(|(l, v)| l.write(v));
         weights.copy_from_slice(&shapes);
@@ -567,12 +569,19 @@ impl Stage {
         Ok(out)
     }
 
-    fn face(&self, score: &Score, now: Now, all: &mut [Local], weights: &mut [f32]) {
+    fn face(&self, score: &Score, now: Now, spot: &dyn Fn(&Target) -> Option<Vec3>, all: &mut [Local], weights: &mut [f32]) {
+        // Scores of version 1 and 2 look with the shapes of the eyes only.
+        let aim = score.old_target().and_then(|target| {
+            let (at, world) = (spot(target)?, self.worlds(all));
+            let head = turn_of(&world[*self.controls.get(&CanonicalBone::Head)?]);
+            let [Some(left), Some(right)] = self.eyes else { return None };
+            Some(look::old_aim([left, right].map(|eye| head.inverse() * (at - at_of(&world[eye])))))
+        });
         let (mut start, mut jaw) = (0, 0f32);
         for h in &self.holders {
             let own = &mut weights[start..start + h.shapes.len()];
             start += h.shapes.len();
-            jaw = jaw.max(h.faces[usize::from(score.limited())].play(score, now, None, own));
+            jaw = jaw.max(h.faces[usize::from(score.limited())].play(score, now, aim, own));
         }
         let to_rest = |name: &String, part: f32, all: &mut [Local]| {
             if let Some(i) = self.named(name).filter(|_| part > 0.) {

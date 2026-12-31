@@ -18,7 +18,9 @@ ann.speak([{ startSec: 0, endSec: 0.2, viseme: 'PP', weight: 0.9 }])
 ann.look(camera)
 ann.bend('tail.0', { wave: { sway: 30, hz: 1 } })
 
-renderer.setAnimationLoop(ms => { ann.update(ms / 1000); renderer.render(scene, camera) })
+// The layers above start at 0, and the time of the page does not.
+let start: number | undefined
+renderer.setAnimationLoop(ms => { ann.update((ms - (start ??= ms)) / 1000); renderer.render(scene, camera) })
 ```
 
 `Actor.load` takes a canonical actor as it is. It turns any other rig into one in memory, as [`plan_rig`](rig-modules.md) without options does, and refuses a rig that needs a choice. `ann.dispose()` frees the model and the WebAssembly memory.
@@ -61,7 +63,7 @@ The time of a layer is worked out from when somebody last touched it, and never 
 
 Three.js reads the file and draws it. TypeScript samples clips and chains. Steps 4 to 7 are the Rust code that scene-cli renders with, in [`stage.rs`](../crates/model-tools/src/stage.rs). For each frame, one call takes:
 
-- `moment`: JSON with the layers that act (`score`, `seconds`, `weight`, `seed`), the contacts and the places that the gaze follows;
+- `moment`: JSON with the layers that act (`score`, `seconds`, `weight`, `seed`, and in `seen` the places that its gaze follows) and the contacts;
 - `locals`: translation, rotation (XYZW) and scale of each node of the file, as 10 numbers of 32 bits, changed in place;
 - `weights`: the weights of all face shapes, changed in place.
 
@@ -106,7 +108,7 @@ On the machine that built this, with Node 24, without drawing:
 | --- | --- |
 | Open the avatar | 45 ms |
 | Fit a gesture to the skin, once for each hand and gesture | 63 ms |
-| One frame of the avatar with everything above | 0.03 ms, and 0.11 ms at the 99th percentile |
+| One frame of the avatar with everything above | 0.10 ms, and 0.24 ms at the 99th percentile |
 
 ```bash
 cd browser && node bench/acting.ts

@@ -6,7 +6,7 @@ import { after, before, test } from 'node:test'
 import { Object3D, Quaternion, Vector3 } from 'three'
 import { initSync } from '../pkg/model_tools_browser.js'
 import { Actor, type Limb, type ScoreLayer } from '../src/play/actor.ts'
-import { creature, files, noTextures, rocketbox, root, wasm } from './support.ts'
+import { creature, files, noTextures, rocketbox, root, untagged, wasm } from './support.ts'
 
 /** Metres and parts of a quaternion. The renderer has 32-bit numbers and Three.js 64-bit ones. */
 const CLOSE = 2e-5
@@ -58,6 +58,7 @@ function compare(actor: Actor, sample: Sample, what: string) {
     worst = Math.max(worst, off)
     assert.ok(off < CLOSE, `${what}, ${sample.seconds} s, ${joint}: ${got} instead of ${want}`)
   }
+  for (const shape of Object.keys(sample.weights)) assert.ok(shape in actor.shapes, `${what}: ${shape} is missing`)
   for (const [shape, got] of Object.entries(actor.shapes)) {
     const want = sample.weights[shape] ?? 0
     worst = Math.max(worst, Math.abs(got - want))
@@ -298,4 +299,109 @@ test('the talk scene of Il Teatrino plays, and a grip of a score is refused', as
   }
   assert.ok(seen.size >= 5, `${[...seen]}`)
   assert.throws(() => actor.play('score', { version: 3, grip: { path: 'a.glb', half: [1, 1, 1], R: [0, 0, 0], position: [0, 1, 0] } }), /use a contact/)
+})
+
+/** A model with another JSON part. */
+function changed([first, ...others]: [string, Uint8Array<ArrayBuffer>][], change: (doc: any) => void): [string, Uint8Array<ArrayBuffer>][] {
+  const [name, data] = first!
+  const glb = Buffer.from(data)
+  const end = 20 + glb.readUInt32LE(12)
+  const doc = JSON.parse(glb.subarray(20, end).toString())
+  change(doc)
+  let json = Buffer.from(JSON.stringify(doc))
+  json = Buffer.concat([json, Buffer.alloc((4 - json.length % 4) % 4, ' ')])
+  const head = Buffer.from(glb.subarray(0, 20))
+  head.writeUInt32LE(json.length, 12)
+  head.writeUInt32LE(20 + json.length + glb.length - end, 8)
+  return [[name, new Uint8Array(Buffer.concat([head, json, glb.subarray(end)]))], ...others]
+}
+const avatarFiles = () => files(rocketbox, readdirSync(dirname(rocketbox)).filter(name => name.endsWith('.ktx2')))
+const open = async (from: [string, Uint8Array<ArrayBuffer>][]) => {
+  const actor = await Actor.load(from, noTextures)
+  actors.push(actor)
+  return actor
+}
+
+test('a gaze follows its own target, and a hand to where this frame brings it', async () => {
+  const actor = await avatar()
+  const look = (object: string) => ({ version: 3, look: [{ frame: 0, at: { object }, head: 1 }] })
+  const facing = () => new Vector3(0, 0, 1).applyQuaternion(new Quaternion().fromArray(placed(actor, 'head').slice(3))).x
+  // Both scores call their target the same.
+  const [left, right] = [[2, 1.6, 2], [-2, 1.6, 2]] as const
+  const one = (at: readonly [number, number, number]) => {
+    actor.play('score', look('target'), { targets: { target: at }, seconds: 0 })
+    actor.update(1)
+    return facing()
+  }
+  const [toLeft, toRight] = [one(left), one(right)]
+  assert.ok(toLeft > .2 && toRight < -.2, `${toLeft}, ${toRight}`)
+  one(left)
+  actor.play('gaze', look('target'), { targets: { target: right }, seconds: 0 })!.weight = .5
+  actor.update(1)
+  assert.ok(Math.abs(facing()) < Math.min(toLeft, -toRight) / 2, `${facing()} is not between ${toLeft} and ${toRight}`)
+
+  const second = await avatar()
+  second.reach('hand.R', [-.5, 1.3, .3], { seconds: 0 })
+  second.look(second.joint('hand.R')!, { head: 1, seconds: 0 })
+  second.update(2)
+  const first = all(second)
+  second.update(2)
+  first.forEach((row, i) => row.forEach((x, k) => assert.ok(Math.abs(x - all(second)[i]![k]!) < SAME, `row ${i}`)))
+  const eye = at(second, 'head').add(new Vector3(0, .08, 0))
+  const way = at(second, 'hand.R').sub(eye).normalize()
+  const front = new Vector3(0, 0, 1).applyQuaternion(new Quaternion().fromArray(placed(second, 'head').slice(3)))
+  assert.ok(front.x < -.3 && way.x < -.3, `${front.toArray()} to ${way.toArray()}`)
+})
+
+test('a score of version 1 looks with its eyes', async () => {
+  const actor = await avatar()
+  const eyes = (x: number) => {
+    actor.play('score', { version: 1, gaze: [x, 1.5, 2] }, { seconds: 0 })
+    actor.update(0)
+    return Object.values(actor.shapes)
+  }
+  const [a, b] = [eyes(1.5), eyes(-1.5)]
+  assert.ok(a.some((w, i) => Math.abs(w - b[i]!) > .3), 'the shapes of the eyes follow the target')
+})
+
+test('half of an additive clip on a joint that is turned at rest is half of its way', async () => {
+  const rest = new Quaternion(0, 0, .5, Math.sqrt(.75))
+  const actor = await open(changed(files(creature('winged')), doc => {
+    doc.nodes.push({ name: 'lever', rotation: rest.toArray() })
+    doc.scenes[0].nodes.push(doc.nodes.length - 1)
+    doc.animations[0].channels.push({ sampler: doc.animations[0].channels[0].sampler, target: { node: doc.nodes.length - 1, path: 'rotation' } })
+  }))
+  const lever = () => actor.joint('lever')!.quaternion.clone()
+  actor.clip('part', 'move', { mask: ['lever'] }).clock.seek(.5)
+  actor.update(0)
+  const whole = lever()
+  actor.clip('part', 'move', { mask: ['lever'], additive: true, weight: .5 }).clock.seek(.5)
+  actor.update(0)
+  assert.ok(rest.angleTo(whole) > .1)
+  assert.ok(lever().angleTo(rest.clone().slerp(whole, .5)) < 1e-5, `${lever().toArray()}`)
+})
+
+test('the scene that a file starts with acts, and names without a tag are not enough', async () => {
+  const second = await open(changed(files(creature('winged')), doc => {
+    doc.nodes.push({ name: 'empty' })
+    doc.scenes.unshift({ nodes: [doc.nodes.length - 1] })
+    doc.scene = 1
+  }))
+  assert.equal(second.can('wing.L.0').supported, true)
+  const plain = await open([['mannequin.glb', untagged()]])
+  assert.ok(plain.made, 'it was made into an actor')
+  // The joints of this one were turned after its skin was bound, so nothing can make an actor of it again. It must not act without fingers.
+  await assert.rejects(Actor.load(changed(avatarFiles(), doc => { for (const part of [...doc.scenes, ...doc.nodes]) delete part.extras }), noTextures), error => /bind pose/.test(String(error)))
+  // A skin can leave out its bind matrices, here one that belongs to no hand.
+  const skins = await open(changed(avatarFiles(), doc => {
+    const mesh = doc.meshes.length
+    doc.meshes.push(structuredClone(doc.meshes[0]))
+    delete doc.meshes[mesh].extras
+    doc.meshes[mesh].primitives.forEach((p: any) => delete p.targets)
+    const { inverseBindMatrices: _, ...skin } = doc.skins[0]
+    doc.skins.push(skin)
+    doc.nodes.push({ name: 'other', mesh, skin: doc.skins.length - 1 })
+    doc.scenes[0].nodes.push(doc.nodes.length - 1)
+  }))
+  assert.equal(skins.can('grip.L').uses, 'fingers')
 })

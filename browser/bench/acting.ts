@@ -8,10 +8,14 @@ import { creature, files, noTextures, rocketbox, wasm } from '../test/support.ts
 initSync({ module: readFileSync(wasm) })
 console.error = () => {}
 const cues = ['PP', 'aa', 'E', 'O'].map((viseme, i) => ({ startSec: i * .2, endSec: (i + 1) * .2, viseme, weight: .8 }))
+const starts = new Map<Actor, number>()
 const measure = (name: string, actor: Actor) => {
+  // Time goes on from one run to the next, because layers start when they are added.
+  const from = starts.get(actor) ?? 0
+  starts.set(actor, from + 1200)
   const times = Array.from({ length: 1200 }, (_, i) => {
     const start = performance.now()
-    actor.update(i / 60)
+    actor.update((from + i) / 60)
     return performance.now() - start
   }).slice(200).sort((a, b) => a - b)
   console.log(`${name.padEnd(34)} median ${times[500]!.toFixed(2)} ms, 99th percentile ${times[990]!.toFixed(2)} ms`)

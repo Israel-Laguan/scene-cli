@@ -10,6 +10,7 @@ pub mod optimize;
 pub mod repair;
 pub mod scene;
 pub mod stage;
+mod surface;
 
 pub type Result<T> = std::result::Result<T, String>;
 

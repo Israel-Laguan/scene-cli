@@ -71,6 +71,9 @@ def picture(path, turned):
     """The model from the front, drawn on the processor. The body leans aside from the joint `turned`, which shows what follows it."""
     rig = armature_of(turned)
     bone = rig.pose.bones[turned]
+    # The clip of the file must not add to the pose, in neither picture.
+    bone.matrix_basis = Matrix()
+    bpy.context.view_layer.update()
     rest = bone.matrix.copy()
     bone.matrix = Matrix.Translation(rest.translation)@Matrix.Rotation(.6, 4, 'Y')@Matrix.Translation(-rest.translation)@rest
     bpy.context.view_layer.update()
@@ -110,7 +113,6 @@ def main():
         raise SystemExit(f'Blender {bpy.app.version_string} is not 4.5 LTS')
     report = dict(version=JOB_VERSION, program=f'Blender {bpy.app.version_string}', done=[])
     load(inside(folder, job['source']))
-    # The clip of the file must not add to the pose of the pictures.
     turned = job['changes'][0]['parent'] if job.get('previews') and job['changes'] else None
     if turned:
         picture(inside(folder, 'before.png'), turned)

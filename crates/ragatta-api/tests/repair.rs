@@ -77,6 +77,12 @@ fn a_loose_wing_is_attached_reviewed_and_only_then_imported() {
     assert!(std::env::var_os("CARGO_MANIFEST_DIR").is_some() && !run["adapter"]["environment"].to_string().contains("CARGO"));
     s.untouched(&before);
     assert_eq!(s.finish(&job, "import", &json!("guess")).unwrap_err().status, 409);
+    // An import that cannot be remembered shows nothing either.
+    let lock = s.dir.path().join("blobs/generated-library.lock");
+    std::fs::create_dir(&lock).unwrap();
+    assert_eq!(s.finish(&job, "import", &run["code"]).unwrap_err().status, 500);
+    std::fs::remove_dir(&lock).unwrap();
+    s.untouched(&before);
     let made = s.finish(&job, "import", &run["code"]).unwrap();
     assert_eq!(made["repairedFrom"]["module"], "wing.L.0");
     let state = s.svc.bus.state();
@@ -112,6 +118,8 @@ fn what_a_program_gets_wrong_is_refused_and_changes_nothing() {
         ("renamed", "", "RightHand"),
         ("clip", "", "mm away in a clip"),
         ("colour", "", "another colour"),
+        ("metal", "", "another metal"),
+        ("flat", "", "faces are gone"),
     ] {
         let s = Stage::new(mode, "winged_loose", 60.);
         let before = s.now();
@@ -135,8 +143,21 @@ fn a_program_that_hangs_is_ended_with_everything_it_started() {
     let job = s.start("wing.L.0").unwrap();
     let e = s.run(&job, &job["proposal"]["changes"]).unwrap_err();
     assert_eq!((e.status, &e.body["error"]), (504, &json!("repairTimeout")));
-    std::thread::sleep(Duration::from_millis(3500));
-    assert!(!Path::new(job["folder"].as_str().unwrap()).join("late").exists(), "a program of the program went on");
+    // Its own program ends with it. A process that nobody has asked about yet is a zombie.
+    let ended = |pid: &str| {
+        let ps = || std::process::Command::new("ps").args(["-o", "stat=", "-p", pid]).output().unwrap().stdout;
+        (0..100).any(|_| {
+            let said = String::from_utf8(ps()).unwrap();
+            let gone = said.trim().is_empty() || said.trim().starts_with('Z');
+            if !gone {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            gone
+        })
+    };
+    let child = |job: &Value| std::fs::read_to_string(Path::new(job["folder"].as_str().unwrap()).join("child.pid"));
+    let first = child(&job).unwrap();
+    assert!(first.parse::<u32>().is_ok() && ended(&first), "a program of the program went on");
     s.untouched(&before);
     // Somebody can stop it before.
     let s = Stage::new("slow", "winged_loose", 60.);
@@ -144,11 +165,24 @@ fn a_program_that_hangs_is_ended_with_everything_it_started() {
     let started = Instant::now();
     std::thread::scope(|scope| {
         let run = scope.spawn(|| s.run(&job, &job["proposal"]["changes"]).unwrap_err());
-        std::thread::sleep(Duration::from_millis(500));
+        let pid = std::iter::repeat_with(|| (std::thread::sleep(Duration::from_millis(20)), child(&job)).1).take(500).find_map(Result::ok).unwrap();
+        // Another call for the same job changes nothing of it.
+        let work = Path::new(job["folder"].as_str().unwrap()).to_owned();
+        let asked = std::fs::read(work.join("job.json")).unwrap();
+        let other = json!([{"op": "attach", "joint": "Wing_L_1", "parent": "Head"}]);
+        assert_eq!(s.run(&job, &other).unwrap_err().body["error"], "running");
+        assert_eq!(s.finish(&job, "import", &json!("x")).unwrap_err().body["error"], "running");
+        assert_eq!(std::fs::read(work.join("job.json")).unwrap(), asked);
         s.finish(&job, "discard", &Value::Null).unwrap();
         assert_eq!(run.join().unwrap().body["error"], "cancelled");
+        assert!(ended(&pid));
     });
     assert!(started.elapsed() < Duration::from_secs(20) && !Path::new(job["folder"].as_str().unwrap()).exists());
+    // Nothing starts any more when the server stops.
+    let s = Stage::new("good", "winged_loose", 60.);
+    let job = s.start("wing.L.0").unwrap();
+    s.svc.shutdown();
+    assert_eq!(s.run(&job, &job["proposal"]["changes"]).unwrap_err().body["error"], "stopping");
 }
 
 #[test]

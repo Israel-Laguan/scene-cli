@@ -89,9 +89,12 @@ impl Record {
     }
     /// The one with the same name in this folder. If it does not say its scene, it is that of this one.
     fn there(&self, dir: &Path) -> Option<Self> {
-        let mut there: Self = serde_json::from_slice(&std::fs::read(dir.join(Self::file(&self.cut_id, self.pass))).ok()?).ok()?;
+        let mut there = self.as_written(dir)?;
         there.scene_id = there.scene_id.or_else(|| self.scene_id.clone());
         Some(there)
+    }
+    fn as_written(&self, dir: &Path) -> Option<Self> {
+        serde_json::from_slice(&std::fs::read(dir.join(Self::file(&self.cut_id, self.pass))).ok()?).ok()
     }
     /// The one in this folder with its frames, or this new one if that shows something else.
     pub fn open(self, dir: &Path) -> Self {
@@ -122,7 +125,7 @@ impl Record {
     }
     /// The record in this folder with the frames that are still true, if it is about something else and has any.
     pub fn another(&self, dir: &Path) -> Option<Self> {
-        let mut there = self.there(dir)?;
+        let mut there = self.as_written(dir)?;
         there.keep_true(dir);
         (!there.frames.is_empty() && !self.is_in(dir)).then_some(there)
     }

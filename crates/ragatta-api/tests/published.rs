@@ -298,6 +298,62 @@ fn a_record_without_a_scene_goes_on_after_a_stop() {
     assert_eq!(e.body["records"], json!([{"pass": "PbrLit", "missingFrames": 1}]));
 }
 
+/// Its record can have more frames than the cut has now.
+#[test]
+fn a_cut_that_got_shorter_keeps_its_record_and_goes_on() {
+    let s = Stage::new();
+    s.roll(1.0);
+    s.render(json!({})).unwrap();
+    let path = s.out("sequence-wide/wide-pbr.sequence.json");
+    let before = std::fs::read(&path).unwrap();
+    s.svc.change_cut("wide".into(), req(json!({"changes": {"durationFrames": 1}}))).unwrap();
+    s.render(json!({"record": false})).unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    *s.painter.left.lock().unwrap() = Some(0);
+    assert_eq!(s.render(json!({})).unwrap_err().body["error"], "capture");
+    *s.painter.left.lock().unwrap() = None;
+    s.still(json!({"out_path": "a.png"})).unwrap();
+}
+
+/// A record that does not say its scene stays that way if it is about something else.
+#[test]
+fn a_foreign_record_without_a_scene_is_not_taken_over() {
+    let s = Stage::new();
+    s.roll(1.0);
+    s.render(json!({})).unwrap();
+    let path = s.out("sequence-wide/wide-pbr.sequence.json");
+    let mut old: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    old.as_object_mut().unwrap().remove("sceneId").unwrap();
+    std::fs::write(&path, old.to_string()).unwrap();
+    s.roll(2.0);
+    *s.painter.left.lock().unwrap() = Some(1);
+    s.render(json!({"to": 1})).unwrap_err();
+    let left: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert!(left["frames"]["2"].is_string() && left.get("sceneId").is_none(), "{left}");
+}
+
+/// A link has another name than the picture that the scene shows with it.
+#[cfg(unix)]
+#[test]
+fn a_picture_that_the_scene_shows_through_a_link_is_used() {
+    let s = Stage::new();
+    for name in ["source", "other"] {
+        s.still(json!({"set": true, "out_path": format!("sets/{name}.png")})).unwrap();
+    }
+    let alias = s.dir.path().join("cloth.png");
+    std::os::unix::fs::symlink(s.out("sets/source.png"), &alias).unwrap();
+    let wear = |path: Value| s.svc.update_placement("actor".into(), req(json!({"material_overrides": path}))).unwrap();
+    wear(json!({"color": alias}));
+    assert_eq!(s.clean().iter().map(|u| u.0.as_str()).collect::<Vec<_>>(), ["other.png"]);
+    // In the trash, the link leads nowhere, and still says what it needs.
+    wear(json!({"color": "#ffffff"}));
+    let code = s.svc.clean_files(CleanFilesReq::default()).unwrap()["confirm"].clone();
+    s.svc.clean_files(req(json!({"confirm": code}))).unwrap();
+    wear(json!({"color": alias}));
+    let trash = s.svc.empty_trash(EmptyTrashReq::default()).unwrap();
+    assert_eq!((trash["trash"].as_array().unwrap().len(), trash["usedAgain"].as_array().unwrap().len()), (1, 1));
+}
+
 /// A name in the trash is taken. If the trash cannot be read, no name is free.
 #[cfg(unix)]
 #[test]

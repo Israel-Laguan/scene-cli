@@ -394,6 +394,8 @@ pub struct Service {
     statuses: Mutex<ragatta_core::OperationStatusMap>,
     /// The highest number of a take that each cut gave out, by scene and cut.
     take_numbers: Mutex<BTreeMap<(String, String), u32>>,
+    /// Folders that a sequence is drawn into now, once for each call.
+    drawing: Mutex<Vec<PathBuf>>,
 }
 
 impl Service {
@@ -411,6 +413,7 @@ impl Service {
             capture_write: Mutex::new(()),
             statuses: Mutex::new(ragatta_core::OperationStatusMap::new()),
             take_numbers: Mutex::default(),
+            drawing: Mutex::default(),
         })
     }
 
@@ -1065,6 +1068,8 @@ impl Service {
             }
         }
         let mut before = vec![];
+        // Until the records are complete again.
+        let _drawing = unused::Drawing::start(self, &dir);
         {
             let _guard = self.capture_write.lock().unwrap();
             // Before anything changes: no frame may take a picture out of a set.
@@ -1143,7 +1148,7 @@ impl Service {
             record.keep_true(dir);
             record.frames.extend(own);
             record.write(&dir.join(film::Record::file(&record.cut_id, record.pass)))?;
-            out.push(json!({"pass": record.pass, "missingFrames": frames as usize - record.frames.len()}));
+            out.push(json!({"pass": record.pass, "missingFrames": (frames as usize).saturating_sub(record.frames.len())}));
         }
         Ok(out)
     }

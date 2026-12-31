@@ -133,10 +133,7 @@ impl Mentions {
             Value::String(s) if s.contains('/') || s.to_lowercase().ends_with(".png") => {
                 let s = without_percent(s);
                 let to = dir.join(s.strip_prefix("file://").unwrap_or(&s));
-                // After a link, `..` is somewhere else than the text says. A file that is gone still has its folder.
-                let real = |p: &Path| fs::canonicalize(p).ok();
-                let beside = || Some(real(to.parent()?)?.join(to.file_name()?));
-                let to = real(&to).or_else(beside).unwrap_or_else(|| plain_path(&to));
+                let to = real_path(&to, 8);
                 // A picture stands for its folder.
                 let folder = if to.extension().is_some() { to.parent().map(Path::to_owned) } else { None };
                 self.folders.extend(folder.into_iter().chain([to]));
@@ -149,6 +146,19 @@ impl Mentions {
     fn has(&self, name: &str) -> bool {
         name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)) || self.texts.iter().any(|t| t.contains(&name.to_lowercase()))
     }
+}
+
+/// Where a path leads. After a link, `..` is somewhere else than the text says. A file that is gone still has its folder, and a link to
+/// one still says where it was.
+fn real_path(path: &Path, links: u32) -> PathBuf {
+    if let Ok(real) = fs::canonicalize(path) {
+        return real;
+    }
+    if let (Some(folder), Ok(to), 1..) = (path.parent(), fs::read_link(path), links) {
+        return real_path(&folder.join(to), links - 1);
+    }
+    let beside = || Some(fs::canonicalize(path.parent()?).ok()?.join(path.file_name()?));
+    beside().unwrap_or_else(|| plain_path(path))
 }
 
 /// The path without `.` and `..`. The files do not have to be there.
@@ -233,6 +243,26 @@ fn things(files: &[PathBuf], scene: &str) -> Vec<Thing> {
     files.iter().filter_map(of).collect()
 }
 
+/// While this lives, no sequence in the folder is unused. A call takes frames out of a record before it draws them.
+pub(super) struct Drawing<'a>(&'a Service, PathBuf);
+
+impl<'a> Drawing<'a> {
+    pub fn start(service: &'a Service, dir: &Path) -> Self {
+        let dir = real_path(dir, 0);
+        service.drawing.lock().unwrap().push(dir.clone());
+        Self(service, dir)
+    }
+}
+
+impl Drop for Drawing<'_> {
+    fn drop(&mut self) {
+        let mut all = self.0.drawing.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(i) = all.iter().position(|d| *d == self.1) {
+            all.remove(i);
+        }
+    }
+}
+
 /// Everything that tells whether a picture is used.
 struct Uses {
     scene: String,
@@ -243,14 +273,20 @@ struct Uses {
     mentions: Mentions,
     /// The output directory, without links.
     out: PathBuf,
+    /// Folders whose records are not complete now.
+    drawing: Vec<PathBuf>,
 }
 
 impl Uses {
     fn named(&self, thing: &Thing) -> bool {
         // A thing in the trash is looked for where it was.
-        let path = fs::canonicalize(&thing.path).unwrap_or_else(|_| thing.path.clone());
-        let home = path.strip_prefix(self.out.join(TRASH)).ok().map(|p| self.out.join(p.components().skip(1).collect::<PathBuf>())).unwrap_or(path);
-        thing.sequence.is_some() && self.mentions.folders.contains(&home)
+        let home = |path: &Path| {
+            let path = fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+            path.strip_prefix(self.out.join(TRASH)).ok().map(|p| self.out.join(p.components().skip(1).collect::<PathBuf>())).unwrap_or(path)
+        };
+        // A path to a picture has the folder in it, too, which only says something about sequences.
+        thing.sequence.is_some() && self.mentions.folders.contains(&home(&thing.path))
+            || thing.files.iter().any(|f| self.mentions.folders.contains(&home(&f.0)))
             || thing.titles.iter().any(|t| self.mentions.has(t))
             // A photo of a take can be a frame of a sequence.
             || thing.files.iter().any(|f| self.photos.contains(&title(&f.0).to_lowercase()))
@@ -262,6 +298,9 @@ impl Uses {
             return None;
         }
         let Some(own) = &thing.sequence else { return Some("no take has this picture".into()) };
+        if self.drawing.contains(&real_path(&thing.path, 0)) {
+            return None;
+        }
         let good = self.prints.contains(&own.print);
         if own.frames.len() < own.duration_frames.max(1) as usize && !good {
             return Some("frames are missing, and the cut shows something else by now".into());
@@ -319,7 +358,8 @@ impl Service {
         let live = json!({"scene": ragatta_core::SceneDoc { takes: BTreeMap::new(), ..scene.clone() }, "library": state.library});
         mentions.add(&live.to_string(), Path::new(file).parent().unwrap_or(Path::new("")));
         let out = fs::canonicalize(&self.out_dir).unwrap_or_else(|_| self.out_dir.clone());
-        Ok(Uses { scene: scene.id.clone(), photos, prints, mentions, out })
+        let drawing = self.drawing.lock().unwrap().clone();
+        Ok(Uses { scene: scene.id.clone(), photos, prints, mentions, out, drawing })
     }
 
     /// Pictures of the open scene that nothing uses. First a list with a code. With the code, they move to `.trash`.
@@ -443,5 +483,55 @@ impl Service {
         }
         out["done"] = json!(true);
         Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct NoRenderer;
+    impl Capturer for NoRenderer {
+        fn capture(&self, _: AppState, _: CaptureRequest) -> Result<ragatta_capture::CaptureResult, ragatta_capture::RuntimeError> {
+            Err(ragatta_capture::RuntimeError::EngineUnavailable("no renderer".into()))
+        }
+        fn shutdown(&self) {}
+    }
+
+    /// Between two frames, the record of a sequence lacks those that will be drawn.
+    #[test]
+    fn a_sequence_that_is_being_drawn_is_not_unused() {
+        let d = tempfile::tempdir().unwrap();
+        let svc = Service::new(NoRenderer, d.path().join("out"), d.path().join("blobs")).unwrap();
+        let scene = serde_json::from_str(include_str!("../../../../docs/schemas/storyboard.example.json")).unwrap();
+        svc.load_scene(LoadSceneReq { path: None, scene: Some(scene) }).unwrap();
+        svc.save_scene(SaveSceneReq { path: Some(d.path().join("shot.json").display().to_string()) }).unwrap();
+        let dir = d.path().join("out/archive");
+        fs::create_dir_all(&dir).unwrap();
+        let pass = RenderPassMode::PbrLit;
+        fs::write(dir.join(Record::frame_file("wide", 1, pass)), "picture").unwrap();
+        let scene_id = svc.bus.state().active_scene().map(|s| s.id.clone());
+        let frames = BTreeMap::from([(1, sha256_hex(b"picture"))]);
+        let record = Record {
+            cut_id: "wide".into(),
+            scene_id,
+            print: "old".into(),
+            pass,
+            fps: 24,
+            duration_frames: 3,
+            width: 8,
+            height: 8,
+            files: BTreeMap::new(),
+            frames,
+        };
+        record.write(&dir.join(Record::file("wide", pass))).unwrap();
+        let unused = || svc.clean_files(CleanFilesReq::default()).unwrap()["unused"].as_array().unwrap().len();
+        assert_eq!(unused(), 1);
+        {
+            let _one = Drawing::start(&svc, &dir);
+            drop(Drawing::start(&svc, &dir));
+            assert_eq!(unused(), 0, "the first call goes on");
+        }
+        assert_eq!(unused(), 1);
     }
 }

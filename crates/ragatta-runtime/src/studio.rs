@@ -634,3 +634,38 @@ pub fn project(world: &mut World, resident: &mut Resident, state: &AppState) -> 
     world.insert_resource(GlobalAmbientLight { color: Color::WHITE, brightness: 400.0, ..default() });
     spawn_content(world, resident, state, scene, RenderPassMode::PbrLit, None)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Bevy panics if the entity of a picture is gone when the picture arrives, and with that the render thread ends.
+    #[test]
+    fn a_picture_on_its_way_survives_the_clean_up() {
+        let mut studio = {
+            let _lock = crate::device_lifecycle();
+            let Ok(studio) = std::panic::catch_unwind(|| Studio::new(24, TIMEOUT)) else { return eprintln!("SKIP: no render engine") };
+            studio
+        };
+        let ask = |studio: &mut Studio| {
+            let image = Image::new_target_texture(16, 16, TextureFormat::Rgba8UnormSrgb, None);
+            let target = studio.world().resource_mut::<Assets<Image>>().add(image);
+            studio.world().spawn(Screenshot::image(target)).id()
+        };
+        let under_way = ask(&mut studio);
+        studio.update();
+        assert!(studio.world().get::<Capturing>(under_way).is_some());
+        let waiting = ask(&mut studio);
+        studio.clean_up();
+        assert!(studio.world().get_entity(under_way).is_ok());
+        assert!(studio.world().get_entity(waiting).is_err());
+        // It arrives, and Bevy removes it.
+        let asked = Instant::now();
+        while studio.world().get_entity(under_way).is_ok() && asked.elapsed() < TIMEOUT {
+            studio.update();
+        }
+        assert!(studio.world().get_entity(under_way).is_err());
+        let _lock = crate::device_lifecycle();
+        drop(studio);
+    }
+}

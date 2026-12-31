@@ -395,6 +395,9 @@ fn compare_faces(a: &Shape, b: &Shape, place: [&[Option<usize>]; 2], free: impl 
     }
     let mut same: HashMap<_, Vec<&'static str>> = HashMap::new();
     for [old, new] in places.values() {
+        if old.len() * new.len() > PAIRS_AT_ONE_PLACE {
+            return Err(format!("{} and {} faces are at one place, which is too many to compare", old.len(), new.len()));
+        }
         // What can stand for what, the most alike first, whatever the order in the files is.
         let mut pairs = vec![];
         for (i, f) in old.iter().enumerate() {
@@ -444,6 +447,9 @@ fn compare_faces(a: &Shape, b: &Shape, place: [&[Option<usize>]; 2], free: impl 
     }
     Ok(Faces { found: [found, all], fresh: fresh.into_iter().filter(|f| *f).count(), other, nodes })
 }
+
+/// A thousand faces on top of each other in both files. Every pair is kept, so the memory grows with it.
+const PAIRS_AT_ONE_PLACE: usize = 1_000_000;
 
 /// Which optional things a vertex says about its surface.
 fn says(v: &Vertex) -> (usize, bool, bool) {

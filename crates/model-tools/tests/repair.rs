@@ -368,3 +368,26 @@ fn meshes_in_one_place_can_change_their_order() {
         assert!(report.passed, "{a} {b} {:?}", report.problems);
     }
 }
+
+/// Every pair of them is compared, so there is a limit.
+#[test]
+fn too_many_faces_in_one_place_are_an_error() {
+    let with = |copies: usize| {
+        let mut m = rich();
+        let p = primitive(&mut m).clone();
+        let mut faces = m.array(&p["indices"]).unwrap().indices();
+        // One of them is there already.
+        faces.extend(faces[..3].repeat(copies - 1));
+        let indices = m.push("SCALAR", Array { data: Data::U32(faces), width: 1, normalized: false });
+        primitive(&mut m)["indices"] = json!(indices);
+        m
+    };
+    let check = |copies: usize| {
+        let (a, b) = (source(with(copies)), source(attached(with(copies))));
+        let (_, proposal) = propose(&a, &Options::default(), "wing.L.0").unwrap();
+        review(&a, &b, &Options::default(), &proposal.request, &proposal.changes)
+    };
+    let most = check(1000).unwrap();
+    assert!(most.passed, "{:?}", most.problems);
+    assert_eq!(check(1001).err().unwrap(), "1001 and 1001 faces are at one place, which is too many to compare");
+}

@@ -224,6 +224,10 @@ impl Stage {
             .map(|(i, m)| (i, m, shapes(m)))
             .filter(|(.., s)| !s.is_empty())
             .collect();
+        let uneven = |mesh: &Value| list(mesh, "primitives").iter().map(|p| list(p, "targets").len()).collect::<BTreeSet<_>>().len() > 1;
+        if tree.order.iter().filter_map(|i| index(&doc["nodes"][*i]["mesh"])).any(|m| uneven(&doc["meshes"][m])) {
+            return Err("the parts of a mesh have another number of face shapes".into());
+        }
         names.learn(faces.iter().flat_map(|(.., s)| s).map(String::as_str));
         let by_name = tree.order.iter().rev().filter_map(|i| Some((doc["nodes"][*i]["name"].as_str()?.to_owned(), *i))).collect();
         let mut out = Self {
@@ -360,15 +364,11 @@ impl Stage {
                     };
                     vertices.push((0..4).filter_map(on).collect());
                 }
-                let corners: Vec<usize> = if primitive["indices"].is_null() {
-                    (0..at.len()).collect()
-                } else {
-                    let list = model.array(&primitive["indices"])?;
-                    (0..list.len()).map(|k| list.get(k, 0) as usize).collect()
-                };
+                let all = crate::surface::faces(model, primitive)?;
+                let all = all.iter().filter_map(|f| <[usize; 3]>::try_from(f.as_slice()).ok());
                 // Most triangles are elsewhere on the body.
                 let on_hand = |face: &[usize; 3]| face.iter().all(|c| vertices.get(first + c).is_some_and(|v| !v.is_empty()));
-                faces.extend(corners.as_chunks::<3>().0.iter().filter(|f| on_hand(f)).map(|f| f.map(|c| first + c)));
+                faces.extend(all.filter(|f| on_hand(f)).map(|f| f.map(|c| first + c)));
             }
         }
         let bones = *self.hands.bones(hand);

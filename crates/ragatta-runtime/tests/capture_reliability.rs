@@ -149,6 +149,23 @@ fn a_model_that_is_never_ready_ends_at_the_timeout_and_is_named() {
     assert_eq!(ragatta_runtime::TIMEOUT, Duration::from_secs(30));
 }
 
+/// On a slow machine one frame can take longer than the limit. A picture that came after it ended the renderer.
+#[test]
+fn a_slow_frame_is_not_a_lost_picture() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut scene = load_scene_file(&Path::new(ROOT).join("assets/test/scene.json")).unwrap();
+    // Without models, only the picture itself has to arrive in time.
+    scene.placements.clear();
+    let state = reconcile(&AppState::default(), Diff::LoadScene { scene }).unwrap().0;
+    let engine = CaptureEngine::spawn_with_timeout(24, Duration::from_micros(1));
+    let take = || shot(&engine, &state, RenderPassMode::PbrLit, dir.path().join("out.png"));
+    let Some(first) = started(take()) else { return engine.shutdown() };
+    let next: Vec<_> = (0..4).map(|_| take()).collect();
+    engine.shutdown();
+    let first = first.expect("the first, which is the slowest");
+    assert!(next.iter().all(|n| n.as_ref().is_ok_and(|n| *n == first)), "{next:?}");
+}
+
 /// Two walls in the same place: whichever is drawn last wins every pixel, so the order must come from the scene.
 #[test]
 fn surfaces_in_the_same_place_do_not_depend_on_what_was_loaded_first() {

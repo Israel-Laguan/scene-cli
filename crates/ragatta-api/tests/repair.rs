@@ -103,6 +103,8 @@ fn a_repair_is_either_imported_or_discarded() {
     let lock = std::fs::File::create(s.dir.path().join("blobs/generated-library.lock")).unwrap();
     lock.lock().unwrap();
     std::thread::scope(|scope| {
+        // It has to go before the scope waits for the import, also if an assertion fails.
+        let lock = lock;
         let import = scope.spawn(|| s.finish(&job, "import", &run["code"]));
         // The import makes a file for the character last, before it wants the lock.
         let waits = || std::fs::read_dir(s.dir.path().join("blobs/characters")).is_ok_and(|d| d.count() > 0);

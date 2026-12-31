@@ -51,7 +51,7 @@ See [Model tools](crates/model-tools/README.md) for conversion and optimization,
 
 ## Coming from Il Teatrino
 
-[This page](docs/il-teatrino-operators.md) has every operator of the editor with the tool that does the same, or why there is none.
+[This page](docs/il-teatrino-operators.md) has every operator of the editor with the tool that does the same, or why there is none. [The migration audit](docs/migration-audit.md) says what became of everything else, in Ragatta too.
 
 ## Limits
 

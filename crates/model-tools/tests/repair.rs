@@ -307,3 +307,64 @@ fn a_face_shape_belongs_to_its_mesh() {
     let report = compare(with([0., 1.], [0, 1]), attached(with([1., 0.], [0, 1])), &Options::default());
     assert!(report.problems.iter().any(|p| p.contains("start with other weights")), "{:?}", report.problems);
 }
+
+/// A second mesh on top of the first one, also if it looks the same at rest.
+#[test]
+fn a_copy_of_a_mesh_is_new() {
+    for (weight, first) in [(0., true), (0., false), (0.5, true), (0.5, false)] {
+        let mut m = attached(rich());
+        let mut node = m.doc["nodes"].as_array().unwrap().iter().find(|n| !n["mesh"].is_null()).unwrap().clone();
+        (node["name"], node["weights"]) = (json!("copy"), json!([weight]));
+        let last = m.doc["nodes"].as_array().unwrap().len();
+        list_mut(&mut m.doc, "nodes").push(node);
+        let roots = list_mut(&mut m.doc["scenes"][0], "nodes");
+        roots.insert(if first { 0 } else { roots.len() }, json!(last));
+        let report = compare(rich(), m, &Options::default());
+        assert_eq!(report.problems, ["460 faces are new"], "{weight} {first}");
+    }
+}
+
+/// Two surfaces in one place, of which only one has normals.
+#[test]
+fn parts_in_one_place_can_change_their_order() {
+    let with = |order: [usize; 2]| {
+        let mut m = rich();
+        let plain = {
+            let p = primitive(&mut m);
+            model_tools::document::remove(&mut p["attributes"], "NORMAL");
+            p.clone()
+        };
+        let count = m.array(&plain["attributes"]["POSITION"]).unwrap().len();
+        let up = m.push("VEC3", Array::floats(3, [0., 1., 0.].repeat(count)));
+        let mut lit = plain.clone();
+        lit["attributes"]["NORMAL"] = json!(up);
+        let both = [plain, lit];
+        m.doc["meshes"][0]["primitives"] = json!(order.map(|i| &both[i]));
+        m
+    };
+    for (a, b) in [([0, 1], [1, 0]), ([1, 0], [0, 1]), ([0, 1], [0, 1])] {
+        let report = compare(with(a), attached(with(b)), &Options::default());
+        assert!(report.passed, "{a:?} {b:?} {:?}", report.problems);
+    }
+}
+
+/// Two meshes in one place without names, and a clip moves the face of one of them.
+#[test]
+fn meshes_in_one_place_can_change_their_order() {
+    let with = |swapped: bool| {
+        let mut m = rich();
+        let at = m.doc["nodes"].as_array().unwrap().iter().position(|n| !n["mesh"].is_null()).unwrap();
+        model_tools::document::remove(&mut m.doc["nodes"][at], "name");
+        let node = m.doc["nodes"][at].clone();
+        let last = m.doc["nodes"].as_array().unwrap().len();
+        list_mut(&mut m.doc, "nodes").push(node);
+        let roots = list_mut(&mut m.doc["scenes"][0], "nodes");
+        roots.retain(|n| *n != at);
+        roots.extend(if swapped { [json!(last), json!(at)] } else { [json!(at), json!(last)] });
+        m
+    };
+    for (a, b) in [(false, true), (true, false), (false, false)] {
+        let report = compare(with(a), attached(with(b)), &Options::default());
+        assert!(report.passed, "{a} {b} {:?}", report.problems);
+    }
+}

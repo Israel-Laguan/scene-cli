@@ -3,6 +3,11 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { after } from 'node:test'
+import { Texture } from 'three'
+import type { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js'
+
+// The loader of Three.js expects a browser or a worker.
+globalThis.self ??= globalThis as unknown as typeof self
 
 export const root = join(import.meta.dirname, '../..')
 export const wasm = join(import.meta.dirname, '../pkg/model_tools_browser_bg.wasm')
@@ -29,3 +34,8 @@ export function untagged() {
   json.copy(glb.fill(' ', 20, end), 20)
   return new Uint8Array(glb)
 }
+
+export const creature = (name: string) => join(root, `tests/assets/models/creatures/${name}.glb`)
+
+/** Node has no pictures, and the joints do not need them. */
+export const noTextures = { load: (_: string, done: (t: Texture) => void) => done(new Texture()) } as unknown as KTX2Loader

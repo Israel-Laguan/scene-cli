@@ -425,8 +425,12 @@ pub struct Derived {
 
 /// Makes the character of a plan, reads it again and compares it with the source.
 pub fn derive(path: &Path, name: &str, options: &Options, expected: &str) -> std::result::Result<Derived, Refused> {
-    let source = Source::read(path)?;
-    let first = inspect(&source, options)?;
+    derive_from(&Source::read(path)?, name, options, expected)
+}
+
+/// The same for a model that was read already.
+pub fn derive_from(source: &Source, name: &str, options: &Options, expected: &str) -> std::result::Result<Derived, Refused> {
+    let first = inspect(source, options)?;
     if first.plan_id != expected {
         return Err(Refused::Stale(format!("the plan is {} by now, because the file, the options or this program changed", first.plan_id)));
     }
@@ -435,7 +439,7 @@ pub fn derive(path: &Path, name: &str, options: &Options, expected: &str) -> std
     }
     let mut made = Source { model: source.model.clone(), sha256: source.sha256.clone() };
     let mut options = numbered(&source.model.doc, options)?;
-    let (_, space) = look(&source, &options)?;
+    let (_, space) = look(source, &options)?;
     let body = first.manifest.module("body").is_some_and(|b| b.checks.iter().all(|c| c.passed));
     let converted = humanoid(&source.model.doc).is_none() && body;
     if converted {

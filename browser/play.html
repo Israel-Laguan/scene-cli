@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <!-- Only this page's own files and data in memory can be loaded, so a model cannot leave the browser. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' blob: data:; img-src 'self' blob: data:; style-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>scene-cli playground</title>
+  <link rel="stylesheet" href="/src/style.css">
+  <link rel="icon" href="data:,">
+  <script type="module" src="/src/play/main.ts"></script>
+</head>
+<body>
+  <header>
+    <h1>scene-cli playground</h1>
+    <p>Play body, hands, face, gaze, tails and wings of a character at the same time. Everything runs in this browser. Your files are not uploaded. <a href="./index.html">Convert or shrink a model</a></p>
+  </header>
+  <main>
+    <section aria-labelledby="choose">
+      <h2 id="choose">Choose a character</h2>
+      <div class="row">
+        <label>GLB file with the files beside it
+          <input id="files" type="file" multiple>
+        </label>
+        <label>Take clips from another character
+          <input id="more" type="file" multiple disabled>
+        </label>
+      </div>
+      <p id="status" role="status">No model chosen.</p>
+      <p id="error" role="alert"></p>
+    </section>
+    <div id="work" class="play" hidden>
+      <section aria-labelledby="stage">
+        <h2 id="stage">Stage</h2>
+        <canvas id="view" tabindex="0" aria-label="The character. Arrow keys move the view, Shift and arrow keys turn it. Drag the arrows of the ball to move it."></canvas>
+        <div class="row">
+          <button id="playing" type="button">Pause</button>
+          <label>Speed <input id="speed" type="range" min="0" max="2" step="0.1" value="1"></label>
+          <label class="check"><input id="skeleton" type="checkbox"> Show skeleton</label>
+        </div>
+        <p id="reached" class="note"></p>
+      </section>
+      <section aria-labelledby="acting">
+        <h2 id="acting">Acting</h2>
+        <div id="controls"></div>
+      </section>
+      <section aria-labelledby="layers-title">
+        <h2 id="layers-title">Layers</h2>
+        <p>In this order, and a later one has the last word.</p>
+        <ul id="layers"></ul>
+        <p id="conflicts" class="note"></p>
+      </section>
+      <section aria-labelledby="modules-title">
+        <h2 id="modules-title">What this model has</h2>
+        <p id="made" class="note"></p>
+        <div class="scroll"><table>
+          <thead><tr><th>Part</th><th>Status</th><th>Can do</th><th>Joints</th><th>Missing</th></tr></thead>
+          <tbody id="modules"></tbody>
+        </table></div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

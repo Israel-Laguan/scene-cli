@@ -9,6 +9,7 @@ pub mod motion;
 pub mod optimize;
 pub mod repair;
 pub mod scene;
+pub mod stage;
 
 pub type Result<T> = std::result::Result<T, String>;
 

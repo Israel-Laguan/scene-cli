@@ -4,16 +4,19 @@
 mod allocator;
 
 use il_teatrino_model::inspect;
+use il_teatrino_model::modules::Options;
 use model_tools::canonicalize::{convert, detect, select_scene};
 use model_tools::document::Model;
 use model_tools::files::{Export, plain};
+use model_tools::modules::{Refused, derive_from, inspect as inspect_modules};
 use model_tools::optimize::{PROFILES, optimize};
 use model_tools::scene::Tree;
+use model_tools::stage::{Moment, Stage};
 use model_tools::{Result, glb_name};
-use ragatta_core::CanonicalBone;
+use ragatta_core::{CanonicalBone, Score};
 use serde_json::{Value, json};
 use std::cell::RefCell;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -89,6 +92,26 @@ impl Source {
         Ok(Output::new(export, report))
     }
 
+    /// The model as something that can act. See `play/actor.ts`.
+    pub fn stage(&self) -> Result<Acting> {
+        Ok(Acting { stage: Stage::new(&self.whole()?)?, scores: BTreeMap::new() })
+    }
+
+    /// The actor that the modules of this model make, as `scene-cli rig` makes it without options. See `docs/rig-modules.md`.
+    pub fn character(&self) -> Result<Output> {
+        let (source, options) = (self.whole()?, Options::default());
+        let found = inspect_modules(&source, &options)?;
+        let made = derive_from(&source, &self.output()?, &options, &found.plan_id).map_err(|e| match e {
+            Refused::Stale(e) | Refused::Failed(e) => e,
+            Refused::Stopped(plan) => plan.stops.iter().map(|s| format!("{}: {}", s.message, s.fix)).collect::<Vec<_>>().join("\n"),
+        })?;
+        Ok(Output::new(made.export, json!({"converted": made.converted, "repairs": made.plan.repairs})))
+    }
+
+    fn whole(&self) -> Result<model_tools::modules::Source> {
+        Ok(model_tools::modules::Source { model: self.read()?, sha256: String::new() })
+    }
+
     fn output(&self) -> Result<String> {
         glb_name(Path::new(&self.name))
     }
@@ -118,5 +141,38 @@ impl Output {
 impl Output {
     fn new(export: Export, report: Value) -> Self {
         Self { report, export }
+    }
+}
+
+/// Plays scores on a model, one moment at a time.
+#[wasm_bindgen]
+pub struct Acting {
+    stage: Stage,
+    scores: BTreeMap<String, Score>,
+}
+
+#[wasm_bindgen]
+impl Acting {
+    /// Which node of the file is which joint, the faces, and the list of modules.
+    pub fn about(&self) -> String {
+        self.stage.about().to_string()
+    }
+
+    /// Checks a score and keeps it under a name. Returns the names of what it looks at.
+    pub fn learn(&mut self, name: String, score: &str) -> Result<Vec<String>> {
+        let score = self.stage.score(&serde_json::from_str(score).map_err(|e| e.to_string())?)?;
+        let targets = Stage::targets(&score);
+        self.scores.insert(name, score);
+        Ok(targets)
+    }
+
+    pub fn forget(&mut self, name: &str) {
+        self.scores.remove(name);
+    }
+
+    /// Changes a pose, ten numbers for each node, and the weights of all faces. Returns what became of the contacts.
+    pub fn act(&self, moment: &str, locals: &mut [f32], weights: &mut [f32]) -> Result<String> {
+        let moment: Moment = serde_json::from_str(moment).map_err(|e| e.to_string())?;
+        Ok(json!(self.stage.act(&self.scores, &moment, locals, weights)?).to_string())
     }
 }

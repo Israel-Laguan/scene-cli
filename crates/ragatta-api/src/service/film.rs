@@ -107,7 +107,7 @@ impl Record {
         self.there(dir).is_some_and(|t| Self { frames: BTreeMap::new(), ..t } == Self { frames: BTreeMap::new(), ..self.clone() })
     }
     /// Takes frames that are about to change out of the records in this folder, so that they never describe other pictures. Returns the
-    /// records as they were. All new ones are written before the first one takes its place, so a full disk changes nothing.
+    /// records as they were. Either all of them change or none.
     pub fn withdraw(dir: &Path, cut: &str, passes: &[RenderPassMode], frames: &std::ops::RangeInclusive<u32>) -> Result<Vec<Self>, ApiError> {
         let (mut before, mut ready) = (vec![], vec![]);
         for &pass in passes {
@@ -116,11 +116,12 @@ impl Record {
             let mut new = old.clone();
             new.frames.retain(|f, _| !frames.contains(f));
             if new != old {
-                ready.push(file::Prepared::again(&path, &new.bytes()?)?);
+                ready.push([&new, &old].map(|r| file::Prepared::again(&path, &r.bytes()?)));
             }
             before.push(old);
         }
-        ready.into_iter().try_for_each(file::Prepared::commit)?;
+        let ready = ready.into_iter().map(|[new, old]| Ok([new?, old?])).collect::<Result<_, ApiError>>()?;
+        file::commit_all(ready)?;
         Ok(before)
     }
     /// Leaves out frames whose files somebody changed since.

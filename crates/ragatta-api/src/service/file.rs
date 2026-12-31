@@ -100,6 +100,20 @@ impl Prepared {
     }
 }
 
+/// Puts all new files in their places, or none. Each comes with the old one, written before as well, so going back needs no space.
+pub(super) fn commit_all(files: Vec<[Prepared; 2]>) -> Result<(), ApiError> {
+    let mut back = vec![];
+    for [new, old] in files {
+        if let Err(e) = new.commit() {
+            // The first error is the useful one.
+            back.into_iter().for_each(|old: Prepared| _ = old.commit());
+            return Err(e);
+        }
+        back.push(old);
+    }
+    Ok(())
+}
+
 /// Writes a file of ours again, or for the first time.
 pub(super) fn replace(path: &Path, bytes: &[u8]) -> Result<(), ApiError> {
     write(path, bytes, path.is_file())
@@ -201,4 +215,31 @@ fn detach_if_undone(file: &mut Option<OpenFile>) {
 
 fn no_file() -> ApiError {
     ApiError::new(409, "noFile", "this scene has no file yet; pass a path to save_scene")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_files_change_or_none() {
+        let d = tempfile::tempdir().unwrap();
+        let paths = ["a", "b"].map(|n| d.path().join(n));
+        let prepare = || {
+            paths.each_ref().map(|p| {
+                std::fs::write(p, "old").unwrap();
+                [b"new", b"old"].map(|bytes| Prepared::again(p, bytes).unwrap())
+            })
+        };
+        let files = prepare();
+        // Nothing can take the place of a folder.
+        std::fs::remove_file(&paths[1]).unwrap();
+        std::fs::create_dir(&paths[1]).unwrap();
+        commit_all(files.into()).unwrap_err();
+        assert_eq!(std::fs::read(&paths[0]).unwrap(), b"old");
+        assert_eq!(std::fs::read_dir(d.path()).unwrap().count(), 2, "nothing else is left");
+        std::fs::remove_dir(&paths[1]).unwrap();
+        commit_all(prepare().into()).unwrap();
+        assert!(paths.iter().all(|p| std::fs::read(p).unwrap() == b"new"));
+    }
 }

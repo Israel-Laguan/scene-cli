@@ -147,7 +147,7 @@ impl Mentions {
     /// A model can use a picture as its texture. No document says that, so ask every model that one names.
     fn add_textures(&mut self) -> Result<(), ApiError> {
         let mut used = vec![];
-        for path in self.folders.iter().filter(|p| is_model(p)) {
+        for path in self.folders.iter().filter(|p| is_model(p) && !p.is_dir()) {
             if path.symlink_metadata().is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) {
                 self.missing.push(path.clone());
                 continue;

@@ -98,13 +98,15 @@ impl Record {
     }
     /// The one in this folder with its frames, or this new one if that shows something else.
     pub fn open(self, dir: &Path) -> Self {
-        let Some(mut old) = self.there(dir) else { return self };
-        let frames = std::mem::take(&mut old.frames);
-        if old == self { Self { frames, ..self } } else { self }
+        if self.is_in(dir) { self.there(dir).unwrap_or(self) } else { self }
     }
     /// Whether the record in this folder is about the same as this one. Its frames do not count.
     pub fn is_in(&self, dir: &Path) -> bool {
-        self.there(dir).is_some_and(|t| Self { frames: BTreeMap::new(), ..t } == Self { frames: BTreeMap::new(), ..self.clone() })
+        self.there(dir).is_some_and(|t| self.same_scene(&t) && Self { frames: self.frames.clone(), scene_id: self.scene_id.clone(), ..t } == *self)
+    }
+    /// Whether nothing says that they are of different scenes. Another call can have added the scene meanwhile.
+    fn same_scene(&self, other: &Self) -> bool {
+        self.scene_id.is_none() || other.scene_id.is_none() || self.scene_id == other.scene_id
     }
     /// Takes frames that are about to change out of the records in this folder, so that they never describe other pictures. Returns the
     /// records as they were. Either all of them change or none.
@@ -439,6 +441,23 @@ impl Service {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Another call can add the scene to a record while this one still has it without.
+    #[test]
+    fn a_record_without_a_scene_goes_back_to_one_that_has_it() {
+        let d = tempfile::tempdir().unwrap();
+        let v = json!({"cutId": "wide", "print": "p", "pass": RenderPassMode::PbrLit, "fps": 24, "durationFrames": 3, "width": 8, "height": 8, "files": {}, "frames": {"0": "a"}});
+        let pass = RenderPassMode::PbrLit;
+        let old: Record = serde_json::from_value(v).unwrap();
+        let there = Record { scene_id: Some("duet".into()), frames: BTreeMap::from([(1, "b".into())]), ..old.clone() };
+        there.write(&d.path().join(Record::file("wide", pass))).unwrap();
+        assert!(old.is_in(d.path()));
+        assert_eq!(old.clone().open(d.path()), there);
+        // A record of something else stays apart.
+        let other = Record { print: "q".into(), ..old };
+        assert!(!other.is_in(d.path()));
+        assert_eq!(other.clone().open(d.path()), other);
+    }
 
     #[test]
     fn ways_lead_from_the_file_to_the_frames() {

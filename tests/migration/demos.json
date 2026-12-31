@@ -1,0 +1,289 @@
+{
+ "wave": {
+  "title": "Look, smile and wave",
+  "frames": [
+   0,
+   30,
+   42,
+   52,
+   62,
+   112
+  ],
+  "models": {
+   "Female_Adult_01": [
+    "wave"
+   ]
+  },
+  "playing": {
+   "Actor0": {
+    "clip": "wave",
+    "seconds": [
+     0.3,
+     4.3
+    ],
+    "phase": 0.0
+   }
+  }
+ },
+ "walk": {
+  "title": "Walk and talk",
+  "frames": [
+   0,
+   24,
+   48,
+   72,
+   96,
+   120
+  ],
+  "models": {
+   "Male_Adult_01": [
+    "walk+talk"
+   ]
+  },
+  "playing": {
+   "Actor0": {
+    "clip": "walk+talk",
+    "seconds": [
+     0.0,
+     4.0
+    ],
+    "phase": 0.0
+   }
+  }
+ },
+ "phone-read": {
+  "title": "Pick up a phone and read",
+  "frames": [
+   0,
+   26,
+   40,
+   58,
+   78,
+   116
+  ],
+  "models": {
+   "Female_Adult_01": [
+    "phone_text"
+   ],
+   "PHONE": []
+  },
+  "playing": {
+   "Actor0": {
+    "clip": "phone_text",
+    "seconds": [
+     0.0,
+     4.0
+    ],
+    "phase": 0.0
+   }
+  }
+ },
+ "phone-react": {
+  "title": "React to a message",
+  "frames": [
+   0,
+   34,
+   48,
+   70,
+   92,
+   116
+  ],
+  "models": {
+   "Male_Adult_01": [
+    "phone_text"
+   ],
+   "PHONE": []
+  },
+  "playing": {
+   "Actor0": {
+    "clip": "phone_text",
+    "seconds": [
+     4.0,
+     8.0
+    ],
+    "phase": 0.0
+   }
+  }
+ },
+ "baton": {
+  "title": "A baton in both hands",
+  "frames": [
+   0,
+   24,
+   48,
+   72,
+   96,
+   120
+  ],
+  "models": {
+   "Male_Adult_01": [
+    "idle_breathe"
+   ],
+   "BATON": []
+  },
+  "playing": {
+   "Actor0": {
+    "clip": "idle_breathe",
+    "seconds": [
+     0.0,
+     4.0
+    ],
+    "phase": 0.0
+   }
+  }
+ },
+ "eye-contact": {
+  "title": "One looks away and back",
+  "frames": [
+   0,
+   30,
+   52,
+   66,
+   90,
+   116
+  ],
+  "models": {
+   "Female_Adult_01": [
+    "talk"
+   ],
+   "Male_Adult_01": [
+    "listen"
+   ]
+  },
+  "playing": {
+   "Actor0": {
+    "clip": "talk",
+    "seconds": [
+     3.0,
+     7.0
+    ],
+    "phase": 0.0
+   },
+   "Actor1": {
+    "clip": "listen",
+    "seconds": [
+     2.0,
+     6.0
+    ],
+    "phase": 0.9153346419334412
+   }
+  }
+ },
+ "point": {
+  "title": "A child follows a pointing hand",
+  "frames": [
+   0,
+   28,
+   40,
+   58,
+   84,
+   116
+  ],
+  "models": {
+   "Male_Adult_01": [
+    "idle_breathe"
+   ],
+   "Female_Child_01": [
+    "idle_breathe"
+   ],
+   "BATON": []
+  },
+  "playing": {
+   "Actor0": {
+    "clip": "idle_breathe",
+    "seconds": [
+     0.0,
+     4.0
+    ],
+    "phase": 0.0
+   },
+   "Actor1": {
+    "clip": "idle_breathe",
+    "seconds": [
+     0.0,
+     4.0
+    ],
+    "phase": 0.36044055223464966
+   }
+  }
+ },
+ "handoff": {
+  "title": "From hand to hand and down",
+  "frames": [
+   0,
+   30,
+   46,
+   66,
+   90,
+   120
+  ],
+  "models": {
+   "Female_Adult_01": [
+    "idle_breathe"
+   ],
+   "BATON": []
+  },
+  "playing": {
+   "Actor0": {
+    "clip": "idle_breathe",
+    "seconds": [
+     0.0,
+     4.0
+    ],
+    "phase": 0.0
+   }
+  }
+ },
+ "talk": {
+  "title": "Silent talking in close-up",
+  "frames": [
+   8,
+   22,
+   40,
+   58,
+   80,
+   108
+  ],
+  "models": {
+   "Female_Adult_01": [
+    "talk"
+   ]
+  },
+  "playing": {
+   "Actor0": {
+    "clip": "talk",
+    "seconds": [
+     8.0,
+     12.0
+    ],
+    "phase": 0.0
+   }
+  }
+ },
+ "news": {
+  "title": "Good news turns bad",
+  "frames": [
+   0,
+   26,
+   46,
+   66,
+   90,
+   120
+  ],
+  "models": {
+   "Male_Adult_01": [
+    "talk"
+   ]
+  },
+  "playing": {
+   "Actor0": {
+    "clip": "talk",
+    "seconds": [
+     9.0,
+     13.0
+    ],
+    "phase": 0.0
+   }
+  }
+ }
+}

@@ -28,6 +28,8 @@ cargo run --locked -p model-tools --bin inspect -- assets/test/CesiumMan.glb
 
 See [Model tools](crates/model-tools/README.md) for conversion and optimization, [Rocketbox](tools/import/README.md) for motion libraries and [CMU](docs/CMU.md) for FBX sampling. The same tools run [in a browser](browser/README.md), without uploading the model. [Generators](tools/generators/README.md) make bodies, fitted clothes, hair, faces and props without source models.
 
+[Verification](docs/verification.md) says how the ten demo scenes are replayed, and which checks need a download.
+
 ## What is new
 
 - **Keyframes on top of a clip.** `upsert_pose` takes `keys`: a moment, fades in and out, joint angles and face weights. The model file is never changed. `status` lists keys that no longer fit a new export.

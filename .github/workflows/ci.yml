@@ -55,6 +55,11 @@ jobs:
             echo '::error::Renderer tests were skipped'
             exit 1
           fi
+      - name: Replay the demo scenes in the real program
+        working-directory: tools
+        run: |
+          source "$RUNNER_TEMP/motion/bin/activate"
+          python -m verification.demos replay "$RUNNER_TEMP/demos" --stand-in
 
   browser:
     name: Browser model tools
@@ -103,6 +108,12 @@ jobs:
           source "$RUNNER_TEMP/generators/bin/activate"
           python -m pip install -r import/requirements.txt
           python -m unittest generators.test_package generators.test_body_parts generators.test_face_parts
+      - name: Compare the demo scenes with the source
+        working-directory: tools
+        run: |
+          source "$RUNNER_TEMP/generators/bin/activate"
+          python -m verification.demos scenes --check
+          python -m unittest verification.test_demos
       - name: Make a video of recorded frames
         working-directory: tools
         run: |

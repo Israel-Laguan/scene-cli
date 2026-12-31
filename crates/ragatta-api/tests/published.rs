@@ -389,6 +389,17 @@ fn a_texture_of_a_model_is_used() {
     assert_eq!((list["unused"].as_array().unwrap().len(), &list["missingModels"]), (2, &json!([model.canonicalize().unwrap_or(model)])));
 }
 
+/// A folder can have the name of a model.
+#[test]
+fn a_folder_called_like_a_model_is_no_model() {
+    let s = Stage::new();
+    for name in ["albedo", "other"] {
+        s.still(json!({"set": true, "out_path": format!("assets.glb/{name}.png")})).unwrap();
+    }
+    s.svc.update_placement("actor".into(), req(json!({"material_overrides": {"color": s.out("assets.glb/albedo.png")}}))).unwrap();
+    assert_eq!(s.clean().iter().map(|u| u.0.as_str()).collect::<Vec<_>>(), ["other.png"]);
+}
+
 /// A library beside its models names them without a folder.
 #[test]
 fn a_texture_of_a_model_beside_another_library_is_used() {

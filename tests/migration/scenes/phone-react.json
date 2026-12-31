@@ -1,0 +1,288 @@
+{
+ "schemaVersion": 2,
+ "id": "demo-phone-react",
+ "name": "React to a message",
+ "fps": 30,
+ "renderWidth": 600,
+ "renderHeight": 600,
+ "placements": {
+  "Prop": {
+   "id": "Prop",
+   "name": "Prop",
+   "assetId": "PHONE",
+   "transform": {
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "rot": [
+     0,
+     0.0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ]
+   }
+  },
+  "Actor0": {
+   "id": "Actor0",
+   "name": "Actor0",
+   "assetId": "Male_Adult_01",
+   "transform": {
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "rot": [
+     0,
+     0.0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ]
+   },
+   "poseOrAnim": "phone_text",
+   "score": {
+    "data": {
+     "version": 3,
+     "faceLimits": true,
+     "look": [
+      {
+       "frame": 0,
+       "at": "prop",
+       "head": 0.2
+      },
+      {
+       "frame": 84,
+       "at": "camera",
+       "head": 0.9
+      }
+     ],
+     "grip": {
+      "path": "models/rocketbox/acting_phone.glb",
+      "half": [
+       0.036,
+       0.006,
+       0.073
+      ],
+      "R": [
+       0,
+       0,
+       -0.02
+      ],
+      "rotation": [
+       0,
+       0,
+       180
+      ],
+      "holds": [
+       {
+        "hand": "R",
+        "start": 0
+       }
+      ],
+      "carry": [
+       {
+        "frame": 0,
+        "by": "R"
+       }
+      ]
+     },
+     "tracks": {
+      "autoBlink": [
+       [
+        0,
+        1
+       ]
+      ],
+      "saccade": [
+       [
+        0,
+        1
+       ]
+      ],
+      "concentrating": [
+       [
+        0,
+        0.5
+       ],
+       [
+        36,
+        0.5
+       ],
+       [
+        44,
+        0
+       ]
+      ],
+      "surprised": [
+       [
+        36,
+        0
+       ],
+       [
+        44,
+        1
+       ],
+       [
+        66,
+        1
+       ],
+       [
+        80,
+        0
+       ]
+      ],
+      "broad_smile": [
+       [
+        66,
+        0
+       ],
+       [
+        80,
+        1
+       ]
+      ]
+     }
+    },
+    "seed": 0,
+    "prop": "Prop"
+   }
+  }
+ },
+ "lights": {
+  "Key": {
+   "id": "Key",
+   "kind": "directional",
+   "pos": [
+    2.51748,
+    4.51028,
+    2.51798
+   ],
+   "target": [
+    0,
+    1,
+    0
+   ],
+   "colorHex": "#ffffff",
+   "intensity": 1.75,
+   "castShadow": false
+  },
+  "Fill": {
+   "id": "Fill",
+   "kind": "directional",
+   "pos": [
+    -3.93637,
+    3.27524,
+    2.08044
+   ],
+   "target": [
+    0,
+    1,
+    0
+   ],
+   "colorHex": "#ffffff",
+   "intensity": 0.55,
+   "castShadow": false
+  }
+ },
+ "cuts": [
+  {
+   "id": "phone-react",
+   "order": 1,
+   "name": "React to a message",
+   "durationFrames": 121,
+   "deterministicSeed": 0,
+   "start": {
+    "camera": {
+     "id": "phone-react-start",
+     "name": "start",
+     "pos": [
+      -0.35,
+      1.45,
+      1.2
+     ],
+     "target": [
+      -0.04,
+      1.42,
+      0.1
+     ],
+     "focalLengthMm": 32.96973,
+     "sensorHeightMm": 24,
+     "rollDeg": 0
+    },
+    "placements": {
+     "Actor0": {
+      "transform": {
+       "pos": [
+        0,
+        0,
+        0
+       ],
+       "rot": [
+        0,
+        0.0,
+        0
+       ],
+       "scale": [
+        1,
+        1,
+        1
+       ]
+      },
+      "animTimeSec": 4.0
+     }
+    }
+   },
+   "end": {
+    "camera": {
+     "id": "phone-react-end",
+     "name": "end",
+     "pos": [
+      -0.35,
+      1.45,
+      1.2
+     ],
+     "target": [
+      -0.04,
+      1.42,
+      0.1
+     ],
+     "focalLengthMm": 32.96973,
+     "sensorHeightMm": 24,
+     "rollDeg": 0
+    },
+    "placements": {
+     "Actor0": {
+      "transform": {
+       "pos": [
+        0,
+        0,
+        0
+       ],
+       "rot": [
+        0,
+        0.0,
+        0
+       ],
+       "scale": [
+        1,
+        1,
+        1
+       ]
+      },
+      "animTimeSec": 8.0
+     }
+    }
+   }
+  }
+ ]
+}

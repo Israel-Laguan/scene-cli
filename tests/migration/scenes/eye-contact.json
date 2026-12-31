@@ -1,0 +1,495 @@
+{
+ "schemaVersion": 2,
+ "id": "demo-eye-contact",
+ "name": "One looks away and back",
+ "fps": 30,
+ "renderWidth": 600,
+ "renderHeight": 600,
+ "placements": {
+  "Actor0": {
+   "id": "Actor0",
+   "name": "Actor0",
+   "assetId": "Female_Adult_01",
+   "transform": {
+    "pos": [
+     -0.36,
+     0,
+     0
+    ],
+    "rot": [
+     0,
+     0.837758,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ]
+   },
+   "poseOrAnim": "talk",
+   "score": {
+    "data": {
+     "version": 3,
+     "faceLimits": true,
+     "visemes": [
+      {
+       "startSec": 0.2,
+       "endSec": 0.36,
+       "viseme": "PP",
+       "weight": 0.9
+      },
+      {
+       "startSec": 0.36,
+       "endSec": 0.52,
+       "viseme": "aa",
+       "weight": 0.9
+      },
+      {
+       "startSec": 0.52,
+       "endSec": 0.68,
+       "viseme": "nn",
+       "weight": 0.9
+      },
+      {
+       "startSec": 0.68,
+       "endSec": 0.84,
+       "viseme": "E",
+       "weight": 0.9
+      },
+      {
+       "startSec": 0.84,
+       "endSec": 1.0,
+       "viseme": "FF",
+       "weight": 0.9
+      },
+      {
+       "startSec": 1.0,
+       "endSec": 1.16,
+       "viseme": "O",
+       "weight": 0.9
+      },
+      {
+       "startSec": 1.16,
+       "endSec": 1.32,
+       "viseme": "DD",
+       "weight": 0.9
+      },
+      {
+       "startSec": 1.32,
+       "endSec": 1.48,
+       "viseme": "I",
+       "weight": 0.9
+      },
+      {
+       "startSec": 1.48,
+       "endSec": 1.64,
+       "viseme": "PP",
+       "weight": 0.9
+      },
+      {
+       "startSec": 1.64,
+       "endSec": 1.8,
+       "viseme": "U",
+       "weight": 0.9
+      },
+      {
+       "startSec": 1.8,
+       "endSec": 1.96,
+       "viseme": "SS",
+       "weight": 0.9
+      },
+      {
+       "startSec": 1.96,
+       "endSec": 2.12,
+       "viseme": "aa",
+       "weight": 0.9
+      },
+      {
+       "startSec": 2.12,
+       "endSec": 2.28,
+       "viseme": "RR",
+       "weight": 0.9
+      },
+      {
+       "startSec": 2.28,
+       "endSec": 2.44,
+       "viseme": "E",
+       "weight": 0.9
+      },
+      {
+       "startSec": 2.44,
+       "endSec": 2.6,
+       "viseme": "TH",
+       "weight": 0.9
+      },
+      {
+       "startSec": 2.6,
+       "endSec": 2.76,
+       "viseme": "O",
+       "weight": 0.9
+      },
+      {
+       "startSec": 2.76,
+       "endSec": 2.92,
+       "viseme": "CH",
+       "weight": 0.9
+      },
+      {
+       "startSec": 2.92,
+       "endSec": 3.08,
+       "viseme": "I",
+       "weight": 0.9
+      },
+      {
+       "startSec": 3.08,
+       "endSec": 3.24,
+       "viseme": "PP",
+       "weight": 0.9
+      },
+      {
+       "startSec": 3.24,
+       "endSec": 3.4,
+       "viseme": "aa",
+       "weight": 0.9
+      }
+     ],
+     "look": [
+      {
+       "frame": 0,
+       "at": {
+        "eyes": "Actor1"
+       },
+       "head": 0.4
+      }
+     ],
+     "gestures": {
+      "R": [
+       {
+        "frame": 0,
+        "pose": "talk"
+       },
+       {
+        "frame": 70,
+        "pose": "relaxed"
+       }
+      ],
+      "L": [
+       {
+        "frame": 0,
+        "pose": "relaxed"
+       }
+      ]
+     },
+     "tracks": {
+      "autoBlink": [
+       [
+        0,
+        1
+       ]
+      ],
+      "saccade": [
+       [
+        0,
+        1
+       ]
+      ],
+      "worried": [
+       [
+        25,
+        0
+       ],
+       [
+        40,
+        0.6
+       ],
+       [
+        82,
+        0.6
+       ],
+       [
+        100,
+        0
+       ]
+      ],
+      "subtle_smile": [
+       [
+        82,
+        0
+       ],
+       [
+        100,
+        1
+       ]
+      ]
+     }
+    },
+    "seed": 0
+   }
+  },
+  "Actor1": {
+   "id": "Actor1",
+   "name": "Actor1",
+   "assetId": "Male_Adult_01",
+   "transform": {
+    "pos": [
+     0.36,
+     0,
+     0
+    ],
+    "rot": [
+     0,
+     -0.837758,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ]
+   },
+   "poseOrAnim": "listen",
+   "score": {
+    "data": {
+     "version": 3,
+     "faceLimits": true,
+     "look": [
+      {
+       "frame": 0,
+       "at": {
+        "eyes": "Actor0"
+       },
+       "head": 0.4
+      },
+      {
+       "frame": 46,
+       "at": [
+        1.1,
+        0.7,
+        1.7
+       ],
+       "head": 0.7
+      },
+      {
+       "frame": 84,
+       "at": {
+        "eyes": "Actor0"
+       },
+       "head": 0.5
+      }
+     ],
+     "tracks": {
+      "autoBlink": [
+       [
+        0,
+        1
+       ]
+      ],
+      "saccade": [
+       [
+        0,
+        1
+       ]
+      ],
+      "embarrassed": [
+       [
+        34,
+        0
+       ],
+       [
+        46,
+        0.9
+       ],
+       [
+        89,
+        0.9
+       ],
+       [
+        104,
+        0
+       ]
+      ],
+      "happy": [
+       [
+        89,
+        0
+       ],
+       [
+        104,
+        0.6
+       ]
+      ]
+     }
+    },
+    "seed": 8
+   }
+  }
+ },
+ "lights": {
+  "Key": {
+   "id": "Key",
+   "kind": "directional",
+   "pos": [
+    2.51748,
+    4.51028,
+    2.51798
+   ],
+   "target": [
+    0,
+    1,
+    0
+   ],
+   "colorHex": "#ffffff",
+   "intensity": 1.75,
+   "castShadow": false
+  },
+  "Fill": {
+   "id": "Fill",
+   "kind": "directional",
+   "pos": [
+    -3.93637,
+    3.27524,
+    2.08044
+   ],
+   "target": [
+    0,
+    1,
+    0
+   ],
+   "colorHex": "#ffffff",
+   "intensity": 0.55,
+   "castShadow": false
+  }
+ },
+ "cuts": [
+  {
+   "id": "eye-contact",
+   "order": 1,
+   "name": "One looks away and back",
+   "durationFrames": 121,
+   "deterministicSeed": 0,
+   "start": {
+    "camera": {
+     "id": "eye-contact-start",
+     "name": "start",
+     "pos": [
+      0,
+      1.55,
+      1.75
+     ],
+     "target": [
+      0,
+      1.45,
+      0
+     ],
+     "focalLengthMm": 32.96973,
+     "sensorHeightMm": 24,
+     "rollDeg": 0
+    },
+    "placements": {
+     "Actor0": {
+      "transform": {
+       "pos": [
+        -0.36,
+        0,
+        0
+       ],
+       "rot": [
+        0,
+        0.837758,
+        0
+       ],
+       "scale": [
+        1,
+        1,
+        1
+       ]
+      },
+      "animTimeSec": 3.0
+     },
+     "Actor1": {
+      "transform": {
+       "pos": [
+        0.36,
+        0,
+        0
+       ],
+       "rot": [
+        0,
+        -0.837758,
+        0
+       ],
+       "scale": [
+        1,
+        1,
+        1
+       ]
+      },
+      "animTimeSec": 31.778887
+     }
+    }
+   },
+   "end": {
+    "camera": {
+     "id": "eye-contact-end",
+     "name": "end",
+     "pos": [
+      0,
+      1.55,
+      1.75
+     ],
+     "target": [
+      0,
+      1.45,
+      0
+     ],
+     "focalLengthMm": 32.96973,
+     "sensorHeightMm": 24,
+     "rollDeg": 0
+    },
+    "placements": {
+     "Actor0": {
+      "transform": {
+       "pos": [
+        -0.36,
+        0,
+        0
+       ],
+       "rot": [
+        0,
+        0.837758,
+        0
+       ],
+       "scale": [
+        1,
+        1,
+        1
+       ]
+      },
+      "animTimeSec": 7.0
+     },
+     "Actor1": {
+      "transform": {
+       "pos": [
+        0.36,
+        0,
+        0
+       ],
+       "rot": [
+        0,
+        -0.837758,
+        0
+       ],
+       "scale": [
+        1,
+        1,
+        1
+       ]
+      },
+      "animTimeSec": 35.778887
+     }
+    }
+   }
+  }
+ ]
+}

@@ -87,18 +87,21 @@ impl Record {
     pub fn frame_file(cut: &str, frame: u32, pass: RenderPassMode) -> String {
         format!("{cut}-{frame:0width$}-{}.png", pass.tag(), width = otio::DIGITS)
     }
+    /// The one with the same name in this folder. If it does not say its scene, it is that of this one.
+    fn there(&self, dir: &Path) -> Option<Self> {
+        let mut there: Self = serde_json::from_slice(&std::fs::read(dir.join(Self::file(&self.cut_id, self.pass))).ok()?).ok()?;
+        there.scene_id = there.scene_id.or_else(|| self.scene_id.clone());
+        Some(there)
+    }
     /// The one in this folder with its frames, or this new one if that shows something else.
     pub fn open(self, dir: &Path) -> Self {
-        let old = std::fs::read(dir.join(Self::file(&self.cut_id, self.pass))).ok().and_then(|b| serde_json::from_slice::<Self>(&b).ok());
-        let Some(mut old) = old else { return self };
+        let Some(mut old) = self.there(dir) else { return self };
         let frames = std::mem::take(&mut old.frames);
-        old.scene_id = old.scene_id.or_else(|| self.scene_id.clone());
         if old == self { Self { frames, ..self } } else { self }
     }
     /// Whether the record in this folder is about the same as this one. Its frames do not count.
     pub fn is_in(&self, dir: &Path) -> bool {
-        let there = std::fs::read(dir.join(Self::file(&self.cut_id, self.pass))).ok().and_then(|b| serde_json::from_slice::<Self>(&b).ok());
-        there.is_some_and(|t| Self { frames: BTreeMap::new(), ..t } == Self { frames: BTreeMap::new(), ..self.clone() })
+        self.there(dir).is_some_and(|t| Self { frames: BTreeMap::new(), ..t } == Self { frames: BTreeMap::new(), ..self.clone() })
     }
     /// Takes frames that are about to change out of the record in this folder, so that it never describes other pictures. Returns the
     /// record as it was.
@@ -119,7 +122,7 @@ impl Record {
     }
     /// The record in this folder with the frames that are still true, if it is about something else and has any.
     pub fn another(&self, dir: &Path) -> Option<Self> {
-        let mut there: Self = serde_json::from_slice(&std::fs::read(dir.join(Self::file(&self.cut_id, self.pass))).ok()?).ok()?;
+        let mut there = self.there(dir)?;
         there.keep_true(dir);
         (!there.frames.is_empty() && !self.is_in(dir)).then_some(there)
     }

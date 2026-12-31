@@ -1105,17 +1105,12 @@ impl Service {
                 drawn.and(Err(ApiError::new(409, "filesChanged", "a file of the models was changed while the frames were drawn, so they are not recorded")));
             records.clear();
         }
+        // What nobody drew over is still true. Only the new record of another picture takes the place of the old one.
+        let new = |old: &film::Record| records.iter().any(|r| r.pass == old.pass && !r.frames.is_empty() && !r.is_in(&dir));
+        before.retain(|old| !new(old));
+        self.keep_records(&dir, frames, &mut before, true, false)?;
         // The frames before a failure are whole, and a later call can add the rest.
         let kept = if r.record { self.keep_records(&dir, frames, &mut records, false, drawn.is_err())? } else { vec![] };
-        if !r.record {
-            // Frames that came out the same are still what the record says.
-            let same = |o: &film::Record, f: &u32, sum: &String| results.iter().any(|r| r.pass == o.pass && r.path == filename(*f, o.pass) && r.sha256 == *sum);
-            for old in &mut before {
-                let all = old.clone();
-                old.frames.retain(|f, sum| same(&all, f, sum));
-            }
-            self.keep_records(&dir, frames, &mut before, true, false)?;
-        }
         if let Err(mut e) = drawn {
             e.body["framesWritten"] = json!(results.len());
             e.body["records"] = json!(kept);

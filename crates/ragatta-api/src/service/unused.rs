@@ -361,7 +361,8 @@ impl Service {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
             Err(e) => return Err(unreadable(&root, &e)),
         };
-        let names = entries.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.parse::<u32>().is_ok());
+        let entries = entries.collect::<Result<Vec<_>, _>>().map_err(|e| unreadable(&root, &e))?;
+        let names = entries.iter().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.parse::<u32>().is_ok());
         let mut names: Vec<_> = names.collect();
         names.sort();
         names.iter().map(|n| self.output_directory(&Path::new(TRASH).join(n))).collect()
@@ -371,8 +372,11 @@ impl Service {
     pub(super) fn trashed(&self, dir: &Path) -> Result<BTreeSet<String>, ApiError> {
         let mut out = BTreeSet::new();
         for folder in self.trash_folders()? {
-            if let Ok(entries) = fs::read_dir(folder.join(dir)) {
-                out.extend(entries.flatten().map(|e| e.file_name().to_string_lossy().to_lowercase()));
+            let folder = folder.join(dir);
+            match fs::read_dir(&folder).and_then(Iterator::collect::<Result<Vec<_>, _>>) {
+                Ok(entries) => out.extend(entries.iter().map(|e| e.file_name().to_string_lossy().to_lowercase())),
+                Err(e) if [std::io::ErrorKind::NotFound, std::io::ErrorKind::NotADirectory].contains(&e.kind()) => {}
+                Err(e) => return Err(unreadable(&folder, &e)),
             }
         }
         Ok(out)

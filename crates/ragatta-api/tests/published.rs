@@ -209,7 +209,8 @@ fn a_sequence_that_stops_can_go_on_and_never_lies() {
     s.roll(9.0);
     *s.painter.left.lock().unwrap() = Some(1);
     s.render(json!({"record": false})).unwrap_err();
-    assert_eq!(record()["frames"], json!({}));
+    let frames = |of: &Value| of["frames"].as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+    assert_eq!(frames(&record()), ["1", "2"], "the others are as they were");
     *s.painter.left.lock().unwrap() = None;
     *s.painter.touches.lock().unwrap() = Some(s.dir.path().join("TEST-CESIUMMAN.glb"));
     assert_eq!(s.render(json!({})).unwrap_err().body["error"], "filesChanged");
@@ -234,6 +235,13 @@ fn a_sequence_that_stops_leaves_the_record_of_another_call() {
     assert_eq!((&e.body["framesWritten"], &e.body["records"]), (&json!(1), &json!([])));
     let name = "wide-pbr.sequence.json";
     assert_eq!(std::fs::read(s.out("x").join(name)).unwrap(), std::fs::read(s.out("other").join(name)).unwrap());
+    // Also if a frame of the first one is still there.
+    std::fs::remove_file(s.out("other/wide-00000-pbr.png")).unwrap();
+    *s.painter.left.lock().unwrap() = Some(1);
+    *s.painter.brings.lock().unwrap() = Some([s.out("other"), s.out("y")]);
+    assert_eq!(s.render(json!({"out_dir": "y"})).unwrap_err().body["records"], json!([]));
+    let left: Value = serde_json::from_slice(&std::fs::read(s.out("y").join(name)).unwrap()).unwrap();
+    assert_eq!((&left["width"], left["frames"].as_object().unwrap().keys().collect::<Vec<_>>()), (&json!(32), vec![&"1".to_owned(), &"2".to_owned()]));
     // With the same size and another picture, only frames that are still ours get into a record.
     let same = Stage::new();
     same.roll(1.0);
@@ -255,6 +263,49 @@ fn a_record_that_goes_on_loses_frames_that_changed() {
     assert_eq!(s.render(json!({"from": 2})).unwrap()["records"][0]["missingFrames"], 1);
     let record: Value = serde_json::from_slice(&std::fs::read(s.out("sequence-wide/wide-pbr.sequence.json")).unwrap()).unwrap();
     assert_eq!(record["frames"].as_object().unwrap().keys().collect::<Vec<_>>(), ["1", "2"]);
+}
+
+/// A call that draws nothing changes nothing, with a record and without.
+#[test]
+fn a_sequence_that_never_starts_leaves_its_record() {
+    let s = Stage::new();
+    s.roll(1.0);
+    s.render(json!({})).unwrap();
+    let before = std::fs::read(s.out("sequence-wide/wide-pbr.sequence.json")).unwrap();
+    *s.painter.left.lock().unwrap() = Some(0);
+    for more in [json!({}), json!({"record": false}), json!({"width": 32})] {
+        s.render(more.clone()).unwrap_err();
+        assert_eq!(std::fs::read(s.out("sequence-wide/wide-pbr.sequence.json")).unwrap(), before, "{more}");
+    }
+    // One that stops later only loses what it drew over.
+    *s.painter.left.lock().unwrap() = Some(1);
+    let e = s.render(json!({})).unwrap_err();
+    assert_eq!(e.body["records"][0]["missingFrames"], 0, "the same picture again");
+}
+
+/// Records did not always say their scene. They go on like others.
+#[test]
+fn a_record_without_a_scene_goes_on_after_a_stop() {
+    let s = Stage::new();
+    s.roll(1.0);
+    s.render(json!({"to": 0})).unwrap();
+    let path = s.out("sequence-wide/wide-pbr.sequence.json");
+    let mut old: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    old.as_object_mut().unwrap().remove("sceneId").unwrap();
+    std::fs::write(&path, old.to_string()).unwrap();
+    *s.painter.left.lock().unwrap() = Some(1);
+    let e = s.render(json!({"from": 1})).unwrap_err();
+    assert_eq!(e.body["records"], json!([{"pass": "PbrLit", "missingFrames": 1}]));
+}
+
+/// A name in the trash is taken. If the trash cannot be read, no name is free.
+#[cfg(unix)]
+#[test]
+fn a_take_needs_a_trash_that_can_be_read() {
+    let s = Stage::new();
+    std::fs::create_dir_all(s.out(".trash/1")).unwrap();
+    std::os::unix::fs::symlink("takes", s.out(".trash/1/takes")).unwrap();
+    assert_eq!(s.still(json!({"take": true})).unwrap_err().body["error"], "unreadable");
 }
 
 /// A photo of a take can become a frame, and then the sequence belongs to that take, too.

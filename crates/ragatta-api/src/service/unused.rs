@@ -138,7 +138,8 @@ impl Mentions {
                 let s = without_percent(s);
                 let to = dir.join(s.strip_prefix("file://").unwrap_or(&s));
                 let to = real_path(&to, 8);
-                if is_model(Path::new(s.as_str())) && !s.ends_with('/') {
+                // A link can have another name than its model.
+                if is_model(Path::new(s.as_str())) && !s.ends_with('/') || is_model(&to) && !to.is_dir() {
                     self.models.insert(to.clone());
                 }
                 // A picture stands for its folder.

@@ -82,7 +82,8 @@ impl Service {
             std::fs::create_dir_all(folder.parent().unwrap_or(&folder)).map_err(io)?;
             let draft = tempfile::Builder::new().prefix(".draft-").tempdir_in(self.blobs.root()).map_err(io)?;
             made.export.write(draft.path()).map_err(|e| ApiError::new(500, "io", e))?;
-            std::fs::rename(draft.keep(), &folder).or_else(|e| if folder.join(&name).is_file() { Ok(()) } else { Err(e) }).map_err(io)?;
+            // The draft goes away by itself if another import was faster.
+            std::fs::rename(draft.path(), &folder).or_else(|e| if folder.join(&name).is_file() { Ok(()) } else { Err(e) }).map_err(io)?;
         }
         let about = json!({"planId": made.plan.plan_id, "converted": made.converted, "comparison": made.comparison, "repairs": made.plan.repairs, "text": text(&made.plan)});
         Ok((folder.join(name), about))

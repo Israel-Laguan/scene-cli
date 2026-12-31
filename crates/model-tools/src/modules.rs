@@ -1,5 +1,6 @@
 //! Read a rig for [`il_teatrino_model::modules`], and make a character of it whose tag says what was found. The source is never changed.
 use crate::Result;
+use crate::array::Array;
 use crate::canonicalize::{self, detect, normalize};
 use crate::document::{Model, index, list};
 use crate::files::{Export, beside};
@@ -14,9 +15,6 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::path::Path;
-
-/// Vertices to compare for each mesh. More of a large one only takes longer.
-const COMPARED: usize = 4000;
 
 fn hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
@@ -118,11 +116,6 @@ fn look(source: &Source, options: &Options) -> Result<(Evidence, DMat4)> {
             }
         }
     }
-    let place = |i: usize| (space * rest[i]).w_axis.truncate();
-    for &i in seen.body.values() {
-        let rides = |c: &usize| tree.parents[*c] == Some(i) && place(*c).distance(place(i)) < 1e-3 && !seen.body.values().any(|b| b == c);
-        seen.native.extend(tree.order.iter().copied().filter(rides));
-    }
     for i in 0..count {
         let world = space * rest[i];
         let (_, r, t) = local(&doc["nodes"][i]).to_scale_rotation_translation();
@@ -150,6 +143,10 @@ fn look(source: &Source, options: &Options) -> Result<(Evidence, DMat4)> {
                 let a = &primitive["attributes"];
                 let (Some(j), Some(w)) = (a.get(format!("JOINTS_{set}")), a.get(format!("WEIGHTS_{set}"))) else { break };
                 let (j, w) = (source.model.array(j)?, source.model.array(w)?);
+                if j.width != 4 || w.width != 4 {
+                    seen.broken.push(format!("node {i} has joints or weights that are not in fours"));
+                    break;
+                }
                 for v in 0..j.len().min(w.len()) {
                     for c in 0..4 {
                         let (joint, weight) = (j.get(v, c) as usize, w.get(v, c));
@@ -181,6 +178,10 @@ fn look(source: &Source, options: &Options) -> Result<(Evidence, DMat4)> {
             continue;
         }
         let binds = source.model.array(&skin["inverseBindMatrices"])?;
+        if binds.width != 16 {
+            seen.broken.push(format!("skin {n} has bind matrices of {} numbers instead of 16", binds.width));
+            continue;
+        }
         if binds.len() < joints.len() {
             seen.broken.push(format!("skin {n} has {} bind matrices for {} joints", binds.len(), joints.len()));
         }
@@ -194,7 +195,14 @@ fn look(source: &Source, options: &Options) -> Result<(Evidence, DMat4)> {
             seen.broken.push(format!("skin {n} has bind matrices that cannot be inverted, for {}", bad.join(", ")));
         }
     }
-    let points = positions(&source.model, &rest, usize::MAX);
+    // A control that was added has no weights itself. The joint that the skin follows is right below it, at the same place. A tail
+    // can start there too, but then the joint above it moves skin.
+    let place = |i: usize| (space * rest[i]).w_axis.truncate();
+    for &i in seen.body.values().filter(|i| seen.weights[**i] == 0.) {
+        let rides = |c: &usize| tree.parents[*c] == Some(i) && place(*c).distance(place(i)) < 1e-3 && !seen.body.values().any(|b| b == c);
+        seen.native.extend(tree.order.iter().copied().filter(rides));
+    }
+    let points = positions(&source.model, &rest, None);
     let heights = points.values().flatten().map(|p| space.transform_point3(*p).y);
     seen.floor_top = heights.fold([f64::INFINITY, f64::NEG_INFINITY], |[a, b], y| [a.min(y), b.max(y)]);
     if !seen.floor_top[0].is_finite() {
@@ -240,8 +248,9 @@ impl Comparison {
     }
 }
 
-/// Where the vertices of each node's mesh are, with the nodes at `worlds`.
-fn positions(model: &Model, worlds: &[DMat4], most: usize) -> BTreeMap<usize, Vec<DVec3>> {
+/// Where the vertices of each node's mesh are, with the nodes at `worlds`. With `shape`, only of the meshes that have this shape,
+/// which is on fully.
+fn positions(model: &Model, worlds: &[DMat4], shape: Option<usize>) -> BTreeMap<usize, Vec<DVec3>> {
     let doc = &model.doc;
     let mut out = BTreeMap::new();
     let Ok(tree) = Tree::new(doc) else { return out };
@@ -250,23 +259,34 @@ fn positions(model: &Model, worlds: &[DMat4], most: usize) -> BTreeMap<usize, Ve
         let Some(mesh) = index(&node["mesh"]) else { continue };
         let skin = index(&node["skin"]).and_then(|s| list(doc, "skins").get(s));
         let bones: Vec<DMat4> = skin.map_or(vec![], |skin| {
-            let binds = Some(&skin["inverseBindMatrices"]).filter(|b| !b.is_null()).and_then(|b| model.array(b).ok());
+            let binds = Some(&skin["inverseBindMatrices"]).filter(|b| !b.is_null()).and_then(|b| wide(model, b, 16));
             let bind = |k: usize| binds.filter(|b| k < b.len()).map_or(DMat4::IDENTITY, |b| DMat4::from_cols_array(&std::array::from_fn(|c| b.get(k, c))));
             list(skin, "joints").iter().filter_map(index).enumerate().map(|(k, j)| worlds.get(j).copied().unwrap_or_default() * bind(k)).collect()
         });
         let mut all = vec![];
         for primitive in list(&doc["meshes"][mesh], "primitives") {
             let a = &primitive["attributes"];
-            let Ok(p) = model.array(&a["POSITION"]) else { continue };
+            let Some(p) = wide(model, &a["POSITION"], 3) else { continue };
+            let moved = match shape {
+                None => None,
+                Some(s) => match list(primitive, "targets").get(s).and_then(|t| wide(model, &t["POSITION"], 3)).filter(|d| d.len() == p.len()) {
+                    None => continue,
+                    moved => moved,
+                },
+            };
             let sets: Vec<_> =
-                (0..).map_while(|n| Some((model.array(a.get(format!("JOINTS_{n}"))?).ok()?, model.array(a.get(format!("WEIGHTS_{n}"))?).ok()?))).collect();
-            for v in (0..p.len()).step_by((p.len() / most.max(1)).max(1)) {
-                let point = DVec4::new(p.get(v, 0), p.get(v, 1), p.get(v, 2), 1.);
+                (0..).map_while(|n| Some((wide(model, a.get(format!("JOINTS_{n}"))?, 4)?, wide(model, a.get(format!("WEIGHTS_{n}"))?, 4)?))).collect();
+            for v in 0..p.len() {
+                let by = moved.map_or(DVec3::ZERO, |d| DVec3::new(d.get(v, 0), d.get(v, 1), d.get(v, 2)));
+                let point = (DVec3::new(p.get(v, 0), p.get(v, 1), p.get(v, 2)) + by).extend(1.);
                 let mut at = DVec4::ZERO;
                 for (j, w) in sets.iter().filter(|_| !bones.is_empty()) {
                     for c in 0..4 {
-                        if let Some(bone) = bones.get(j.get(v, c) as usize) {
-                            at += *bone * point * w.get(v, c);
+                        let weight = w.get(v, c);
+                        if weight != 0.
+                            && let Some(bone) = bones.get(j.get(v, c) as usize)
+                        {
+                            at += *bone * point * weight;
                         }
                     }
                 }
@@ -278,6 +298,31 @@ fn positions(model: &Model, worlds: &[DMat4], most: usize) -> BTreeMap<usize, Ve
     out
 }
 
+/// An accessor with this many numbers for each element.
+fn wide<'a>(model: &'a Model, accessor: &Value, width: usize) -> Option<&'a Array> {
+    model.array(accessor).ok().filter(|a| a.width == width)
+}
+
+/// The weights of the face shapes: those that a mesh or a node starts with, and those that clips play.
+fn shape_weights(model: &Model) -> Result<Vec<(Value, Vec<f32>)>> {
+    let mut out = vec![];
+    for (kind, key) in [("meshes", "mesh"), ("nodes", "node")] {
+        for (i, v) in list(&model.doc, kind).iter().enumerate().filter(|(_, v)| !v["weights"].is_null()) {
+            out.push((json!({(key): i}), list(v, "weights").iter().map(|w| w.as_f64().unwrap_or(f64::NAN) as f32).collect()));
+        }
+    }
+    for (i, clip) in list(&model.doc, "animations").iter().enumerate() {
+        for channel in list(clip, "channels").iter().filter(|c| c["target"]["path"] == "weights") {
+            let sampler = index(&channel["sampler"]).and_then(|s| list(clip, "samplers").get(s)).ok_or("an animation channel has no sampler")?;
+            for part in ["input", "output"] {
+                let about = json!({"clip": i, "node": channel["target"]["node"], "part": part, "by": sampler["interpolation"].as_str().unwrap_or("LINEAR")});
+                out.push((about, model.array(&sampler[part])?.to_floats()));
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// Compares what two models show. `space` takes the source to the metres and axes of the other one.
 pub fn compare(source: &Model, derived: &Model, space: DMat4) -> Result<Comparison> {
     let (old, new) = (Tree::new(&source.doc)?, Tree::new(&derived.doc)?);
@@ -286,11 +331,17 @@ pub fn compare(source: &Model, derived: &Model, space: DMat4) -> Result<Comparis
         if a.len() != b.len() || a.iter().any(|(i, p)| b.get(i).is_none_or(|q| q.len() != p.len())) {
             return f64::INFINITY;
         }
-        a.iter().flat_map(|(i, p)| p.iter().zip(&b[i])).map(|(a, b)| space.transform_point3(*a).distance(*b)).fold(0., f64::max)
+        let far = |(a, b): (&DVec3, &DVec3)| Some(space.transform_point3(*a).distance(*b)).filter(|d| d.is_finite()).unwrap_or(f64::INFINITY);
+        a.iter().flat_map(|(i, p)| p.iter().zip(&b[i])).map(far).fold(0., f64::max)
     };
-    let rest = positions(source, &old.rest(&source.doc), COMPARED);
+    let (still, again) = (old.rest(&source.doc), new.rest(&derived.doc));
+    let rest = positions(source, &still, None);
     out.vertices = rest.values().map(Vec::len).sum();
-    out.rest_vertex_m = apart(&rest, &positions(derived, &new.rest(&derived.doc), COMPARED));
+    out.rest_vertex_m = apart(&rest, &positions(derived, &again, None));
+    // Each face shape on its own, too.
+    let shapes = |m: &Model| list(&m.doc, "meshes").iter().flat_map(|m| list(m, "primitives")).map(|p| list(p, "targets").len()).max().unwrap_or(0);
+    let shown = |s: usize| apart(&positions(source, &still, Some(s)), &positions(derived, &again, Some(s)));
+    out.rest_vertex_m = out.rest_vertex_m.max(most_of(&(0..shapes(source).max(shapes(derived))).collect::<Vec<_>>(), |s| shown(*s)));
     let clips = list(&source.doc, "animations");
     for (i, clip) in clips.iter().enumerate() {
         let name = clip["name"].as_str().unwrap_or("unnamed");
@@ -301,12 +352,9 @@ pub fn compare(source: &Model, derived: &Model, space: DMat4) -> Result<Comparis
         let (a, b) = (Clip::new(source, clip)?, Clip::new(derived, other)?);
         let times = a.times();
         let between: Vec<_> = times.windows(2).map(|w| (w[0] + w[1]) / 2.).collect();
-        // Enough moments of the whole clip, and not only of its start.
         let all: Vec<_> = times.into_iter().chain(between).collect();
-        for t in all.iter().step_by((all.len() / 24).max(1)) {
-            let (a, b) = (positions(source, &old.worlds(a.locals(*t)), COMPARED / 8), positions(derived, &new.worlds(b.locals(*t)), COMPARED / 8));
-            out.animated_vertex_m = out.animated_vertex_m.max(apart(&a, &b));
-        }
+        let shown = |t: &f64| apart(&positions(source, &old.worlds(a.locals(*t)), None), &positions(derived, &new.worlds(b.locals(*t)), None));
+        out.animated_vertex_m = out.animated_vertex_m.max(most_of(&all, shown));
         out.clips += 1;
     }
     let names = |m: &Model| list(&m.doc, "meshes").iter().map(|m| m["extras"]["targetNames"].clone()).collect::<Vec<_>>();
@@ -321,8 +369,10 @@ pub fn compare(source: &Model, derived: &Model, space: DMat4) -> Result<Comparis
     };
     let near = |a: &[f32], b: &[f32]| a.len() == b.len() && a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-3);
     let (w, v) = (weights(source), weights(derived));
+    let (faces, played) = (shape_weights(source)?, shape_weights(derived)?);
     for (what, same) in [
         ("the names of the face shapes", names(source) == names(derived)),
+        ("the weights of the face shapes", faces.len() == played.len() && faces.iter().zip(&played).all(|(a, b)| a.0 == b.0 && near(&a.1, &b.1))),
         ("the materials", surfaces(source) == surfaces(derived)),
         ("the pictures", pictures(source) == pictures(derived)),
         ("the skin weights", w.len() == v.len() && w.iter().zip(&v).all(|(a, b)| near(&a.0, &b.0) && near(&a.1, &b.1))),
@@ -332,6 +382,20 @@ pub fn compare(source: &Model, derived: &Model, space: DMat4) -> Result<Comparis
         }
     }
     Ok(out)
+}
+
+/// The largest value for any of these, with all processors.
+fn most_of<T: Sync>(all: &[T], value: impl Fn(&T) -> f64 + Sync) -> f64 {
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let part = |all: &[T]| all.iter().map(&value).fold(0., f64::max);
+    // A browser has no threads.
+    if threads == 1 {
+        return part(all);
+    }
+    std::thread::scope(|s| {
+        let workers: Vec<_> = all.chunks(all.len().div_ceil(threads).max(1)).map(|c| s.spawn(|| part(c))).collect();
+        workers.into_iter().map(|w| w.join().unwrap_or(f64::INFINITY)).fold(0., f64::max)
+    })
 }
 
 /// Why nothing was made.
@@ -386,7 +450,14 @@ pub fn derive(path: &Path, name: &str, options: &Options, expected: &str) -> std
     }
     plan.options = first.options;
     write_tag(&mut made.model.doc, &plan);
-    let (export, _) = made.model.export(name)?;
+    let (mut export, report) = made.model.export(name)?;
+    let tag = &mut made.model.doc["scenes"][0]["extras"]["il_teatrino"];
+    if tag["kind"] == "canonical_humanoid" && report.problems.iter().any(|p| p.code == "invalid_controls") {
+        // The source calls itself a humanoid, but others count on controls that it does not have.
+        tag["kind"] = json!("modular_character");
+        tag.as_object_mut().map(|t| t.remove("skeleton"));
+        export = made.model.export(name)?.0;
+    }
     let find = |wanted: &str| export.files().iter().find(|(n, _)| n == wanted).map(|(_, b)| b.clone()).ok_or_else(|| format!("{wanted} is not in the export"));
     let again = Model::parse(&find(name)?, &find)?;
     let tag = &again.doc["scenes"][0]["extras"]["il_teatrino"];
@@ -435,6 +506,15 @@ fn write_tag(doc: &mut Value, plan: &Plan) {
             tag["sockets"][&e.name] = json!({"joint": e.joint.name, "offset_m": e.offset_m, "rot_deg": [0., 0., 0.], "offset_mode": "metric"});
         } else if !e.enabled && known {
             tag["sockets"].as_object_mut().map(|s| s.remove(&e.name));
+        } else if let Some(own) = plan.options.equipment.get(&e.name).filter(|_| known) {
+            // What somebody chose replaces what the file or the conversion has. Its turn and size stay.
+            let socket = &mut tag["sockets"][&e.name];
+            if own.joint.is_some() {
+                socket["joint"] = json!(e.joint.name);
+            }
+            if own.offset_m.is_some() {
+                (socket["offset_m"], socket["offset_mode"]) = (json!(e.offset_m), json!("metric"));
+            }
         }
     }
     tag["modules"] = json!(plan.manifest);

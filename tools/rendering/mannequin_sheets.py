@@ -71,7 +71,8 @@ class Stage:
         stem = 'il_teatrino_humanoid_v1' if name == 'mannequin' else f'archetypes/body_{name}'
         path = self.assets/self.quality/f"{stem}_{'hp' if self.quality == 'highpoly' else 'mg'}_lod{self.lod}.glb"
         if not path.is_file():
-            raise SystemExit(f'{path} is not there. This sheet needs the body {name}, which `generators.gen_canonical_v1` makes, also with --body {name}')
+            made = 'adult' if name == 'mannequin' else name
+            raise SystemExit(f'{path} is not there. This sheet needs the body {name}, which `generators.gen_canonical_v1` makes, also with --body {made}')
         return path
 
     def asset(self, path, **extra):

@@ -343,6 +343,8 @@ struct Chain {
     joints: Vec<usize>,
     others: Vec<usize>,
     how: &'static str,
+    /// Its number before somebody gave that to other joints.
+    before: Option<String>,
 }
 
 impl Chain {
@@ -376,8 +378,14 @@ impl Work<'_> {
     }
 
     fn take(&mut self, id: &str, nodes: impl IntoIterator<Item = usize>) {
+        // A part that is off still keeps its joints from being taken for a tail, but not from a part that somebody lists.
+        let off = |id: &str| self.options.modules.get(id).is_some_and(|c| c.enabled == Some(false));
         for i in nodes {
-            if let Some(other) = self.taken.insert(i, id.into()).filter(|o| o != id) {
+            if off(id) {
+                self.taken.entry(i).or_insert_with(|| id.into());
+                continue;
+            }
+            if let Some(other) = self.taken.insert(i, id.into()).filter(|o| o != id && !off(o)) {
                 let name = self.rig.name(i).to_owned();
                 self.stop(
                     "conflict",
@@ -662,25 +670,9 @@ impl Work<'_> {
         (best, others)
     }
 
-    /// Tails, wings and everything else that hangs on the body.
-    fn chains(&mut self) {
-        let skinned: BTreeSet<usize> = (0..self.rig.nodes.len()).filter(|i| !self.rig.seen.skins[*i].is_empty()).collect();
-        // A joint that carries a control belongs to the body.
-        let carries: BTreeSet<usize> = self.rig.seen.body.values().flat_map(|i| self.rig.above(*i).collect::<Vec<_>>()).collect();
+    /// The chains that the names and weights give, each with its number. None of them has a joint of `used`.
+    fn find_chains(&self, skinned: &BTreeSet<usize>, carries: &BTreeSet<usize>, used: &BTreeSet<usize>) -> Vec<(String, Chain)> {
         let mut found: Vec<Chain> = vec![];
-        let chosen: Vec<_> = self.options.modules.iter().filter_map(|(id, c)| Some((id.clone(), c.clone(), c.joints.clone()?))).collect();
-        let mut listed = vec![];
-        for (id, own, names) in chosen {
-            let nodes: Result<Vec<_>, _> = names.iter().map(|n| self.rig.find(n)).collect();
-            match nodes {
-                Err(stop) => self.stops.push(stop),
-                Ok(nodes) if nodes.is_empty() || nodes.windows(2).any(|p| !self.rig.above(p[1]).any(|a| a == p[0])) => {
-                    self.stop("chain", format!("the joints of {id} are not one below the other"), "List them from the first joint to the tip.");
-                }
-                Ok(nodes) => listed.push((id, own, nodes)),
-            }
-        }
-        let used: BTreeSet<usize> = listed.iter().flat_map(|(.., n)| n.iter().copied()).collect();
         let free = |i: usize, w: &Self| skinned.contains(&i) && !w.taken.contains_key(&i) && !carries.contains(&i) && !used.contains(&i);
         let named = |i: usize, w: &Self| kind_of(&words(w.rig.name(i))).filter(|k| k.is_chain());
         // With a name first, so that it does not end up in a chain without one.
@@ -713,7 +705,7 @@ impl Work<'_> {
                     (true, true) => "its name, and the side by its place",
                     _ => "nothing but its weights",
                 };
-                found.push(Chain { kind: kind.unwrap_or(Kind::Appendage), side: side_of(&w).or(by_place), joints: chain, others, how });
+                found.push(Chain { kind: kind.unwrap_or(Kind::Appendage), side: side_of(&w).or(by_place), joints: chain, others, how, before: None });
             }
         }
         // By place, because another program can write the same nodes in another order. From the top down, then from the front, then across.
@@ -731,17 +723,58 @@ impl Work<'_> {
             ready.push((format!("{stem}.{n}"), c));
             *n += 1;
         }
+        ready
+    }
+
+    /// Tails, wings and everything else that hangs on the body.
+    fn chains(&mut self) {
+        let skinned: BTreeSet<usize> = (0..self.rig.nodes.len()).filter(|i| !self.rig.seen.skins[*i].is_empty()).collect();
+        // A joint that carries a control belongs to the body.
+        let carries: BTreeSet<usize> = self.rig.seen.body.values().flat_map(|i| self.rig.above(*i).collect::<Vec<_>>()).collect();
+        let chosen: Vec<_> = self.options.modules.iter().filter_map(|(id, c)| Some((id.clone(), c.clone(), c.joints.clone()?))).collect();
+        let mut listed = vec![];
+        for (id, own, names) in chosen {
+            let nodes: Result<Vec<_>, _> = names.iter().map(|n| self.rig.find(n)).collect();
+            match nodes {
+                Err(stop) => self.stops.push(stop),
+                Ok(nodes) if nodes.is_empty() || nodes.windows(2).any(|p| !self.rig.above(p[1]).any(|a| a == p[0])) => {
+                    self.stop("chain", format!("the joints of {id} are not one below the other"), "List them from the first joint to the tip.");
+                }
+                Ok(nodes) => listed.push((id, own, nodes)),
+            }
+        }
+        // The numbers come before the lists, so that a list for one part never gives another part its number.
+        let plain = self.find_chains(&skinned, &carries, &BTreeSet::new());
+        let used: BTreeSet<usize> = listed.iter().flat_map(|(.., n)| n.iter().copied()).collect();
+        let mut ready: Vec<(String, Chain)> = vec![];
+        let mut rest = vec![];
+        for (id, c) in self.find_chains(&skinned, &carries, &used) {
+            let stem = id.rsplit_once('.').map_or(id.clone(), |s| s.0.to_owned());
+            let old = plain.iter().find(|(_, p)| p.has(c.joints[0])).map(|(id, _)| id.clone()).unwrap_or(id);
+            let free = !listed.iter().any(|l| l.0 == old) && !ready.iter().any(|r| r.0 == old);
+            if free && old.rsplit_once('.').is_some_and(|s| s.0 == stem) { ready.push((old, c)) } else { rest.push((stem, old, c)) }
+        }
+        // A list took the number of these, so they get the next one.
+        for (stem, old, mut c) in rest {
+            let id =
+                (0..).map(|n| format!("{stem}.{n}")).find(|id| !listed.iter().any(|l| l.0 == *id) && !ready.iter().any(|r| r.0 == *id)).unwrap_or_default();
+            c.before = Some(old);
+            ready.push((id, c));
+        }
         for (id, own, nodes) in listed {
-            let known = ready.iter().position(|r| r.0 == id);
-            let old = known.map(|k| ready.remove(k));
-            let Some(kind) = own.kind.or(old.as_ref().map(|o| o.1.kind)).filter(|k| k.is_chain()) else {
+            let old = plain.iter().find(|p| p.0 == id).map(|p| (p.1.kind, p.1.side));
+            let Some(kind) = own.kind.or(old.map(|o| o.0)).filter(|k| k.is_chain()) else {
                 self.stop("kind", format!("{id} has no kind"), "Give it the kind tail, wing, limb or appendage.");
                 continue;
             };
-            let side = old.as_ref().and_then(|o| o.1.side).or_else(|| side_of(&words(&id)));
-            ready.push((id, Chain { kind, side, joints: nodes, others: vec![], how: "the options" }));
+            let side = old.and_then(|o| o.1).or_else(|| side_of(&words(&id)));
+            ready.push((id, Chain { kind, side, joints: nodes, others: vec![], how: "the options", before: None }));
         }
-        for (id, Chain { mut kind, side, joints: chain, others, mut how }) in ready {
+        if !used.is_empty() {
+            // What hangs on another part comes after it.
+            ready.sort_by_key(|(_, c)| self.rig.above(c.joints[0]).count());
+        }
+        for (id, Chain { mut kind, side, joints: chain, others, mut how, before }) in ready {
             let own = self.choice(&id);
             if let Some(k) = own.kind.filter(|k| k.is_chain()) {
                 (kind, how) = (k, "the options");
@@ -757,9 +790,10 @@ impl Work<'_> {
                 || pelvis.is_none() && (self.rig.seen.body.is_empty() || above.iter().any(|a| skinned.contains(a)));
             let mut checks = vec![self.rig.check_names(&chain), weighted];
             let base = hangs.map_or("the top of the scene".to_owned(), |p| format!("`{}`", self.rig.name(p)));
+            // An option can say where it belongs, but it does not move the joints there.
             checks.push(check(
                 "attached",
-                on_body || own.attach_to.is_some(),
+                on_body,
                 if on_body { format!("hangs on {base}") } else { format!("hangs on {base}, so it stays behind when the body moves") },
             ));
             let flat = chain.windows(2).any(|p| self.rig.far(p[0], p[1]) < 1e-4);
@@ -794,7 +828,8 @@ impl Work<'_> {
             if status == Status::Ambiguous && guessed && own.enabled.is_none() {
                 checks.push(check("recognized", false, "neither its names nor the options say what it is"));
             }
-            let evidence = vec![format!("{} joints, found by {how}", chain.len() + others.len())];
+            let mut evidence = vec![format!("{} joints, found by {how}", chain.len() + others.len())];
+            evidence.extend(before.map(|b| format!("it was {b} before the options used that name or its joints")));
             let attached_module = own.attach_to.clone().or_else(|| self.rig.above(chain[0]).find_map(|a| self.taken.get(&a).cloned()));
             let along = chain.get(1).and_then(|n| self.rig.along(chain[0], *n));
             let others = others.iter().map(|i| self.rig.node(*i)).collect();
@@ -876,6 +911,7 @@ impl Work<'_> {
         if !places.iter().any(|p| p.0 == "back") {
             places.push(("back".into(), chest, [0., 0., round(-0.08 * tall)]));
         }
+        let usual: Vec<_> = places.iter().map(|p| p.0.clone()).collect();
         for (name, own) in &self.options.equipment {
             if !places.iter().any(|p| p.0 == *name) {
                 if own.joint.is_none() {
@@ -905,7 +941,12 @@ impl Work<'_> {
                     Err(stop) => self.stops.push(stop),
                 }
             }
-            let Some(joint) = joint else { continue };
+            let Some(joint) = joint else {
+                if own.enabled == Some(true) && own.joint.is_none() && usual.contains(&name) {
+                    self.stop("notThere", format!("`{name}` has no joint in this model"), format!("Name one with equipment/{name}/joint."));
+                }
+                continue;
+            };
             let blocked_by = if name == "back" || name == "backpack" { wings.clone() } else { vec![] };
             if own.enabled == Some(true) && !blocked_by.is_empty() {
                 self.stop(

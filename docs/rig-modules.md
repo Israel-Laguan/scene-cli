@@ -19,7 +19,7 @@ plan 87b90d49939621ae, ready
 `scene-cli rig dragon.glb --plan 87b90d49939621ae --out-dir made` writes the copy. Over MCP, `plan_rig` returns the same as JSON, and `import_asset` with `"rig": {"plan_id": "…", "options": {…}}` imports the copy.
 
 - **A plan is for one file, one set of options and one version of this program.** If any of them changed, its id is refused with 409.
-- **The source is never changed.** The copy is written, read again and compared: every vertex at rest within 0.1 mm and in the clips within 0.5 mm, and the same face shapes, weights, materials and pictures. Otherwise nothing is imported.
+- **The source is never changed.** The copy is written, read again and compared: every vertex at rest and with each face shape within 0.1 mm, every vertex at and between all keys of the clips within 0.5 mm, and the same names and weights of face shapes, skin weights, materials and pictures. Otherwise nothing is imported.
 - A humanoid without a tag gets the 17 controls, as with [`canonicalize`](../crates/model-tools/README.md), and metres.
 - The same plan always gives the same bytes.
 
@@ -70,7 +70,9 @@ After an import with a plan, each joint of a chain has a name of its own: `wing.
 ```
 
 - Nodes go by their name, or as `#47` if two share one.
-- `modules` can add a chain with `kind` and `joints`, or say what an `appendage` is.
+- `modules` can add a chain with `kind` and `joints`, or say what an `appendage` is. Other parts keep their numbers. If a list takes the number of another part, that part gets the next one, and its evidence says so.
+- `attachTo` says which part a chain belongs to. It moves nothing, so a wing that hangs on nothing still needs its repair.
+- `joint` and `offsetM` of `equipment` replace those of a socket that is there already.
 - `calibration` is `standard`, `compact`, `massive` or `hunched`. It is measured from the length of the legs, the width of the shoulders, the size of the head and the lean of the back, and an option replaces it. It is kept for programs that need it, and changes no geometry.
 - `controls` in the plan lists every option as a checkbox, slider or choice, with its value and range, and why one cannot be used.
 
@@ -85,7 +87,7 @@ After an import with a plan, each joint of a chain has a name of its own: `wing.
 | A backpack on `back` where wings start | Turn one of them off |
 | An option for something that is not in the file | Repair the model |
 
-A garment for `bottom` does not fit over a tail, and one for `top` not over wings. `fit_garments` refuses it, unless the tag of the garment has `"openings": ["tail"]`. A thing in a socket is hard and moves with one joint. Cloth that bends is a garment, and needs the joints of the body.
+A garment for `bottom` does not fit over a tail, and one for `top` not over wings. `fit_garments` refuses it, unless the tag of the garment has `"openings": ["tail"]` or `"openings": ["wing"]`, or both for a `full` one over both. A thing in a socket is hard and moves with one joint. Cloth that bends is a garment, and needs the joints of the body.
 
 **`repairs`** lists what no option can fix, with the checks that failed, what may be changed, and how far the rest may move. `route` is `mapping`, `attachment` or `manual`.
 
@@ -97,6 +99,6 @@ Extensions that this program cannot read back are refused, see [the model tools]
 
 ## Checked with
 
-CI uses the creatures in `tests/assets/models/creatures`: an ogre without fingers, one with empty finger joints, one with wings, one whose wing hangs on nothing, and one with a tail. `python3 -m generators.creatures` makes them, and they are CC0-1.0. The mannequin and the Rocketbox avatar of this repository are derived and compared too.
+CI uses the creatures in `tests/assets/models/creatures`: an ogre without fingers, one with empty finger joints, one with wings, one whose wing hangs on nothing, and one with a tail. `python3 -m generators.creatures`, run in `tools`, makes them, and they are CC0-1.0. The mannequin and the Rocketbox avatar of this repository are derived and compared too.
 
 With your own models, compare `scene-cli rig MODEL` with what you see in it. Models that are downloaded stay out of Git.

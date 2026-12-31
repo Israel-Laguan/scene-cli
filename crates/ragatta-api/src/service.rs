@@ -519,7 +519,7 @@ impl Service {
         asset.name = r.name.unwrap_or(asset.name);
         asset.source_node = r.source_node;
         asset.unit_scale = r.unit_scale.unwrap_or(1.0);
-        ragatta_capture::character::read_skeleton_tag(&mut asset, r.kind.is_none());
+        ragatta_capture::character::read_skeleton_tag(&mut asset, r.kind.is_none()).map_err(ApiError::bad)?;
         asset.attribution = r.attribution;
         ragatta_capture::character::profile_asset(&mut asset).map_err(ApiError::bad)?;
         self.dispatch(Diff::ImportAsset { asset: asset.clone() })?;

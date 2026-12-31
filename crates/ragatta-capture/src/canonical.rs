@@ -576,33 +576,20 @@ pub fn import_canonical_clip(
         if values.len().is_some_and(|n| n != times.len() * per_key) {
             return Err(format!("animation channel {channel_index} has another number of values than keys"));
         }
-        if interpolation == Interpolation::CubicSpline {
-            for pair in times.windows(2) {
-                follow_curve(&times, &values, pair[0], pair[1], &mut times_set);
-            }
-        }
         channels_data.push((target_node, interpolation, times, values));
     }
     if times_set.is_empty() {
         return Err("animation has no keyframes".into());
     }
-    let sample_times_sec: Vec<f32> = times_set.into_iter().map(|ms| ms as f32 / 10000.0).collect();
-    let duration_sec = *sample_times_sec.last().unwrap_or(&0.0);
-
     let rest_world = compute_world_matrices(&skel.nodes, &skel.scene_roots);
     let m_canon = Quat::from_array(profile.model_to_canonical_rot).normalize();
     let pelvis_rest_pos = profile.bones.get(&CanonicalBone::Pelvis).map(|bp| m_canon * rest_world[bp.node_index].w_axis.truncate()).unwrap_or(Vec3::ZERO);
 
-    let mut bone_tracks: BTreeMap<CanonicalBone, Vec<[f32; 4]>> = profile.bones.keys().map(|&b| (b, Vec::with_capacity(sample_times_sec.len()))).collect();
-    let mut root_translation_hip_units = Vec::with_capacity(sample_times_sec.len());
-
-    for &t in &sample_times_sec {
+    // How each bone is turned from its parent, and how far the hip is from its rest, in heights of the hip.
+    let at = |tick: u32| {
         let mut nodes = skel.nodes.clone();
         for (node_idx, interp, times, vals) in &channels_data {
-            if *node_idx >= nodes.len() {
-                continue;
-            }
-            sample_channel_into(&mut nodes[*node_idx], times, vals, t, *interp);
+            sample_channel_into(&mut nodes[*node_idx], times, vals, tick as f32 / 10000.0, *interp);
         }
         let world_t = compute_world_matrices(&nodes, &skel.scene_roots);
         let mut canon_world: HashMap<CanonicalBone, Quat> = HashMap::new();
@@ -611,19 +598,33 @@ pub fn import_canonical_clip(
             let r_bone = Quat::from_array(bp.corrected_rest_frame).normalize();
             canon_world.insert(bone, (w_anim_c * r_bone.inverse()).normalize());
         }
-        for (&bone, track) in &mut bone_tracks {
-            let q_world = canon_world[&bone];
-            let q_parent_world = bone.parent().and_then(|p| canon_world.get(&p)).copied().unwrap_or(Quat::IDENTITY);
-            let mut q_local = (q_parent_world.inverse() * q_world).normalize();
-            if let Some(prev) = track.last()
-                && Quat::from_array(*prev).dot(q_local) < 0.0
-            {
-                q_local = -q_local;
-            }
-            track.push(q_local.to_array());
-        }
+        let local = |bone: &CanonicalBone| {
+            let parent = bone.parent().and_then(|p| canon_world.get(&p)).copied().unwrap_or(Quat::IDENTITY);
+            (parent.inverse() * canon_world[bone]).normalize()
+        };
         let pelvis_pos = profile.bones.get(&CanonicalBone::Pelvis).map(|bp| m_canon * world_t[bp.node_index].w_axis.truncate()).unwrap_or(Vec3::ZERO);
-        root_translation_hip_units.push(((pelvis_pos - pelvis_rest_pos) / profile.hip_height_m).to_array());
+        (profile.bones.keys().map(local).collect::<Vec<_>>(), (pelvis_pos - pelvis_rest_pos) / profile.hip_height_m)
+    };
+    if channels_data.iter().any(|(_, interpolation, ..)| *interpolation == Interpolation::CubicSpline) {
+        follow_curve(at, &mut times_set)?;
+    }
+    let sample_times_sec: Vec<f32> = times_set.iter().map(|tick| *tick as f32 / 10000.0).collect();
+    let duration_sec = *sample_times_sec.last().unwrap_or(&0.0);
+
+    let mut bone_tracks: BTreeMap<CanonicalBone, Vec<[f32; 4]>> = profile.bones.keys().map(|&b| (b, Vec::with_capacity(sample_times_sec.len()))).collect();
+    let mut root_translation_hip_units = Vec::with_capacity(sample_times_sec.len());
+
+    for &tick in &times_set {
+        let (turns, root) = at(tick);
+        for (track, mut turn) in bone_tracks.values_mut().zip(turns) {
+            if let Some(prev) = track.last()
+                && Quat::from_array(*prev).dot(turn) < 0.0
+            {
+                turn = -turn;
+            }
+            track.push(turn.to_array());
+        }
+        root_translation_hip_units.push(root.to_array());
     }
 
     let clip = CanonicalClip {
@@ -657,46 +658,40 @@ impl ChannelValues {
     }
 }
 
-/// How far a straight line between two samples may be from a smooth curve: metres or parts of a scale, and radians.
-const CLOSE: (f32, f32) = (1e-4, 5e-4);
+/// How far a straight line between two samples may be from a smooth curve: heights of the hip, and radians.
+const CLOSE: (f32, f32) = (5e-5, 5e-4);
+/// More samples than this are no clip that anybody made on purpose.
+const MOST_SAMPLES: usize = 200_000;
 
-/// Adds samples between two keys of a smooth curve until straight lines between them follow it. Times are in 0.1 ms, as the samples.
-fn follow_curve(times: &[f32], values: &ChannelValues, from: f32, to: f32, samples: &mut BTreeSet<u32>) {
-    let at = |tick: u32| {
-        let mut node = ExtractedNode {
-            index: 0,
-            name: String::new(),
-            parent: None,
-            local_translation: Vec3::ZERO,
-            local_rotation: Quat::IDENTITY,
-            local_scale: Vec3::ONE,
-        };
-        sample_channel_into(&mut node, times, values, tick as f32 / 10000.0, Interpolation::CubicSpline);
-        (node.local_translation, node.local_rotation, node.local_scale)
-    };
-    let tick = |t: f32| (t * 10000.0).round() as u32;
+/// Adds samples until straight lines between them follow the clip, as `at` gives it for a time in 0.1 ms: how each bone is turned,
+/// and where the root is. This looks at what the clip has in the end, because a parent that turns moves the root on an arc.
+fn follow_curve(at: impl Fn(u32) -> (Vec<Quat>, Vec3), samples: &mut BTreeSet<u32>) -> Result<(), String> {
     // The angle from an arc cosine is too coarse for turns this small.
     let apart = |a: Quat, b: Quat| 2.0 * (a - b).length().min((a + b).length());
-    let mut open = vec![(tick(from), tick(to))];
-    while let Some((a, b)) = open.pop() {
-        if b.saturating_sub(a) < 2 {
-            continue;
-        }
-        let (start, end) = (at(a), at(b));
+    let mut open: Vec<_> =
+        samples.iter().copied().zip(samples.iter().copied().skip(1)).filter(|(a, b)| b - a > 1).map(|(a, b)| ((a, at(a)), (b, at(b)))).collect();
+    while let Some((start, end)) = open.pop() {
+        let (a, b) = (start.0, end.0);
         // A curve can cross the line in its middle, so the quarters count too.
-        let off = [1, 2, 3].map(|i| a + (b - a) * i / 4).into_iter().any(|t| {
+        let off = [1, 2, 3].map(|i| a + (u64::from(b - a) * i / 4) as u32).into_iter().any(|t| {
             let part = (t - a) as f32 / (b - a) as f32;
-            let (place, turn, scale) = at(t);
-            place.distance(start.0.lerp(end.0, part)) > CLOSE.0
-                || scale.distance(start.2.lerp(end.2, part)) > CLOSE.0
-                || apart(turn, start.1.slerp(end.1, part)) > CLOSE.1
+            let (turns, root) = at(t);
+            // The short way, as the clip is played.
+            let line = |(p, q): (&Quat, &Quat)| p.slerp(*q, part);
+            root.distance(start.1.1.lerp(end.1.1, part)) > CLOSE.0
+                || turns.iter().zip(start.1.0.iter().zip(&end.1.0)).any(|(turn, ends)| apart(*turn, line(ends)) > CLOSE.1)
         });
         if off {
             let middle = a + (b - a) / 2;
             samples.insert(middle);
-            open.extend([(a, middle), (middle, b)]);
+            if samples.len() > MOST_SAMPLES {
+                return Err(format!("the smooth curves of the animation need more than {MOST_SAMPLES} samples"));
+            }
+            let middle = (middle, at(middle));
+            open.extend([(start, middle.clone()), (middle, end)].into_iter().filter(|(a, b)| b.0 - a.0 > 1));
         }
     }
+    Ok(())
 }
 
 fn outputs_to_vec(o: gltf::animation::util::ReadOutputs<'_>) -> ChannelValues {

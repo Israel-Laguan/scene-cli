@@ -56,12 +56,18 @@ fn raw_tags(doc: &gltf::Document) -> Vec<serde_json::Value> {
 }
 
 fn modules(body: &gltf::Document) -> Result<Option<Manifest>, String> {
-    raw_tags(body).iter().find(|t| !t["modules"].is_null()).map_or(Ok(None), Manifest::from_tag)
+    raw_tags(body).iter().find(|t| t["kind"] == "canonical_humanoid" && !t["modules"].is_null()).map_or(Ok(None), Manifest::from_tag)
 }
 
-/// What a garment leaves open, such as `tail`.
+/// What a garment leaves open, such as `tail`. Only its own tag counts, and not that of a buckle on it.
 fn openings(cloth: &gltf::Document) -> Vec<String> {
-    raw_tags(cloth).iter().flat_map(|t| t["openings"].as_array().into_iter().flatten()).filter_map(|v| Some(v.as_str()?.to_owned())).collect()
+    raw_tags(cloth)
+        .iter()
+        .find(|t| t["kind"] == "garment")
+        .into_iter()
+        .flat_map(|t| t["openings"].as_array().into_iter().flatten())
+        .filter_map(|v| Some(v.as_str()?.to_owned()))
+        .collect()
 }
 
 /// What `garment` is on `body`, or why it does not fit.

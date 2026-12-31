@@ -16,7 +16,7 @@ fn man() -> AssetDef {
 fn woman() -> AssetDef {
     let uri = Path::new(ROOT).join("tests/assets/models/rocketbox/v2/Female_Adult_01.low.glb").display().to_string();
     let mut a: AssetDef = serde_json::from_value(json!({"id":"WOMAN","name":"w","sourceUri":uri})).unwrap();
-    ragatta_capture::character::read_skeleton_tag(&mut a, true);
+    ragatta_capture::character::read_skeleton_tag(&mut a, true).unwrap();
     ragatta_capture::character::profile_asset(&mut a).unwrap();
     a
 }

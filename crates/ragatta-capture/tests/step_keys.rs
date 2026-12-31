@@ -151,3 +151,49 @@ fn smooth_tracks_follow_their_curve_between_the_keys() {
     assert!(worst[2] > 1., "the curves are no straight lines: {worst:?}");
     assert!(found.sample_times_sec.len() < 300, "{} samples", found.sample_times_sec.len());
 }
+
+/// A parent that turns moves the hip on an arc, also if its own turn is almost a straight line. Keys can be far apart, too.
+#[test]
+fn the_root_follows_the_arc_of_a_turning_parent() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = model(dir.path(), "LINEAR");
+    let mut doc: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let hip = doc["skins"][0]["joints"][0].clone();
+    let above = doc["nodes"].as_array().unwrap().iter().position(|n| n["children"].as_array().is_some_and(|c| c.contains(&hip))).unwrap();
+    doc["nodes"][above].as_object_mut().unwrap().retain(|k, _| k == "name" || k == "children");
+    doc["nodes"][hip.as_u64().unwrap() as usize]["translation"] = serde_json::json!([0, 1, 0]);
+    for (end, moves) in [(1f32, true), (172_800., false)] {
+        let to = if moves { [0.2f32.sin(), 0., 0., 0.2f32.cos()] } else { [0., 0., 0., 1.] };
+        let slope: Vec<f32> = to.iter().zip([0., 0., 0., 1.]).map(|(a, b)| (a - b) / end).collect();
+        let keys = [&slope[..], &[0., 0., 0., 1.], &slope, &slope, &to, &slope].concat();
+        let bytes: Vec<u8> = [0., end].iter().chain(&keys).flat_map(|v| v.to_le_bytes()).collect();
+        std::fs::write(dir.path().join("turn.bin"), &bytes).unwrap();
+        let mut doc = doc.clone();
+        let mut add = |list: &str, value: serde_json::Value| {
+            let all = doc[list].as_array_mut().unwrap();
+            all.push(value);
+            all.len() - 1
+        };
+        let buffer = add("buffers", serde_json::json!({"uri": "turn.bin", "byteLength": bytes.len()}));
+        let views = [(0, 8), (8, 96)].map(|(from, long)| add("bufferViews", serde_json::json!({"buffer": buffer, "byteOffset": from, "byteLength": long})));
+        let input =
+            add("accessors", serde_json::json!({"bufferView": views[0], "componentType": 5126, "count": 2, "type": "SCALAR", "min": [0], "max": [end]}));
+        let output = add("accessors", serde_json::json!({"bufferView": views[1], "componentType": 5126, "count": 6, "type": "VEC4"}));
+        doc["animations"] = serde_json::json!([{"samplers": [{"input": input, "output": output, "interpolation": "CUBICSPLINE"}],
+            "channels": [{"sampler": 0, "target": {"node": above, "path": "rotation"}}]}]);
+        std::fs::write(&path, doc.to_string()).unwrap();
+        let clip = import_canonical_clip(&path, "turn", None, None, false, &BTreeMap::new()).unwrap();
+        let root = |t: f32| glam::Vec3::from(clip.sample(t).root_translation_hip_units);
+        if !moves {
+            assert!(clip.sample_times_sec.len() == 2 && root(end / 2.).length() < 1e-6);
+            continue;
+        }
+        // All of it is on one circle around the parent, so three moments give the circle for the others.
+        let (a, b, c) = (root(0.), root(0.5), root(1.));
+        let (u, v) = (b - a, c - a);
+        let n = u.cross(v);
+        let centre = a + (n.cross(u) * v.length_squared() + v.cross(n) * u.length_squared()) / (2. * n.length_squared());
+        let off = (0..=333).map(|i| (root(i as f32 / 333.).distance(centre) - a.distance(centre)).abs()).fold(0., f32::max);
+        assert!(off < 2e-4 && v.length() > 0.2, "{off} with {} samples", clip.sample_times_sec.len());
+    }
+}

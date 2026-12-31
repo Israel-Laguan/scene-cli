@@ -148,6 +148,15 @@ fn trousers_need_an_opening_for_a_tail() {
     let why = fit(&plain).unwrap_err().body["detail"].to_string();
     assert!(why.contains("tail.0") && why.contains("openings"), "{why}");
     assert_eq!(fit(&open).unwrap()["fits"][0]["slot"], "bottom");
+    // An opening of something that hangs on the trousers is none of theirs.
+    let mut m = Model::read(&plain).unwrap();
+    m.doc["nodes"][0]["extras"] = json!({"il_teatrino": {"schema": 1, "kind": "prop", "openings": ["tail"]}});
+    let buckle = m.export("buckle.glb").unwrap().0.write(s.dir.path()).unwrap();
+    assert!(fit(&buckle).unwrap_err().body["detail"].to_string().contains("openings"));
+    // Modules of a later version are refused, also without a plan.
+    let later = dressed(s.dir.path(), &made, |t| t["modules"] = json!({"version": 2}), "later.glb");
+    let e = s.svc.import_asset(req(json!({"path": later, "id": "LATER"}))).unwrap_err();
+    assert!(e.status == 400 && !s.svc.bus.state().library.contains_key("LATER"), "{}", e.body);
 }
 
 /// What the tag says is what the file has, for a reader that only knows glTF.

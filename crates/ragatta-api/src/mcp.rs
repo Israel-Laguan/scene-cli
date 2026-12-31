@@ -323,7 +323,7 @@ impl RagattaMcp {
     }
 
     #[tool(
-        description = "Import a server-local .glb/.gltf (incl. Three.js GLTFExporter output) into the content-addressed library. It is remembered for later runs with the same blob directory. A model with files beside it (textures, buffers) is used where it is, so do not move it. With rig { planId from plan_rig, options }, a derived copy is imported whose tag has the modules, after it was read again and compared with the source; the source is never changed."
+        description = "Import a server-local .glb/.gltf (incl. Three.js GLTFExporter output) into the content-addressed library. It is remembered for later runs with the same blob directory. A model with files beside it (textures, buffers) is used where it is, so do not move it. With rig { plan_id: the planId of plan_rig, options: the same as there }, a derived copy is imported whose tag has the modules, after it was read again and compared with the source; the source is never changed."
     )]
     async fn import_asset(&self, Parameters(r): Parameters<ImportAssetReq>) -> Result<CallToolResult, ErrorData> {
         self.blocking(move |s| s.import_asset(r)).await

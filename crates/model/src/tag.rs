@@ -86,7 +86,7 @@ fn vec3(value: &serde_json::Value, default: [f32; 3]) -> [f32; 3] {
     value.as_array().filter(|a| a.len() == 3).map_or(default, |a| std::array::from_fn(|i| number(&a[i], default[i])))
 }
 
-fn parse_tag(obj: &serde_json::Value) -> Option<IlTeatrinoTag> {
+pub fn parse_tag(obj: &serde_json::Value) -> Option<IlTeatrinoTag> {
     if obj.get("schema").and_then(|v| v.as_u64()) != Some(1) {
         return None;
     }

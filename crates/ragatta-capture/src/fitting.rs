@@ -59,17 +59,6 @@ fn modules(body: &gltf::Document) -> Result<Option<Manifest>, String> {
     raw_tags(body).iter().find(|t| t["kind"] == "canonical_humanoid" && !t["modules"].is_null()).map_or(Ok(None), Manifest::from_tag)
 }
 
-/// What a garment leaves open, such as `tail`. Only its own tag counts, and not that of a buckle on it.
-fn openings(cloth: &gltf::Document) -> Vec<String> {
-    raw_tags(cloth)
-        .iter()
-        .find(|t| t["kind"] == "garment")
-        .into_iter()
-        .flat_map(|t| t["openings"].as_array().into_iter().flatten())
-        .filter_map(|v| Some(v.as_str()?.to_owned()))
-        .collect()
-}
-
 /// What `garment` is on `body`, or why it does not fit.
 pub fn fit(body: &Path, garment: &Path) -> Result<Fit, String> {
     let (body, body_data) = load_gltf_with_buffers(body)?;
@@ -77,18 +66,22 @@ pub fn fit(body: &Path, garment: &Path) -> Result<Fit, String> {
     let (of_body, nodes) = tags(&body);
     let slots = of_body.into_iter().find_map(|t| if let IlTeatrinoTag::CanonicalHumanoid { skeleton, slots, .. } = t { Some((skeleton, slots)) } else { None });
     let (skeleton, slots) = slots.ok_or("the body has no tag that names its slots")?;
-    let worn = tags(&cloth).0.into_iter().find_map(|t| match t {
-        IlTeatrinoTag::Garment { skeleton, slot, variant, hide_body_regions } => Some((skeleton, slot, variant, hide_body_regions)),
+    // What it leaves open, such as `tail`, is in the same tag. That of a buckle on it does not count.
+    let worn = raw_tags(&cloth).into_iter().find_map(|raw| match tag::parse_tag(&raw)? {
+        IlTeatrinoTag::Garment { skeleton, slot, variant, hide_body_regions } => {
+            let openings: Vec<_> = raw["openings"].as_array().into_iter().flatten().filter_map(|v| Some(v.as_str()?.to_owned())).collect();
+            Some((skeleton, slot, variant, hide_body_regions, openings))
+        }
         _ => None,
     });
-    let (made_for, slot, variant, regions) = worn.ok_or("the file has no tag of a garment")?;
+    let (made_for, slot, variant, regions, openings) = worn.ok_or("the file has no tag of a garment")?;
     if made_for != skeleton {
         return Err(format!("it is made for the skeleton `{made_for}`, and the body has `{skeleton}`"));
     }
     if !slots.contains(&slot) {
         return Err(format!("the body has no slot `{slot}`, only {}", if slots.is_empty() { "none".into() } else { slots.join(", ") }));
     }
-    if let Some(why) = modules(&body)?.and_then(|m| m.refuses(&slot, &openings(&cloth))) {
+    if let Some(why) = modules(&body)?.and_then(|m| m.refuses(&slot, &openings)) {
         return Err(why);
     }
     let base: HashMap<_, _> = binds(&body, &body_data)?.into_iter().collect();

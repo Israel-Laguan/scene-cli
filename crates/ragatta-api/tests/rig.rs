@@ -153,6 +153,11 @@ fn trousers_need_an_opening_for_a_tail() {
     m.doc["nodes"][0]["extras"] = json!({"il_teatrino": {"schema": 1, "kind": "prop", "openings": ["tail"]}});
     let buckle = m.export("buckle.glb").unwrap().0.write(s.dir.path()).unwrap();
     assert!(fit(&buckle).unwrap_err().body["detail"].to_string().contains("openings"));
+    // Nor is that of a tag that nobody can read.
+    m.doc["nodes"][0]["extras"] = m.doc["scenes"][0]["extras"].take();
+    m.doc["scenes"][0]["extras"] = json!({"il_teatrino": {"schema": 1, "kind": "garment", "openings": ["tail"]}});
+    let torn = m.export("torn.glb").unwrap().0.write(s.dir.path()).unwrap();
+    assert!(fit(&torn).unwrap_err().body["detail"].to_string().contains("openings"));
     // Modules of a later version are refused, also without a plan.
     let later = dressed(s.dir.path(), &made, |t| t["modules"] = json!({"version": 2}), "later.glb");
     let e = s.svc.import_asset(req(json!({"path": later, "id": "LATER"}))).unwrap_err();

@@ -87,7 +87,7 @@ After an import with a plan, each joint of a chain has a name of its own: `wing.
 | A backpack on `back` where wings start | Turn one of them off |
 | An option for something that is not in the file | Repair the model |
 
-A garment for `bottom` does not fit over a tail, and one for `top` not over wings. `fit_garments` refuses it, unless the tag of the garment has `"openings": ["tail"]` or `"openings": ["wing"]`, or both for a `full` one over both. A thing in a socket is hard and moves with one joint. Cloth that bends is a garment, and needs the joints of the body.
+A garment for `bottom` does not fit over a tail, and one for `top` not over wings. `fit_garments` refuses it, unless the tag of the garment says that it is open there: `"openings": ["tail"]` for `bottom` over a tail, and `"openings": ["wing"]` for `top` over wings. A `full` garment needs one for each of the two that the body has. A thing in a socket is hard and moves with one joint. Cloth that bends is a garment, and needs the joints of the body.
 
 **`repairs`** lists what no option can fix, with the checks that failed, what may be changed, and how far the rest may move. `route` is `mapping`, `attachment` or `manual`.
 

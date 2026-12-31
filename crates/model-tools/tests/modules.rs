@@ -296,8 +296,13 @@ fn a_file_is_not_called_a_humanoid_without_its_controls() {
     let mut m = Model::read(&model(MANNEQUIN)).unwrap();
     let chest = node(&m.doc, "chest");
     m.doc["nodes"][chest]["name"] = json!("lump");
+    // A node says it, too.
+    m.doc["nodes"][chest]["extras"] = json!({"il_teatrino": m.doc["scenes"][0]["extras"]["il_teatrino"].clone()});
     let path = m.export("changed.glb").unwrap().0.write(dir.path()).unwrap();
     let (plan, tag) = made(&path, json!({}));
+    let derived = derive(&path, "made.glb", &Options::default(), &plan.plan_id).unwrap();
+    let report = il_teatrino_model::inspect(&derived.export.files().last().unwrap().1, &|_| None).unwrap();
+    assert!(!report.problems.iter().any(|p| p.code == "invalid_controls"), "{:?}", report.problems);
     assert_eq!((part(&plan, "body").status, &tag["kind"]), (Status::Approximate, &json!("modular_character")));
     assert!(tag["skeleton"].is_null() && Manifest::from_tag(&tag).unwrap().is_some());
 }

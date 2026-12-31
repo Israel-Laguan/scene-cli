@@ -2,13 +2,13 @@
 use crate::Result;
 use crate::array::Array;
 use crate::canonicalize::{self, detect, normalize};
-use crate::document::{Model, index, list};
+use crate::document::{Model, index, list, list_mut};
 use crate::files::{Export, beside};
 use crate::scene::{Clip, Tree, local};
 use glam::{DMat3, DMat4, DVec3, DVec4};
 use il_teatrino_model::modules::{Evidence, Options, Plan, Rest, Stop, Tolerances, plan, plan_id};
 use il_teatrino_model::rig::RigProfile;
-use il_teatrino_model::tag::{CANONICAL_SKELETON_V1, actor_tag};
+use il_teatrino_model::tag::{CANONICAL_SKELETON_V1, actor_tag, tag_value};
 use ragatta_core::CanonicalBone as Bone;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -456,7 +456,18 @@ pub fn derive(path: &Path, name: &str, options: &Options, expected: &str) -> std
         // The source calls itself a humanoid, but others count on controls that it does not have.
         tag["kind"] = json!("modular_character");
         tag.as_object_mut().map(|t| t.remove("skeleton"));
-        export = made.model.export(name)?.0;
+        // A node can say the same, and readers would take its word for it.
+        for node in list_mut(&mut made.model.doc, "nodes") {
+            let own = node["extras"].get("il_teatrino").and_then(|_| tag_value(&node["extras"].to_string()));
+            if own.is_some_and(|t| t["kind"] == "canonical_humanoid") {
+                node["extras"].as_object_mut().map(|e| e.remove("il_teatrino"));
+            }
+        }
+        let (other, report) = made.model.export(name)?;
+        if let Some(p) = report.problems.iter().find(|p| p.code == "invalid_controls") {
+            return Err(Refused::Failed(format!("the export calls itself a humanoid: {}", p.message)));
+        }
+        export = other;
     }
     let find = |wanted: &str| export.files().iter().find(|(n, _)| n == wanted).map(|(_, b)| b.clone()).ok_or_else(|| format!("{wanted} is not in the export"));
     let again = Model::parse(&find(name)?, &find)?;

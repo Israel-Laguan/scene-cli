@@ -15,7 +15,7 @@ use bevy::{
         RenderPlugin,
         render_resource::{PollType, TextureFormat},
         renderer::RenderDevice,
-        view::screenshot::{Screenshot, ScreenshotCaptured},
+        view::screenshot::{Capturing, Screenshot, ScreenshotCaptured},
     },
     time::TimeUpdateStrategy,
     window::ExitCondition,
@@ -54,6 +54,8 @@ use util::{box_color, hex_color, mask_collision, mask_color};
 pub const TIMEOUT: Duration = Duration::from_secs(30);
 // S-004: the first two frames compile pipelines; one settle frame is byte-identical on every cut tested. 0 renders an empty frame.
 const SETTLE_FRAMES: u32 = 1;
+/// More than a picture needs to come back.
+const FRAMES_FOR_A_PICTURE: u32 = 10;
 // A scene with no glTF placement skips the load wait, so its meshes reach the GPU one frame later: 1 settle frame renders only the background.
 const SETTLE_FRAMES_NO_GLTF: u32 = 2;
 // Depth pass: 16-bit grey PNG, value = 1 - distance / DEPTH_FAR_M (near white, far black), linear. Ray distance from the eye, not view-space z.
@@ -322,7 +324,8 @@ impl Studio {
     fn clean_up(&mut self) {
         let world = self.apps.main.world_mut();
         clear_projected(world);
-        let shots: Vec<Entity> = world.query_filtered::<Entity, With<Screenshot>>().iter(world).collect();
+        // One on its way back stays: Bevy marks it when it arrives and then removes it, and panics if it is gone by then.
+        let shots: Vec<Entity> = world.query_filtered::<Entity, (With<Screenshot>, Without<Capturing>)>().iter(world).collect();
         for e in shots {
             world.despawn(e);
         }
@@ -384,8 +387,11 @@ impl Studio {
             });
             *slot.lock().unwrap() = Some(png);
         });
+        // A frame can take longer than the time limit on a slow machine. The picture is only lost if some frames pass without it.
         let asked = Instant::now();
-        while asked.elapsed() < self.timeout {
+        let mut frames = 0;
+        while frames < FRAMES_FOR_A_PICTURE || asked.elapsed() < self.timeout {
+            frames += 1;
             self.update();
             if let Some(result) = captured.lock().unwrap().take() {
                 return result.map_err(RuntimeError::Encode);

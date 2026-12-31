@@ -224,6 +224,10 @@ impl Stage {
             .map(|(i, m)| (i, m, shapes(m)))
             .filter(|(.., s)| !s.is_empty())
             .collect();
+        let uneven = |mesh: &Value| list(mesh, "primitives").iter().map(|p| list(p, "targets").len()).collect::<BTreeSet<_>>().len() > 1;
+        if tree.order.iter().filter_map(|i| index(&doc["nodes"][*i]["mesh"])).any(|m| uneven(&doc["meshes"][m])) {
+            return Err("the parts of a mesh have another number of face shapes".into());
+        }
         names.learn(faces.iter().flat_map(|(.., s)| s).map(String::as_str));
         let by_name = tree.order.iter().rev().filter_map(|i| Some((doc["nodes"][*i]["name"].as_str()?.to_owned(), *i))).collect();
         let mut out = Self {
@@ -283,9 +287,6 @@ impl Stage {
                 (found.len() >= 8).then(|| ((turn_of(&worlds[eye]) * bind).normalize(), found))
             };
             let balls = self.eyes.map(|e| ball(e?));
-            if out.first().is_some_and(|s: &Skin| s.moves.len() != moves.len()) {
-                return Err("the parts of a mesh have another number of face shapes".into());
-            }
             out.push(Skin { rest, moves, balls });
         }
         Ok(out)

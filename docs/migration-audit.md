@@ -240,7 +240,12 @@ Pinned at `6309cab`. Since then its `main` got two commits, #40 and #41, up to `
 
 ## The ten demos
 
-All ten scenes with their 12 scores are played in CI, against every joint, weight and prop that the source's own player gives at 60 checkpoints. [Verification](verification.md#how-close-it-is) has every difference with its reason. The largest are 4.5 mm at a straight elbow, 1.4 mm at a head because of a rounding mistake in the source, and 0.032 of one face weight for the same reason. Pictures were compared by eye, because the source has no reference pictures in its repository.
+All ten scenes with their 12 scores are compared with the source's own player: every joint, weight and prop at 60 checkpoints. [Verification](verification.md#how-close-it-is) has every difference with its reason.
+
+- **In CI,** one avatar and one clip of this repository stand in for all. The largest difference is 4.5 mm, at a straight elbow.
+- **By hand,** with the avatars and clips of the source, because they are a download. The largest are 1.4 mm at a head and 0.032 of one face weight, both because of a rounding mistake in the source.
+
+Pictures were compared by eye, because the source has no reference pictures in its repository.
 
 ## Ragatta
 
@@ -280,7 +285,7 @@ Looked at `f666b62`, read only. All its branches are in `main`; two look unmerge
 | Licences, credits, generators and how to get assets | Proven: `NOTICE`, both licence texts, `tools/generators`, and [the import guide](../tools/import/README.md) with checksums. No download is in Git |
 | Old scenes, saving and failed imports still work | Proven by the test suite, and by equal pictures before and after (#38) |
 | Portable and browser suites | Proven in CI |
-| Ten demos with licensed assets | Proven for joints, weights and props. By eye for pictures |
+| Ten demos with licensed assets | Proven by hand for joints, weights and props. By eye for pictures |
 | Checks on a graphics card | **Missing.** Only software Vulkan was available |
 | Comparison in the live editor | **Missing.** Its player was compared without the editor window |
 | CMU clips `02_01` and `10_01` | **Missing.** The dataset could not be reached. The adapter is tested with made-up data |

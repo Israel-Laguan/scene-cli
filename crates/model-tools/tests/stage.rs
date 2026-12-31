@@ -54,8 +54,11 @@ fn the_tag_of_an_actor_in_another_scene_does_not_count() {
 
 #[test]
 fn every_part_of_a_face_needs_its_shapes() {
-    let mut m = avatar();
-    let face = m.doc["meshes"].as_array().unwrap().iter().position(|m| m["primitives"].as_array().unwrap().len() > 1).unwrap();
-    model_tools::document::remove(&mut m.doc["meshes"][face]["primitives"][1], "targets");
-    assert!(stage(m).err().unwrap().contains("number of face shapes"));
+    // Whichever part it is.
+    for part in [0, 1] {
+        let mut m = avatar();
+        let face = m.doc["meshes"].as_array().unwrap().iter().position(|m| m["primitives"].as_array().unwrap().len() > 1).unwrap();
+        model_tools::document::remove(&mut m.doc["meshes"][face]["primitives"][part], "targets");
+        assert!(stage(m).err().unwrap().contains("number of face shapes"), "{part}");
+    }
 }

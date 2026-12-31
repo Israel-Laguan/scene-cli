@@ -129,3 +129,14 @@ pub(crate) fn materials(a: (&Model, Option<usize>), b: (&Model, Option<usize>)) 
     .map(|(what, _)| what)
     .collect()
 }
+
+#[test]
+fn faces_follow_the_mode_of_a_primitive() {
+    let doc = serde_json::json!({"asset": {"version": "2.0"}, "accessors": [{"type": "VEC3"}]});
+    let model = Model { doc, arrays: vec![crate::array::Array::floats(3, vec![0.; 15])], images: vec![], decoded: vec![], size: 0 };
+    let of = |mode: u64| faces(&model, &serde_json::json!({"attributes": {"POSITION": 0}, "mode": mode})).unwrap();
+    assert_eq!(of(4), [[0, 1, 2]]);
+    assert_eq!(of(5), [[0, 1, 2], [2, 1, 3], [2, 3, 4]]);
+    assert_eq!(of(6), [[0, 1, 2], [0, 2, 3], [0, 3, 4]]);
+    assert_eq!((of(1).len(), of(2).len(), of(3).len(), of(0).len()), (2, 5, 4, 5));
+}

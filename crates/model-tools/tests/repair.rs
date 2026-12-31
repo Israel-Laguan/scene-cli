@@ -307,3 +307,19 @@ fn a_face_shape_belongs_to_its_mesh() {
     let report = compare(with([0., 1.], [0, 1]), attached(with([1., 0.], [0, 1])), &Options::default());
     assert!(report.problems.iter().any(|p| p.contains("start with other weights")), "{:?}", report.problems);
 }
+
+/// A second mesh on top of the first one, also if it looks the same at rest.
+#[test]
+fn a_copy_of_a_mesh_is_new() {
+    for weight in [0., 0.5] {
+        let mut m = attached(rich());
+        let mut node = m.doc["nodes"].as_array().unwrap().iter().find(|n| !n["mesh"].is_null()).unwrap().clone();
+        (node["name"], node["weights"]) = (json!("copy"), json!([weight]));
+        let last = m.doc["nodes"].as_array().unwrap().len();
+        // First in the file, so that nothing depends on the order.
+        list_mut(&mut m.doc, "nodes").push(node);
+        list_mut(&mut m.doc["scenes"][0], "nodes").insert(0, json!(last));
+        let report = compare(rich(), m, &Options::default());
+        assert_eq!(report.problems, ["460 faces are new"], "{weight}");
+    }
+}

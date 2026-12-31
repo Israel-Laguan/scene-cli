@@ -51,3 +51,11 @@ fn the_tag_of_an_actor_in_another_scene_does_not_count() {
     list_mut(&mut m.doc["scenes"][0], "nodes").push(json!(other));
     assert!(stage(m).is_ok());
 }
+
+#[test]
+fn every_part_of_a_face_needs_its_shapes() {
+    let mut m = avatar();
+    let face = m.doc["meshes"].as_array().unwrap().iter().position(|m| m["primitives"].as_array().unwrap().len() > 1).unwrap();
+    model_tools::document::remove(&mut m.doc["meshes"][face]["primitives"][1], "targets");
+    assert!(stage(m).err().unwrap().contains("number of face shapes"));
+}

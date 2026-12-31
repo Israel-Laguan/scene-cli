@@ -334,6 +334,8 @@ struct Candidate {
     corners: Vec<usize>,
     material: Option<usize>,
     face: usize,
+    /// It stands for a face of the source already.
+    used: bool,
 }
 
 /// Where a face is.
@@ -364,20 +366,23 @@ struct Faces {
     fresh: usize,
     /// What is different about materials.
     other: BTreeSet<String>,
-    /// For each node with a mesh, those of the other file where the same face is found. One of them has to move its face shapes alike.
-    nodes: BTreeSet<(usize, Vec<usize>)>,
+    /// Nodes of both files whose meshes share a face, so they have to move their face shapes alike.
+    nodes: BTreeSet<(usize, usize)>,
 }
 
 /// `place` gives each vertex the number of its place, the same one for both files, and `free` says which vertices may change.
-fn compare_faces(a: &Shape, b: &Shape, place: [&[Option<usize>]; 2], free: impl Fn(&Vertex) -> bool) -> Faces {
-    let mut nodes = BTreeSet::new();
+fn compare_faces(a: &Shape, b: &Shape, place: [&[Option<usize>]; 2], free: impl Fn(&Vertex) -> bool) -> Result<Faces> {
+    let mut nodes: BTreeSet<(usize, usize)> = BTreeSet::new();
+    let (mimic_a, mimic_b) = (Mimic::new(a, None)?, Mimic::new(b, None)?);
+    let mut alike = HashMap::new();
+    let name = |s: &Shape, i: usize| s.model.doc["nodes"][i]["name"].clone();
     let mut known: HashMap<Vec<usize>, Vec<Candidate>> = HashMap::new();
     let mut fresh: Vec<_> = b.faces.iter().map(|f| !f.corners.iter().any(|c| free(&b.vertices[*c]))).collect();
     for (face, f) in b.faces.iter().enumerate() {
         match spot(f, place[1]) {
             Spot::Flat => fresh[face] = false,
             Spot::Lost => {}
-            Spot::At(key, corners) => known.entry(key).or_default().push(Candidate { corners, material: f.material, face }),
+            Spot::At(key, corners) => known.entry(key).or_default().push(Candidate { corners, material: f.material, face, used: false }),
         }
     }
     let mut same: HashMap<_, Vec<&'static str>> = HashMap::new();
@@ -389,30 +394,39 @@ fn compare_faces(a: &Shape, b: &Shape, place: [&[Option<usize>]; 2], free: impl 
             Spot::At(key, corners) => (key, corners),
         };
         all += 1;
-        let mut least: Option<Vec<&'static str>> = None;
-        let mut there = BTreeSet::new();
-        for c in known.get(&key).into_iter().flatten() {
+        // Each face stands for one, or a second mesh could hide on top of the first. Of several, the one that is most like it.
+        let mut best = None;
+        for (at, c) in known.get(&key).into_iter().flatten().enumerate() {
             if !corners.iter().zip(&c.corners).all(|(i, j)| painted(&a.vertices[*i], &b.vertices[*j])) {
                 continue;
             }
-            fresh[c.face] = false;
-            there.insert(b.faces[c.face].node);
-            let differs = same.entry((f.material, c.material)).or_insert_with(|| surface::materials((a.model, f.material), (b.model, c.material)));
-            if least.as_ref().is_none_or(|l| differs.len() < l.len()) {
-                least = Some(differs.clone());
+            let differs = same.entry((f.material, c.material)).or_insert_with(|| surface::materials((a.model, f.material), (b.model, c.material))).len();
+            let there = b.faces[c.face].node;
+            let pair = (f.node, there);
+            let weights = *alike.entry(pair).or_insert_with(|| mimic_a.apart(&mimic_b, &[pair].into(), 0.) <= WEIGHT);
+            let rank = (c.used, differs, !weights, !nodes.contains(&pair), name(a, f.node) != name(b, there), at);
+            if best.as_ref().is_none_or(|b| rank < *b) {
+                best = Some(rank);
             }
         }
-        found += usize::from(least.is_some());
-        if !there.is_empty() {
-            nodes.insert((f.node, there.into_iter().collect()));
+        let mut least = None;
+        if let Some(c) = best.and_then(|(.., at)| known.get_mut(&key)?.get_mut(at)) {
+            c.used = true;
+            fresh[c.face] = false;
+            nodes.insert((f.node, b.faces[c.face].node));
+            least = same.get(&(f.material, c.material)).cloned();
         }
+        found += usize::from(least.is_some());
         if let Some(differs) = least.filter(|d| !d.is_empty()) {
             let name = f.material.and_then(|m| a.model.doc["materials"][m]["name"].as_str()).unwrap_or("unnamed");
             other.insert(format!("the material `{name}` has another {}", differs.join(" and another ")));
         }
     }
-    Faces { found: [found, all], fresh: fresh.into_iter().filter(|f| *f).count(), other, nodes }
+    Ok(Faces { found: [found, all], fresh: fresh.into_iter().filter(|f| *f).count(), other, nodes })
 }
+
+/// Of a face shape, from 0 to 1.
+const WEIGHT: f64 = 2e-3;
 
 /// The weights of all face shapes at a moment of a clip, or without one.
 struct Mimic {
@@ -480,15 +494,12 @@ impl Mimic {
     }
 
     /// The largest difference at a moment, for the meshes that belong together.
-    fn apart(&self, other: &Self, nodes: &BTreeSet<(usize, Vec<usize>)>, t: f64) -> f64 {
+    fn apart(&self, other: &Self, nodes: &BTreeSet<(usize, usize)>, t: f64) -> f64 {
         let (a, b, none) = (self.at(t), other.at(t), BTreeMap::new());
         let two = |a: &BTreeMap<&str, f64>, b: &BTreeMap<&str, f64>| {
             a.keys().chain(b.keys()).map(|k| (a.get(k).unwrap_or(&0.) - b.get(k).unwrap_or(&0.)).abs()).fold(0., f64::max)
         };
-        let one = |(node, there): &(usize, Vec<usize>)| {
-            there.iter().map(|n| two(a.get(node).unwrap_or(&none), b.get(n).unwrap_or(&none))).fold(f64::INFINITY, f64::min)
-        };
-        nodes.iter().map(one).fold(0., f64::max)
+        nodes.iter().map(|(i, j)| two(a.get(i).unwrap_or(&none), b.get(j).unwrap_or(&none))).fold(0., f64::max)
     }
 }
 
@@ -590,7 +601,7 @@ pub fn review(source: &Source, repaired: &Source, options: &Options, request: &R
     // Vertices at one place count as one, because programs split them in different ways.
     let first: Vec<_> = a.vertices.iter().map(|v| grid_a.around(v, a.at(v, &rest_a), 1e-6).map(|(i, _)| i).min()).collect();
     let place: Vec<_> = back.iter().map(|i| first[(*i)?]).collect();
-    let faces = compare_faces(&a, &b, [&first, &place], |v| moved.is_empty() && mine(v));
+    let faces = compare_faces(&a, &b, [&first, &place], |v| moved.is_empty() && mine(v))?;
     out.faces = faces.found;
     let [there, all] = faces.found;
     if there < all {
@@ -624,7 +635,7 @@ pub fn review(source: &Source, repaired: &Source, options: &Options, request: &R
         let between = [x.between(&times), y.between(&times)].concat();
         times.extend(between);
         let ending = |m: &Mimic| m.times().fold(0., f64::max);
-        if (ending(&face_a) - ending(&face_b)).abs() > 1e-3 || most_of(&times, |t| face_a.apart(&face_b, &faces.nodes, *t)) > 2e-3 {
+        if (ending(&face_a) - ending(&face_b)).abs() > 1e-3 || most_of(&times, |t| face_a.apart(&face_b, &faces.nodes, *t)) > WEIGHT {
             problems.push(format!("the clip `{}` moves the face in another way", name(clip)));
         }
         // The repaired part follows the body now, so only everything else has to move as before.
@@ -639,7 +650,7 @@ pub fn review(source: &Source, repaired: &Source, options: &Options, request: &R
     if out.animated_vertex_m > animated_vertex_m {
         problems.push(format!("a vertex outside of the module is {:.2} mm away in a clip", out.animated_vertex_m * 1e3));
     }
-    if Mimic::new(&a, None)?.apart(&Mimic::new(&b, None)?, &faces.nodes, 0.) > 2e-3 {
+    if Mimic::new(&a, None)?.apart(&Mimic::new(&b, None)?, &faces.nodes, 0.) > WEIGHT {
         problems.push("the face shapes start with other weights".into());
     }
     problems.extend(looks(&a, &b));

@@ -301,19 +301,23 @@ test('the talk scene of Il Teatrino plays, and a grip of a score is refused', as
   assert.throws(() => actor.play('score', { version: 3, grip: { path: 'a.glb', half: [1, 1, 1], R: [0, 0, 0], position: [0, 1, 0] } }), /use a contact/)
 })
 
-/** A model with another JSON part. */
-function changed([first, ...others]: [string, Uint8Array<ArrayBuffer>][], change: (doc: any) => void): [string, Uint8Array<ArrayBuffer>][] {
+/** A model with another JSON part. `add` puts bytes into its buffer and says where. */
+function changed([first, ...others]: [string, Uint8Array<ArrayBuffer>][], change: (doc: any, add: (bytes: ArrayBufferLike) => number) => void): [string, Uint8Array<ArrayBuffer>][] {
   const [name, data] = first!
   const glb = Buffer.from(data)
   const end = 20 + glb.readUInt32LE(12)
   const doc = JSON.parse(glb.subarray(20, end).toString())
-  change(doc)
+  let bin = Buffer.from(glb.subarray(end + 8))
+  change(doc, bytes => {
+    const at = bin.length
+    bin = Buffer.concat([bin, Buffer.from(bytes)])
+    doc.buffers[0].byteLength = bin.length
+    return at
+  })
   let json = Buffer.from(JSON.stringify(doc))
   json = Buffer.concat([json, Buffer.alloc((4 - json.length % 4) % 4, ' ')])
-  const head = Buffer.from(glb.subarray(0, 20))
-  head.writeUInt32LE(json.length, 12)
-  head.writeUInt32LE(20 + json.length + glb.length - end, 8)
-  return [[name, new Uint8Array(Buffer.concat([head, json, glb.subarray(end)]))], ...others]
+  const words = (...all: number[]) => Buffer.from(new Uint32Array(all).buffer)
+  return [[name, new Uint8Array(Buffer.concat([words(0x46546c67, 2, 28 + json.length + bin.length, json.length, 0x4e4f534a), json, words(bin.length, 0x4e4942), bin]))], ...others]
 }
 const avatarFiles = () => files(rocketbox, readdirSync(dirname(rocketbox)).filter(name => name.endsWith('.ktx2')))
 const open = async (from: [string, Uint8Array<ArrayBuffer>][]) => {
@@ -404,4 +408,54 @@ test('the scene that a file starts with acts, and names without a tag are not en
     doc.scenes[0].nodes.push(doc.nodes.length - 1)
   }))
   assert.equal(skins.can('grip.L').uses, 'fingers')
+})
+
+test('a mesh below another mesh has a face of its own', async () => {
+  const actor = await open(changed(avatarFiles(), (doc, add) => {
+    const parent = doc.nodes.findIndex((n: any) => n.mesh !== undefined)
+    // The same face once more, and a clip that moves only this one.
+    const mesh = doc.meshes.length
+    doc.meshes.push(structuredClone(doc.meshes[doc.nodes[parent].mesh]))
+    // With one primitive, it is a mesh and not a group.
+    doc.meshes[mesh].primitives.length = 1
+    doc.nodes.push({ name: 'mask', mesh })
+    ;(doc.nodes[parent].children ??= []).push(doc.nodes.length - 1)
+    const count = doc.meshes[mesh].primitives[0].targets.length
+    const values = new Float32Array(2 + 2 * count)
+    values.set([0, 1])
+    values[2] = values[2 + count] = .7
+    const start = add(values.buffer)
+    const view = (byteOffset: number, byteLength: number) => doc.bufferViews.push({ buffer: 0, byteOffset: start + byteOffset, byteLength }) - 1
+    const input = doc.accessors.push({ bufferView: view(0, 8), componentType: 5126, count: 2, type: 'SCALAR', min: [0], max: [1] }) - 1
+    const output = doc.accessors.push({ bufferView: view(8, 8 * count), componentType: 5126, count: 2 * count, type: 'SCALAR' }) - 1
+    doc.animations.push({ name: 'mask', samplers: [{ input, output }], channels: [{ sampler: 0, target: { node: doc.nodes.length - 1, path: 'weights' } }] })
+  }))
+  actor.base('mask')
+  actor.update(.5)
+  const first = new Map<boolean, number[]>([[true, []], [false, []]])
+  actor.scene.traverse(o => {
+    if (!('morphTargetInfluences' in o) || !o.morphTargetInfluences) return
+    let above: Object3D | null = o
+    while (above && above.name !== 'mask') above = above.parent
+    first.get(above !== null)!.push((o.morphTargetInfluences as number[])[0]!)
+  })
+  assert.ok(first.get(true)!.length > 0 && first.get(true)!.every(w => Math.abs(w - .7) < 1e-6), `the mask: ${first.get(true)}`)
+  assert.ok(first.get(false)!.length > 0 && first.get(false)!.every(w => w === 0), `the face: ${first.get(false)}`)
+})
+
+test('eyes follow a thing on the head after another layer turned it', async () => {
+  const eyes = async (at: object, targets: Record<string, [number, number, number]>) => {
+    const actor = await avatar()
+    actor.play('score', { version: 3, look: [{ frame: 0, at, head: 1 }] }, { targets, seconds: 0 })
+    const marker = new Object3D()
+    marker.position.set(.3, .1, 1)
+    actor.joint('head')!.add(marker)
+    actor.look(marker, { head: 0, seconds: 0 })
+    actor.update(1)
+    return Object.values(actor.shapes)
+  }
+  const place: [number, number, number] = [2, 1.6, 1]
+  // The same place, once by its name and once by its numbers.
+  const [named, plain] = [await eyes({ object: 'lamp' }, { lamp: place }), await eyes(place, {})]
+  named.forEach((w, i) => assert.ok(Math.abs(w - plain[i]!) < 1e-4, `shape ${i}: ${w} and ${plain[i]}`))
 })

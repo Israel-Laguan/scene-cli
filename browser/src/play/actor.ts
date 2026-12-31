@@ -193,7 +193,8 @@ export class Actor {
     })
     this.#faces = this.#about.faces.map(face => {
       const object = this.#nodes[face.node]
-      return [object, ...object?.children ?? []].filter((o): o is Mesh => o instanceof Mesh && o.morphTargetInfluences?.length === face.shapes.length)
+      // The loader makes a child for every primitive. A child that is a node of the file has a face of its own.
+      return [object, ...object?.children.filter(child => !this.#nodes.includes(child)) ?? []].filter((o): o is Mesh => o instanceof Mesh && o.morphTargetInfluences?.length === face.shapes.length)
     })
     let count = 0
     this.#starts = this.#about.faces.map(face => (count += face.shapes.length) - face.shapes.length)
@@ -482,9 +483,9 @@ export class Actor {
       this.reached = []
       return
     }
-    const act = (pose: Float32Array, weights: Float32Array, see: boolean): Reached[] => {
+    const act = (pose: Float32Array, weights: Float32Array, own: boolean): Reached[] => {
       const layers = played.map(({ name, clock, strength, seed, targets }) =>
-        ({ score: name, seconds: clock.time, weight: strength, seed, seen: see ? Object.fromEntries([...targets].map(([target, place]) => [target, this.#place(place)])) : {} }))
+        ({ score: name, seconds: clock.time, weight: strength, seed, seen: Object.fromEntries([...targets].filter(([, place]) => own || !this.#owns(place)).map(([target, place]) => [target, this.#place(place)])) }))
       return JSON.parse(this.#acting.act(JSON.stringify({ layers, contacts }), pose, weights))
     }
     // Who looks at the own hand looks at it where fingers and contacts bring it.

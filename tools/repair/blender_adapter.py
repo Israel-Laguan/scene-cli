@@ -71,7 +71,11 @@ def picture(path, turned):
     """The model from the front, drawn on the processor. The body leans aside from the joint `turned`, which shows what follows it."""
     rig = armature_of(turned)
     bone = rig.pose.bones[turned]
-    # The clip of the file must not add to the pose, in neither picture.
+    # The clip of the file must not add to the pose, in neither picture. A render plays it again, so it has to go meanwhile.
+    clip = rig.animation_data
+    if clip:
+        played = clip.action, clip.action_slot, clip.use_nla
+        clip.action, clip.use_nla = None, False
     bone.matrix_basis = Matrix()
     bpy.context.view_layer.update()
     rest = bone.matrix.copy()
@@ -99,6 +103,11 @@ def picture(path, turned):
     bpy.ops.render.render(write_still=True)
     for new in (camera, sun):
         bpy.data.objects.remove(new)
+    if clip:
+        action, slot, clip.use_nla = played
+        clip.action = action
+        if slot:
+            clip.action_slot = slot
     bone.matrix_basis = Matrix()
     bpy.context.view_layer.update()
 

@@ -527,11 +527,9 @@ impl Service {
         ragatta_capture::character::read_skeleton_tag(&mut asset, r.kind.is_none()).map_err(ApiError::bad)?;
         asset.attribution = r.attribution;
         ragatta_capture::character::profile_asset(&mut asset).map_err(ApiError::bad)?;
-        // Checked first and remembered before it shows, so that an import that fails leaves nothing behind.
-        let diff = Diff::ImportAsset { asset: asset.clone() };
-        ragatta_core::reconcile(&self.bus.state(), diff.clone()).map_err(DispatchError::from)?;
-        ragatta_capture::rebake::upsert_generated_library(self.blobs.root(), &asset).map_err(|e| ApiError::new(500, "io", e.to_string()))?;
-        self.dispatch(diff)?;
+        // Remembered before it shows, and forgotten again if the scene does not take it, so an import that fails leaves nothing behind.
+        ragatta_capture::rebake::upsert_generated_library_if(self.blobs.root(), &asset, || self.dispatch(Diff::ImportAsset { asset: asset.clone() }))
+            .map_err(|e| ApiError::new(500, "io", e.to_string()))??;
         let mut out = json!({ "asset": asset });
         if let Some((_, about)) = made {
             out["rig"] = about;

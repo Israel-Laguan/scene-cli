@@ -74,11 +74,22 @@ pub fn load_generated_library(blob_dir: &Path) -> Result<Vec<AssetDef>, RebakeEr
 
 /// Remembers a rebaked or imported model, so that the next start has it.
 pub fn upsert_generated_library(blob_dir: &Path, asset: &AssetDef) -> Result<(), RebakeError> {
-    std::fs::create_dir_all(blob_dir).map_err(|e| RebakeError::Storage(e.to_string()))?;
+    upsert_generated_library_if(blob_dir, asset, || Ok::<_, std::convert::Infallible>(())).map(|_| ())
+}
+
+/// Remembers a model if `accept` takes it. Otherwise the list is as it was before, and nobody else writes it meanwhile.
+pub fn upsert_generated_library_if<T, E>(blob_dir: &Path, asset: &AssetDef, accept: impl FnOnce() -> Result<T, E>) -> Result<Result<T, E>, RebakeError> {
+    let storage = |e: std::io::Error| RebakeError::Storage(e.to_string());
+    std::fs::create_dir_all(blob_dir).map_err(storage)?;
     let path = blob_dir.join(GENERATED_MANIFEST_NAME);
     let lock_path = blob_dir.join("generated-library.lock");
-    let lock_file = File::options().create(true).truncate(false).read(true).write(true).open(lock_path).map_err(|e| RebakeError::Storage(e.to_string()))?;
-    fs2::FileExt::lock_exclusive(&lock_file).map_err(|e| RebakeError::Storage(e.to_string()))?;
+    let lock_file = File::options().create(true).truncate(false).read(true).write(true).open(lock_path).map_err(storage)?;
+    fs2::FileExt::lock_exclusive(&lock_file).map_err(storage)?;
+    let before = match std::fs::read(&path) {
+        Ok(bytes) => Some(bytes),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(storage(e)),
+    };
     let mut entries = load_generated_library(blob_dir)?;
     if let Some(existing) = entries.iter_mut().find(|a| a.id == asset.id) {
         *existing = asset.clone();
@@ -87,14 +98,20 @@ pub fn upsert_generated_library(blob_dir: &Path, asset: &AssetDef) -> Result<(),
     }
     let bytes = serde_json::to_vec_pretty(&ragatta_core::LibraryDoc { schema_version: 2, assets: entries, characters: vec![] })
         .map_err(|e| RebakeError::Storage(e.to_string()))?;
-    let temp_id = MANIFEST_TEMP_ID.fetch_add(1, Ordering::Relaxed);
-    let tmp = blob_dir.join(format!("generated-library.{}.{}.tmp", std::process::id(), temp_id));
-    std::fs::write(&tmp, bytes).map_err(|e| RebakeError::Storage(e.to_string()))?;
-    if let Err(error) = std::fs::rename(&tmp, &path) {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(RebakeError::Storage(error.to_string()));
+    let write = |bytes: &[u8]| {
+        let temp_id = MANIFEST_TEMP_ID.fetch_add(1, Ordering::Relaxed);
+        let tmp = blob_dir.join(format!("generated-library.{}.{}.tmp", std::process::id(), temp_id));
+        std::fs::write(&tmp, bytes).and_then(|()| std::fs::rename(&tmp, &path)).inspect_err(|_| _ = std::fs::remove_file(&tmp)).map_err(storage)
+    };
+    write(&bytes)?;
+    let answer = accept();
+    if answer.is_err() {
+        match before {
+            Some(bytes) => write(&bytes)?,
+            None => std::fs::remove_file(&path).map_err(storage)?,
+        }
     }
-    Ok(())
+    Ok(answer)
 }
 
 fn collect_subtree(children_of: &[Vec<usize>], root: usize, out: &mut HashSet<usize>) {
@@ -810,6 +827,20 @@ mod tests {
     use super::*;
     use crate::ingest::asset_from_gltf;
     use std::collections::BTreeMap;
+
+    #[test]
+    fn a_model_that_is_not_accepted_is_not_remembered() {
+        let dir = tempfile::tempdir().unwrap();
+        let asset = |name: &str| -> AssetDef { serde_json::from_value(serde_json::json!({"id": "a", "name": name, "sourceUri": "a.glb"})).unwrap() };
+        let names = || load_generated_library(dir.path()).unwrap().into_iter().map(|a| a.name).collect::<Vec<_>>();
+        assert_eq!(upsert_generated_library_if(dir.path(), &asset("one"), || Err::<(), _>("no")).unwrap(), Err("no"));
+        assert!(names().is_empty() && !dir.path().join(GENERATED_MANIFEST_NAME).exists());
+        upsert_generated_library(dir.path(), &asset("one")).unwrap();
+        // It is there before anybody is asked, and the old one comes back.
+        let answer = upsert_generated_library_if(dir.path(), &asset("two"), || if names() == ["two"] { Err::<(), _>("no") } else { Ok(()) });
+        assert_eq!((answer.unwrap(), names()), (Err("no"), vec!["one".to_owned()]));
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2, "only the list and its lock are left");
+    }
 
     #[test]
     fn rebakes_khronos_rigs_with_valid_ibms_and_cache_hits() {

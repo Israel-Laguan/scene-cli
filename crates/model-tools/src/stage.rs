@@ -156,6 +156,20 @@ fn control(limb: &str, k: usize) -> Option<CanonicalBone> {
     CanonicalBone::from_str_any(chain[k])
 }
 
+/// The bind matrix of every joint of a skin, all of which have to be nodes of the file.
+fn binds(model: &Model, skin: &Value) -> Result<Vec<Mat4>> {
+    let joints = list(skin, "joints");
+    if joints.iter().any(|j| index(j).is_none_or(|j| j >= list(&model.doc, "nodes").len())) {
+        return Err("a skin has a joint that is not there".into());
+    }
+    // Without matrices, the skin was bound where its joints are at the origin.
+    if skin["inverseBindMatrices"].is_null() {
+        return Ok(vec![Mat4::IDENTITY; joints.len()]);
+    }
+    let all = wide(model, &skin["inverseBindMatrices"], 16).filter(|b| b.len() >= joints.len()).ok_or("a skin has damaged bind matrices")?;
+    Ok((0..joints.len()).map(|k| Mat4::from_cols_array(&std::array::from_fn(|c| all.get(k, c) as f32))).collect())
+}
+
 impl Stage {
     /// Reads a model that has the 17 controls, as after `canonicalize` or an import with a plan.
     pub fn new(source: &Source) -> Result<Self> {
@@ -163,7 +177,8 @@ impl Stage {
         let doc = &model.doc;
         let tree = Tree::new(doc)?;
         let raw = |v: &Value| v["extras"].get("il_teatrino").map(|_| v["extras"].to_string());
-        let on_nodes: Vec<_> = list(doc, "nodes").iter().filter_map(raw).collect();
+        // Another scene can have another actor.
+        let on_nodes: Vec<_> = tree.order.iter().filter_map(|i| raw(&doc["nodes"][*i])).collect();
         let tag = actor_tag(raw(&doc["scenes"][0]).as_deref(), on_nodes.iter().map(String::as_str)).map(|(_, _, tag)| tag);
         // Names alone do not say which joints are fingers and eyes.
         let tag = tag.ok_or("the model has no tag of an actor. Turn it into one first")?;
@@ -242,10 +257,11 @@ impl Stage {
         let doc = &model.doc;
         let worlds = self.worlds(&self.rest);
         let skin = index(&doc["nodes"][node]["skin"]).map(|s| &doc["skins"][s]);
+        let binds = skin.map(|s| binds(model, s)).transpose()?;
         let mut out = vec![];
         for primitive in list(&doc["meshes"][mesh], "primitives") {
             let points = |v: &Value| -> Result<Vec<Vec3>> {
-                let a = model.array(v)?;
+                let a = wide(model, v, 3).ok_or("a mesh has damaged vertices")?;
                 Ok((0..a.len()).map(|i| Vec3::new(a.get(i, 0) as f32, a.get(i, 1) as f32, a.get(i, 2) as f32)).collect())
             };
             let rest = points(&primitive["attributes"]["POSITION"])?;
@@ -253,13 +269,15 @@ impl Stage {
                 .iter()
                 .map(|t| if t["POSITION"].is_null() { Ok(vec![Vec3::ZERO; rest.len()]) } else { points(&t["POSITION"]) })
                 .collect::<Result<_>>()?;
+            if moves.iter().any(|m| m.len() != rest.len()) {
+                return Err("a face shape has another number of vertices than its mesh".into());
+            }
             let ball = |eye: usize| -> Option<Ball> {
                 let (skin, a) = (skin?, &primitive["attributes"]);
                 let joint = list(skin, "joints").iter().position(|j| index(j) == Some(eye))?;
-                let bind = model.array(&skin["inverseBindMatrices"]).ok();
-                let bind =
-                    bind.map_or(Quat::IDENTITY, |b| Mat4::from_cols_array(&std::array::from_fn(|c| b.get(joint, c) as f32)).to_scale_rotation_translation().1);
-                let (j, w) = (model.array(&a["JOINTS_0"]).ok()?, model.array(&a["WEIGHTS_0"]).ok()?);
+                let bind = binds.as_ref()?.get(joint)?.to_scale_rotation_translation().1;
+                let four = |key: &str| wide(model, &a[key], 4).filter(|a| a.len() == rest.len());
+                let (j, w) = (four("JOINTS_0")?, four("WEIGHTS_0")?);
                 let only = |v: &usize| (0..4).filter(|c| j.get(*v, *c) as usize == joint).map(|c| w.get(*v, c)).sum::<f64>() > 0.99;
                 let found: Vec<_> = (0..rest.len()).filter(only).map(|v| (v, rest[v])).collect();
                 (found.len() >= 8).then(|| ((turn_of(&worlds[eye]) * bind).normalize(), found))
@@ -320,17 +338,18 @@ impl Stage {
         for &i in &self.tree.order {
             let (Some(mesh), Some(skin)) = (index(&doc["nodes"][i]["mesh"]), index(&doc["nodes"][i]["skin"])) else { continue };
             let skin = &doc["skins"][skin];
-            // Without matrices, the skin was bound where its joints are at the origin.
-            let binds = Some(&skin["inverseBindMatrices"]).filter(|b| !b.is_null());
-            let binds = binds.map(|b| wide(model, b, 16).ok_or("a skin has damaged bind matrices")).transpose()?;
-            let bind = |k: usize| binds.filter(|b| k < b.len()).map_or(Mat4::IDENTITY, |b| Mat4::from_cols_array(&std::array::from_fn(|c| b.get(k, c) as f32)));
-            let joints: Vec<_> = list(skin, "joints").iter().enumerate().map(|(k, j)| moves(index(j)?).map(|(joint, at)| (joint, at * bind(k)))).collect();
+            let bind = binds(model, skin)?;
+            let joints: Vec<_> = list(skin, "joints").iter().enumerate().map(|(k, j)| moves(index(j)?).map(|(joint, at)| (joint, at * bind[k]))).collect();
             if joints.iter().all(Option::is_none) {
                 continue;
             }
             for primitive in list(&doc["meshes"][mesh], "primitives") {
                 let a = &primitive["attributes"];
-                let (at, j, w) = (model.array(&a["POSITION"])?, model.array(&a["JOINTS_0"])?, model.array(&a["WEIGHTS_0"])?);
+                let read = |key: &str, width: usize| wide(model, &a[key], width).ok_or("a mesh has damaged vertices");
+                let (at, j, w) = (read("POSITION", 3)?, read("JOINTS_0", 4)?, read("WEIGHTS_0", 4)?);
+                if j.len() != at.len() || w.len() != at.len() {
+                    return Err("a mesh has parts of different lengths".into());
+                }
                 let first = vertices.len();
                 for v in 0..at.len() {
                     let p = Vec3::new(at.get(v, 0) as f32, at.get(v, 1) as f32, at.get(v, 2) as f32);

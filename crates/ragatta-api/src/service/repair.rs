@@ -5,6 +5,7 @@ use super::*;
 use model_tools::modules::{Source, by_names, inspect};
 use model_tools::repair::{Change, Proposal, Report, propose, review};
 use serde::Serialize;
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
 use std::process::{Child, Command, Stdio};
@@ -36,6 +37,10 @@ struct Running {
     closed: bool,
     /// With the id of the process, while the program runs.
     jobs: BTreeMap<String, Option<u32>>,
+    /// Jobs whose import has begun. It is too late to discard them until that is over.
+    importing: BTreeSet<String>,
+    /// Discarded jobs, which nobody can work on any more, even while their files still go.
+    discarded: BTreeSet<String>,
 }
 
 /// Keeps a job for one call. It is free again when this goes.
@@ -46,7 +51,9 @@ struct Reserved<'a> {
 
 impl Drop for Reserved<'_> {
     fn drop(&mut self) {
-        self.repairs.running.lock().unwrap().jobs.remove(&self.id);
+        let mut running = self.repairs.running.lock().unwrap();
+        running.jobs.remove(&self.id);
+        running.importing.remove(&self.id);
     }
 }
 
@@ -57,12 +64,18 @@ impl Repairs {
         std::mem::take(&mut running.jobs).into_values().flatten().for_each(end);
     }
 
-    fn reserve(&self, id: &str) -> Result<Reserved<'_>, ApiError> {
+    fn reserve(&self, id: &str, import: bool) -> Result<Reserved<'_>, ApiError> {
         let mut running = self.running.lock().unwrap();
+        if running.discarded.contains(id) {
+            return Err(ApiError::new(409, "cancelled", "the repair was discarded"));
+        }
         if running.jobs.contains_key(id) {
             return Err(ApiError::new(409, "running", "this repair runs already"));
         }
         running.jobs.insert(id.into(), None);
+        if import {
+            running.importing.insert(id.into());
+        }
         Ok(Reserved { repairs: self, id: id.into() })
     }
 }
@@ -236,7 +249,7 @@ impl Service {
         let (plan, proposal) = propose(&source, &own, &state.module).map_err(ApiError::bad)?;
         self.allowed(&plan, &proposal, &changes)?;
         // From here on, nobody else changes the files of this job.
-        let reserved = self.repairs.reserve(&r.job_id)?;
+        let reserved = self.repairs.reserve(&r.job_id, false)?;
         let work = folder.join(WORK);
         for old in ["repaired.glb", "before.png", "after.png", "adapter.json", "adapter.log"] {
             match fs::remove_file(work.join(old)) {
@@ -352,8 +365,15 @@ impl Service {
         match r.action.as_str() {
             "discard" => {
                 let folder = self.job_folder(&r.job_id)?;
-                if let Some(Some(pid)) = self.repairs.running.lock().unwrap().jobs.remove(&r.job_id) {
-                    end(pid);
+                {
+                    let mut running = self.repairs.running.lock().unwrap();
+                    if running.importing.contains(&r.job_id) {
+                        return Err(ApiError::new(409, "running", "this repair is being imported"));
+                    }
+                    running.discarded.insert(r.job_id.clone());
+                    if let Some(Some(pid)) = running.jobs.remove(&r.job_id) {
+                        end(pid);
+                    }
                 }
                 // The program can still be writing its last file.
                 let gone = (0..50).any(|_| {
@@ -371,7 +391,7 @@ impl Service {
             }
             "import" => {
                 self.job_folder(&r.job_id)?;
-                let _reserved = self.repairs.reserve(&r.job_id)?;
+                let _reserved = self.repairs.reserve(&r.job_id, true)?;
                 let (folder, state) = self.job(&r.job_id)?;
                 let (sha256, code) = state.made.as_ref().ok_or_else(|| ApiError::new(409, "notReady", "no run of this repair has passed yet"))?;
                 if r.code.as_ref() != Some(code) {

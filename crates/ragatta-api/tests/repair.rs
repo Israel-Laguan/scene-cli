@@ -95,6 +95,28 @@ fn a_loose_wing_is_attached_reviewed_and_only_then_imported() {
 }
 
 #[test]
+fn a_repair_is_either_imported_or_discarded() {
+    let s = Stage::new("good", "winged_loose", 60.);
+    let job = s.start("wing.L.0").unwrap();
+    let run = s.run(&job, &job["proposal"]["changes"]).unwrap();
+    // Whoever has this lock keeps the import from being remembered.
+    let lock = std::fs::File::create(s.dir.path().join("blobs/generated-library.lock")).unwrap();
+    lock.lock().unwrap();
+    std::thread::scope(|scope| {
+        let import = scope.spawn(|| s.finish(&job, "import", &run["code"]));
+        // The import makes a file for the character last, before it wants the lock.
+        let waits = || std::fs::read_dir(s.dir.path().join("blobs/characters")).is_ok_and(|d| d.count() > 0);
+        assert!((0..500).any(|_| waits() || (std::thread::sleep(Duration::from_millis(20)), false).1));
+        assert_eq!(s.finish(&job, "discard", &Value::Null).unwrap_err().body["error"], "running");
+        assert!(!s.svc.bus.state().library.contains_key("FIXED"));
+        lock.unlock().unwrap();
+        import.join().unwrap().unwrap();
+    });
+    assert!(s.svc.bus.state().library.contains_key("FIXED"));
+    s.finish(&job, "discard", &Value::Null).unwrap();
+}
+
+#[test]
 fn a_model_without_faults_never_gets_to_a_repair_program() {
     let s = Stage::new("crash", "winged", 60.);
     assert_eq!(s.start("wing.L.0").unwrap_err().body["error"], "nothingToRepair");

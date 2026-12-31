@@ -249,3 +249,61 @@ fn a_part_can_hang_on_a_control() {
     b.arrays[binds] = Array::floats(16, all);
     assert!(check(&b).passed, "{:?}", check(&b).problems);
 }
+
+/// Between two keys, a straight line and a smooth curve meet in the middle.
+#[test]
+fn another_curve_between_the_same_keys_is_noticed() {
+    let smooth = |m: &mut Model, channel: usize| {
+        let sampler = index(&m.doc["animations"][0]["channels"][channel]["sampler"]).unwrap();
+        let output = m.doc["animations"][0]["samplers"][sampler]["output"].clone();
+        let old = m.array(&output).unwrap().clone();
+        let flat = vec![0.; old.width];
+        let row = |k: usize| old.to_floats()[k * old.width..(k + 1) * old.width].to_vec();
+        let values = (0..old.len()).flat_map(|k| [flat.clone(), row(k), flat.clone()].concat()).collect();
+        let made = m.push(if old.width == 1 { "SCALAR" } else { "VEC4" }, Array::floats(old.width, values));
+        let sampler = &mut m.doc["animations"][0]["samplers"][sampler];
+        (sampler["output"], sampler["interpolation"]) = (json!(made), json!("CUBICSPLINE"));
+    };
+    let face = rich().doc["animations"][0]["channels"].as_array().unwrap().len() - 1;
+    for (channel, says) in [(0, "mm away in a clip"), (face, "moves the face in another way")] {
+        let mut m = attached(rich());
+        smooth(&mut m, channel);
+        let report = compare(rich(), m, &Options::default());
+        assert!(report.problems.iter().any(|p| p.contains(says)), "{says}: {:?}", report.problems);
+    }
+}
+
+/// Two meshes have a shape of the same name, and only one of them smiles.
+#[test]
+fn a_face_shape_belongs_to_its_mesh() {
+    let with = |weights: [f64; 2], order: [usize; 2]| {
+        let mut m = rich();
+        // The clip would move the first one.
+        list_mut(&mut m.doc["animations"][0], "channels").pop();
+        let mesh = m.doc["meshes"][0].clone();
+        let node = m.doc["nodes"].as_array().unwrap().iter().find(|n| !n["mesh"].is_null()).unwrap().clone();
+        let place = mesh["primitives"][0]["attributes"]["POSITION"].clone();
+        let mut there = m.array(&place).unwrap().to_floats();
+        there.iter_mut().step_by(3).for_each(|x| *x += 5.);
+        let there = m.push("VEC3", Array::floats(3, there));
+        let mut second = mesh.clone();
+        second["primitives"][0]["attributes"]["POSITION"] = json!(there);
+        m.doc["meshes"] = json!([mesh, second]);
+        for (k, w) in weights.iter().enumerate() {
+            m.doc["meshes"][k]["weights"] = json!([w]);
+        }
+        let at = m.doc["nodes"].as_array().unwrap().iter().position(|n| !n["mesh"].is_null()).unwrap();
+        m.doc["nodes"][at]["mesh"] = json!(order[0]);
+        let mut other = node;
+        (other["mesh"], other["name"]) = (json!(order[1]), json!("second"));
+        list_mut(&mut m.doc, "nodes").push(other);
+        let last = m.doc["nodes"].as_array().unwrap().len() - 1;
+        list_mut(&mut m.doc["scenes"][0], "nodes").push(json!(last));
+        m
+    };
+    // The nodes can be in another order.
+    let report = compare(with([0., 1.], [0, 1]), attached(with([0., 1.], [1, 0])), &Options::default());
+    assert!(report.passed, "{:?}", report.problems);
+    let report = compare(with([0., 1.], [0, 1]), attached(with([1., 0.], [0, 1])), &Options::default());
+    assert!(report.problems.iter().any(|p| p.contains("start with other weights")), "{:?}", report.problems);
+}

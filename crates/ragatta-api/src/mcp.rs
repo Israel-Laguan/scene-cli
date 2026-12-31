@@ -329,6 +329,13 @@ impl RagattaMcp {
         self.blocking(move |s| s.inspect_asset(r)).await
     }
 
+    #[tool(
+        description = "Report what a model file has and can do (asset_id or path): kind, verified capabilities, problems with a way to fix each, the same text as the `inspect` command, which of the 17 shared controls an asset binds, and for a generated body the files beside it: other qualities, garments, hair, props and skins. full=true adds every mesh, joint, shape and channel. Changes nothing."
+    )]
+    async fn inspect_model(&self, Parameters(r): Parameters<InspectModelReq>) -> Result<CallToolResult, ErrorData> {
+        self.blocking(move |s| s.inspect_model(r)).await
+    }
+
     #[tool(description = "Return the active SceneDoc, active cut, Photo-Mode camera, render pass and effective placements and lights.")]
     async fn get_scene(&self) -> Result<CallToolResult, ErrorData> {
         out(self.svc.get_scene())
@@ -372,6 +379,20 @@ impl RagattaMcp {
     )]
     async fn update_placement(&self, Parameters(r): Parameters<UpdatePlacementTool>) -> Result<CallToolResult, ErrorData> {
         out(self.svc.update_placement(r.id, r.update))
+    }
+
+    #[tool(
+        description = "Change the silent acting of one actor (placement_id) as one undo step, all edits or none. With cut_id, only what this cut shows. edits is a list of {op, ...}: key {channel, frame, weight}, remove_key {channel | 'look' | 'gestures.L' | 'gestures.R', frame}, expressions {mix: {happy: 0.6}, frame, ease?}, look {at, frame, head?, ease?, follow?}, eye_limits {inward?, outward?, up?, down?, converge?}, gesture {side: left|right|both, gesture, frame, weight?, ease?}, bend_finger {side, finger, base?, middle?, tip?, spread?, oppose?}, bend_wrist {side, flexion?, deviation?, twist?}, add_prop {prop}, pick_up {side, frame}, hold {side, frame, frames?, lift?}, reposition {frame, position, rotation?, frames?}, release {side, frame, frames?}, handoff {frame, overlap?, lift?}, reset {region?: face|eyes|left_hand|right_hand|grip}. Frames are those of the score, 30 a second, or with cut_frames=true those of the cut. pick_up, hold and handoff also take approach, strength and point; they need the renderer, because the prop is taken where that frame shows it. copy_from starts with the score of another actor. Returns the new score, and scoreNotPlayed for what the model lacks."
+    )]
+    async fn edit_score(&self, Parameters(r): Parameters<EditScoreReq>) -> Result<CallToolResult, ErrorData> {
+        self.blocking(move |s| s.edit_score(r)).await
+    }
+
+    #[tool(
+        description = "Read the silent acting of one actor (placement_id), as a cut shows it with cut_id, and what it does at a frame: tracks, speech, the look, for each hand its gesture, bends, hold and grip phase, and who carries the prop. With a prop, also where it is, how far each hand misses it, and grip problems. from says whether the cut or the scene has the score. Changes nothing."
+    )]
+    async fn inspect_score(&self, Parameters(r): Parameters<InspectScoreReq>) -> Result<CallToolResult, ErrorData> {
+        self.blocking(move |s| s.inspect_score(r)).await
     }
 
     #[tool(
@@ -439,6 +460,13 @@ impl RagattaMcp {
         out(self.svc.set_camera(r))
     }
 
+    #[tool(
+        description = "Finish the pbr and cel pictures of the scene with depth of field, bloom, vignette and colour fringes, or not with null. post_process {preset? ('none' | 'portrait' | 'cinematic' | 'action' | 'stylized'), apertureFStops? (0 is off), focusM? (default: the camera's target), bloom?, vignette?, vignetteSmoothness?, chromaticAberration?}: a value replaces that of the preset. change_cut with postProcess gives one cut its own. Undoable."
+    )]
+    async fn set_post_process(&self, Parameters(r): Parameters<SetPostProcessReq>) -> Result<CallToolResult, ErrorData> {
+        out(self.svc.set_post_process(r))
+    }
+
     #[tool(description = "Jump to a Cut's start or end anchor (camera, placement and light overrides).")]
     async fn switch_cut(&self, Parameters(r): Parameters<CutTool>) -> Result<CallToolResult, ErrorData> {
         out(self.svc.switch_cut(r.id, CutAnchorReq { anchor: r.anchor }))
@@ -485,7 +513,7 @@ impl RagattaMcp {
     }
 
     #[tool(
-        description = "Change several settings of one cut as one undo step; one wrong value changes nothing. changes has the JSON form of a cut with only what changes: {name?, durationFrames?, deterministicSeed?, zoom? ('focal' | 'angle': what stays even while the lens zooms), notes?, labels?, beats?, start?, end?, both?}. An anchor (both stands for start and end) has camera {pos?, target?, rollDeg?, focalLengthMm? | verticalFovDeg?, sensorHeightMm?}, placements {id or unique name: {visible?, transform? (partial), poseOrAnim?, animTimeSec?, sockets?, lookAt?, aimAt?, contacts?, morphWeights?, score?, poseVariation?, materialOverrides?, assemblyChoices?}} and lights {id: {intensity?, colorHex?}}. null takes a value from the scene again (set_cut_override can say 'no lookAt here'). expect is the fingerprint of inspect_cut, and the change is refused if the cut shows something else by now. Returns inspect_cut."
+        description = "Change several settings of one cut as one undo step; one wrong value changes nothing. changes has the JSON form of a cut with only what changes: {name?, durationFrames?, deterministicSeed?, zoom? ('focal' | 'angle': what stays even while the lens zooms), postProcess? (see set_post_process), notes?, labels?, beats?, start?, end?, both?}. An anchor (both stands for start and end) has camera {pos?, target?, rollDeg?, focalLengthMm? | verticalFovDeg?, sensorHeightMm?}, placements {id or unique name: {visible?, transform? (partial), poseOrAnim?, animTimeSec?, sockets?, lookAt?, aimAt?, contacts?, morphWeights?, score?, poseVariation?, materialOverrides?, assemblyChoices?}} and lights {id: {intensity?, colorHex?}}. null takes a value from the scene again (set_cut_override can say 'no lookAt here'). expect is the fingerprint of inspect_cut, and the change is refused if the cut shows something else by now. Returns inspect_cut."
     )]
     async fn change_cut(&self, Parameters(r): Parameters<ChangeCutTool>) -> Result<CallToolResult, ErrorData> {
         self.blocking(move |s| s.change_cut(r.id, r.req)).await
@@ -776,7 +804,7 @@ impl RagattaMcp {
     }
 
     #[tool(
-        description = "Evaluate cut_id at anchor (start by default, or end) or frame without switching cuts. Pass: pbr|cel|depth|mask. take=true keeps everything that the cut shows as a numbered take with this photo (returned as take); its file is always a new one, by default in takes/. Returns cutId, frame, PNG metadata, dependency and path warnings and a preview up to 512 px unless path_only=true."
+        description = "Evaluate cut_id at anchor (start by default, or end) or frame without switching cuts. Pass: pbr|cel|depth|mask. take=true keeps everything that the cut shows as a numbered take with this photo (returned as take); its file is always a new one, by default in takes/. set=true writes the pbr picture with depth, semantic IDs and cel beside it and a record of all four (returned as set), all or nothing, by default in sets/; replace=true lets it replace an earlier set. Returns cutId, frame, PNG metadata, dependency and path warnings and a preview up to 512 px unless path_only=true."
     )]
     async fn capture_still(&self, Parameters(r): Parameters<CaptureTool<CaptureStillReq>>) -> Result<CallToolResult, ErrorData> {
         self.capture(Shot::Still(r.request), r.path_only).await
@@ -794,6 +822,20 @@ impl RagattaMcp {
     )]
     async fn render_sequence(&self, Parameters(r): Parameters<RenderSequenceReq>) -> Result<CallToolResult, ErrorData> {
         self.blocking(move |s| s.render_sequence(r)).await
+    }
+
+    #[tool(
+        description = "Move pictures of the open scene that nothing uses to `.trash` in the output directory: photos and sets that no take has, and recorded sequences that a newer one replaces. The first call lists them with a code and changes nothing, and the call with `confirm` moves them. Nothing is deleted, but undo does not bring them back. In doubt a file counts as used."
+    )]
+    async fn clean_files(&self, Parameters(r): Parameters<CleanFilesReq>) -> Result<CallToolResult, ErrorData> {
+        self.blocking(move |s| s.clean_files(r)).await
+    }
+
+    #[tool(
+        description = "Delete what clean_files moved to `.trash` in the output directory, for good. The first call lists it with a code, and the call with `confirm` deletes it. What a take, a scene file or an .otio file names again stays."
+    )]
+    async fn empty_trash(&self, Parameters(r): Parameters<EmptyTrashReq>) -> Result<CallToolResult, ErrorData> {
+        self.blocking(move |s| s.empty_trash(r)).await
     }
 
     #[tool(description = "Live Linux telemetry: ram_used_mb, ram_available_mb, psi_memory_avg10, vram_used_mb, pressure_level.")]

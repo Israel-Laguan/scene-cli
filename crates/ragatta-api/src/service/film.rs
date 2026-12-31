@@ -65,6 +65,9 @@ pub struct ExportOtioReq {
 #[serde(rename_all = "camelCase")]
 pub(super) struct Record {
     pub cut_id: String,
+    /// The scene of the cut. Records from before do not have it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scene_id: Option<String>,
     pub print: String,
     pub pass: RenderPassMode,
     pub fps: u32,
@@ -84,12 +87,59 @@ impl Record {
     pub fn frame_file(cut: &str, frame: u32, pass: RenderPassMode) -> String {
         format!("{cut}-{frame:0width$}-{}.png", pass.tag(), width = otio::DIGITS)
     }
+    /// The one with the same name in this folder. If it does not say its scene, it is that of this one.
+    fn there(&self, dir: &Path) -> Option<Self> {
+        let mut there = self.as_written(dir)?;
+        there.scene_id = there.scene_id.or_else(|| self.scene_id.clone());
+        Some(there)
+    }
+    fn as_written(&self, dir: &Path) -> Option<Self> {
+        serde_json::from_slice(&std::fs::read(dir.join(Self::file(&self.cut_id, self.pass))).ok()?).ok()
+    }
     /// The one in this folder with its frames, or this new one if that shows something else.
     pub fn open(self, dir: &Path) -> Self {
-        let old = std::fs::read(dir.join(Self::file(&self.cut_id, self.pass))).ok().and_then(|b| serde_json::from_slice::<Self>(&b).ok());
-        let Some(mut old) = old else { return self };
+        let Some(mut old) = self.there(dir) else { return self };
         let frames = std::mem::take(&mut old.frames);
         if old == self { Self { frames, ..self } } else { self }
+    }
+    /// Whether the record in this folder is about the same as this one. Its frames do not count.
+    pub fn is_in(&self, dir: &Path) -> bool {
+        self.there(dir).is_some_and(|t| Self { frames: BTreeMap::new(), ..t } == Self { frames: BTreeMap::new(), ..self.clone() })
+    }
+    /// Takes frames that are about to change out of the records in this folder, so that they never describe other pictures. Returns the
+    /// records as they were. Either all of them change or none.
+    pub fn withdraw(dir: &Path, cut: &str, passes: &[RenderPassMode], frames: &std::ops::RangeInclusive<u32>) -> Result<Vec<Self>, ApiError> {
+        let (mut before, mut ready) = (vec![], vec![]);
+        for &pass in passes {
+            let path = dir.join(Self::file(cut, pass));
+            let Some(old) = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice::<Self>(&b).ok()) else { continue };
+            let mut new = old.clone();
+            new.frames.retain(|f, _| !frames.contains(f));
+            if new != old {
+                ready.push([&new, &old].map(|r| file::Prepared::again(&path, &r.bytes()?)));
+            }
+            before.push(old);
+        }
+        let ready = ready.into_iter().map(|[new, old]| Ok([new?, old?])).collect::<Result<_, ApiError>>()?;
+        file::commit_all(ready)?;
+        Ok(before)
+    }
+    /// Leaves out frames whose files somebody changed since.
+    pub fn keep_true(&mut self, dir: &Path) {
+        let (cut, pass) = (&self.cut_id, self.pass);
+        self.frames.retain(|f, sum| std::fs::read(dir.join(Self::frame_file(cut, *f, pass))).is_ok_and(|b| ragatta_capture::blob::sha256_hex(&b) == *sum));
+    }
+    /// The record in this folder with the frames that are still true, if it is about something else and has any.
+    pub fn another(&self, dir: &Path) -> Option<Self> {
+        let mut there = self.as_written(dir)?;
+        there.keep_true(dir);
+        (!there.frames.is_empty() && !self.is_in(dir)).then_some(there)
+    }
+    pub fn write(&self, path: &Path) -> Result<(), ApiError> {
+        file::replace(path, &self.bytes()?)
+    }
+    fn bytes(&self) -> Result<Vec<u8>, ApiError> {
+        serde_json::to_vec_pretty(self).map_err(|e| ApiError::new(500, "internal", e.to_string()))
     }
 }
 
@@ -361,7 +411,14 @@ impl Service {
     pub(super) fn free_name(&self, dir: &str, name: &str, ending: &str) -> Result<PathBuf, ApiError> {
         let clean: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || "-_".contains(c) { c } else { '_' }).collect();
         let parent = self.output_directory(Path::new(dir))?;
-        let free = (1..100_000).map(|n| format!("{clean}-{n}.{ending}")).find(|f| parent.join(f).symlink_metadata().is_err());
+        // One that is in the trash can still be named by a take that undo brings back.
+        let trashed = self.trashed(Path::new(dir))?;
+        // A picture can come with others and a record, whose names are its own.
+        let ends = publish::PARTS.iter().map(|p| p.1).chain([".sample.json", ".publish.json"]).skip(if ending == "png" { 0 } else { usize::MAX });
+        let ends: Vec<_> = std::iter::once("").chain(ends).collect();
+        let taken =
+            |f: &String| ends.iter().map(|end| format!("{f}{end}")).any(|f| parent.join(&f).symlink_metadata().is_ok() || trashed.contains(&f.to_lowercase()));
+        let free = (1..100_000).map(|n| format!("{clean}-{n}.{ending}")).find(|f| !taken(f));
         Ok(Path::new(dir).join(free.ok_or_else(|| ApiError::new(409, "exists", "there is no free name left"))?))
     }
 

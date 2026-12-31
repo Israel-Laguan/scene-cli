@@ -7,6 +7,7 @@ use glam::{EulerRot, Quat, Vec3};
 use serde_json::Value;
 use std::f32::consts::PI;
 
+pub mod edit;
 mod plan;
 
 pub use plan::{Bar, Carrier, Plan};

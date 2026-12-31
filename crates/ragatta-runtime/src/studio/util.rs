@@ -1,8 +1,8 @@
 //! Pure helpers for `Studio`: colours, rotations, hierarchy walks and material-slot values.
 
 use crate::RuntimeError;
-use crate::blob::sha256_hex;
 use bevy::asset::{LoadState, RenderAssetUsages};
+use ragatta_capture::frame::mask_rgb;
 
 use bevy::image::{ImageAddressMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor};
 use bevy::prelude::*;
@@ -14,6 +14,8 @@ use std::collections::{BTreeMap, HashMap};
 pub(super) enum SlotValue {
     Color(Color),
     Texture(Handle<Image>),
+    /// None takes away what the asset says.
+    Sheen(Option<ragatta_core::post::Sheen>),
 }
 
 /// Asset-server path for a texture file: relative paths resolve against the current directory,
@@ -61,7 +63,9 @@ pub(super) fn slot_values<'a>(
 ) -> Result<BTreeMap<String, SlotValue>, RuntimeError> {
     slots
         .map(|(slot, v)| {
-            let value = if v.starts_with('#') {
+            let value = if ragatta_core::post::sheen_slot(slot).is_some() {
+                SlotValue::Sheen(ragatta_core::post::sheen(v).map_err(RuntimeError::Asset)?)
+            } else if v.starts_with('#') {
                 SlotValue::Color(hex_color(v).ok_or_else(|| RuntimeError::Asset(format!("material slot `{slot}`: invalid colour `{v}`")))?)
             } else {
                 SlotValue::Texture(texture(&texture_asset_path(v)))
@@ -84,13 +88,6 @@ pub(super) fn box_color(asset: &AssetDef, p: &Placement) -> Result<Option<Color>
 
 pub(super) fn hex_color(s: &str) -> Option<Color> {
     Srgba::hex(s.trim_start_matches('#')).ok().map(Color::Srgba)
-}
-
-/// Stable per-placement colour for the semantic mask pass.
-pub(super) fn mask_rgb(id: &str) -> [u8; 3] {
-    let h = sha256_hex(id.as_bytes());
-    let b = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).unwrap_or(0) | 0x40;
-    [b(0), b(2), b(4)]
 }
 
 /// The first two ids whose mask colours are equal: their pixel counts would merge.

@@ -7,7 +7,7 @@ use crate::diff::ReconcileError;
 use crate::model::*;
 use serde_json::{Map, Value, json};
 
-const WHOLE: [&str; 7] = ["name", "durationFrames", "deterministicSeed", "zoom", "notes", "labels", "beats"];
+const WHOLE: [&str; 8] = ["name", "durationFrames", "deterministicSeed", "zoom", "postProcess", "notes", "labels", "beats"];
 const CAMERA: [&str; 5] = ["pos", "target", "rollDeg", "focalLengthMm", "sensorHeightMm"];
 const LIGHT: [&str; 2] = ["intensity", "colorHex"];
 const PLACEMENT: [&str; 13] = [
@@ -150,7 +150,7 @@ pub fn change(scene: &SceneDoc, cut: &CutDef, changes: &Value) -> Result<CutDef,
             "id" | "order" => return bad(format!("`{name}` is not changed here: a cut keeps its id, and move_cut changes the order")),
             _ => {
                 known(name, &WHOLE, "cut")?;
-                if value.is_null() && !["zoom", "notes", "labels", "beats"].contains(&name.as_str()) {
+                if value.is_null() && !["zoom", "postProcess", "notes", "labels", "beats"].contains(&name.as_str()) {
                     return bad(format!("cut: `{name}` cannot be null"));
                 }
                 put(&mut out, name, given(value));
@@ -294,8 +294,11 @@ pub fn spread(scene: &SceneDoc, from: &CutDef, settings: &Value, to: &[&CutDef])
                 Place::Whole(name) => {
                     let new = source.get(name).cloned();
                     if out.get(name) != new.as_ref() {
-                        let old = out[name].clone();
-                        let shown = new.clone().unwrap_or_default();
+                        // The one setting of a whole cut that a scene can have as well.
+                        let of_scene = name == "postProcess";
+                        let base = if of_scene { json!(scene.post_process) } else { Value::Null };
+                        let old = out.get(name).unwrap_or(&base).clone();
+                        let shown = new.clone().unwrap_or(base);
                         rows.push(Row {
                             cut_id: cut.id.clone(),
                             placement_id: None,
@@ -303,8 +306,8 @@ pub fn spread(scene: &SceneDoc, from: &CutDef, settings: &Value, to: &[&CutDef])
                             anchor: None,
                             setting: name.clone(),
                             old,
+                            from_the_scene: of_scene && new.is_none(),
                             new: shown,
-                            from_the_scene: false,
                         });
                         put(&mut out, name, new);
                     }

@@ -44,7 +44,7 @@ impl Service {
             for placement in scene.placements.values() {
                 let in_cuts = scene.cuts.iter().flat_map(|c| [&c.start, &c.end]).filter_map(|a| a.placements.get(&placement.id)?.material_overrides.as_ref());
                 let textures: std::collections::BTreeSet<_> = in_cuts.chain([&placement.material_overrides]).flatten().collect();
-                for (slot, path) in textures.into_iter().filter(|(_, value)| !value.starts_with('#')) {
+                for (slot, path) in textures.into_iter().filter(|(slot, value)| ragatta_core::post::slot_file((slot, value)).is_some()) {
                     unresolved.push(json!({
                         "assetId": placement.asset_id,
                         "placementId": placement.id,
@@ -63,10 +63,10 @@ impl Service {
                 // The scene's assembly wins; the bundle's library carries it, so the scene file drops its copy below.
                 portable.assembly = scene.assembly(asset).cloned();
                 let variant_textures = portable.assembly.iter().flat_map(|a| a.materials.iter()).flat_map(|(slot, v)| v.values().map(move |path| (slot, path)));
-                for (slot, path) in variant_textures.filter(|(_, path)| !path.starts_with('#')) {
+                for (slot, path) in variant_textures.filter(|(slot, path)| ragatta_core::post::slot_file((slot, path)).is_some()) {
                     unresolved.push(json!({"assetId": asset.id, "slot": slot, "reason": "externalMaterialTexture", "path": path}));
                 }
-                for (slot, path) in asset.material_slots.iter().filter(|(_, value)| !value.starts_with('#')) {
+                for (slot, path) in asset.material_slots.iter().filter(|(slot, value)| ragatta_core::post::slot_file((slot, value)).is_some()) {
                     unresolved.push(json!({
                         "assetId": asset.id,
                         "slot": slot,

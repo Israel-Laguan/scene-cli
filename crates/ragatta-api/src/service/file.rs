@@ -60,20 +60,58 @@ fn revision(path: &Path) -> Result<Option<String>, ApiError> {
 
 /// Writes beside the target and renames, so an interrupted save leaves the old file.
 fn write(path: &Path, bytes: &[u8], replace: bool) -> Result<(), ApiError> {
-    let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    let mut file = tempfile::NamedTempFile::new_in(dir).map_err(|e| io(path, e))?;
-    file.write_all(bytes).and_then(|()| file.as_file().sync_all()).map_err(|e| io(path, e))?;
-    // Temporary files are private; a scene keeps its own permissions, or gets those of any new file.
-    let permissions =
-        if replace { std::fs::metadata(path).map_err(|e| io(path, e))?.permissions() } else { std::os::unix::fs::PermissionsExt::from_mode(0o644) };
-    file.as_file().set_permissions(permissions).map_err(|e| io(path, e))?;
-    if replace { file.persist(path) } else { file.persist_noclobber(path) }.map(|_| ()).map_err(|e| {
-        if e.error.kind() == std::io::ErrorKind::AlreadyExists {
-            ApiError::new(409, "exists", format!("{} exists; load it to edit it, or save under another name", path.display()))
-        } else {
-            io(path, e.error)
+    Prepared::new(path, bytes, replace)?.commit()
+}
+
+/// A file that is written completely, but not yet in its place. Without `commit`, it goes away again.
+pub(super) struct Prepared {
+    path: PathBuf,
+    file: tempfile::NamedTempFile,
+    replace: bool,
+}
+
+impl Prepared {
+    /// For a file of ours that is there.
+    pub fn again(path: &Path, bytes: &[u8]) -> Result<Self, ApiError> {
+        Self::new(path, bytes, true)
+    }
+
+    fn new(path: &Path, bytes: &[u8], replace: bool) -> Result<Self, ApiError> {
+        let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        let mut file = tempfile::NamedTempFile::new_in(dir).map_err(|e| io(path, e))?;
+        file.write_all(bytes).and_then(|()| file.as_file().sync_all()).map_err(|e| io(path, e))?;
+        // Temporary files are private; a scene keeps its own permissions, or gets those of any new file.
+        let permissions =
+            if replace { std::fs::metadata(path).map_err(|e| io(path, e))?.permissions() } else { std::os::unix::fs::PermissionsExt::from_mode(0o644) };
+        file.as_file().set_permissions(permissions).map_err(|e| io(path, e))?;
+        Ok(Self { path: path.to_owned(), file, replace })
+    }
+
+    pub fn commit(self) -> Result<(), ApiError> {
+        let Self { path, file, replace } = self;
+        let path = path.as_path();
+        if replace { file.persist(path) } else { file.persist_noclobber(path) }.map(|_| ()).map_err(|e| {
+            if e.error.kind() == std::io::ErrorKind::AlreadyExists {
+                ApiError::new(409, "exists", format!("{} exists; load it to edit it, or save under another name", path.display()))
+            } else {
+                io(path, e.error)
+            }
+        })
+    }
+}
+
+/// Puts all new files in their places, or none. Each comes with the old one, written before as well, so going back needs no space.
+pub(super) fn commit_all(files: Vec<[Prepared; 2]>) -> Result<(), ApiError> {
+    let mut back = vec![];
+    for [new, old] in files {
+        if let Err(e) = new.commit() {
+            // The first error is the useful one.
+            back.into_iter().for_each(|old: Prepared| _ = old.commit());
+            return Err(e);
         }
-    })
+        back.push(old);
+    }
+    Ok(())
 }
 
 /// Writes a file of ours again, or for the first time.
@@ -177,4 +215,31 @@ fn detach_if_undone(file: &mut Option<OpenFile>) {
 
 fn no_file() -> ApiError {
     ApiError::new(409, "noFile", "this scene has no file yet; pass a path to save_scene")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_files_change_or_none() {
+        let d = tempfile::tempdir().unwrap();
+        let paths = ["a", "b"].map(|n| d.path().join(n));
+        let prepare = || {
+            paths.each_ref().map(|p| {
+                std::fs::write(p, "old").unwrap();
+                [b"new", b"old"].map(|bytes| Prepared::again(p, bytes).unwrap())
+            })
+        };
+        let files = prepare();
+        // Nothing can take the place of a folder.
+        std::fs::remove_file(&paths[1]).unwrap();
+        std::fs::create_dir(&paths[1]).unwrap();
+        commit_all(files.into()).unwrap_err();
+        assert_eq!(std::fs::read(&paths[0]).unwrap(), b"old");
+        assert_eq!(std::fs::read_dir(d.path()).unwrap().count(), 2, "nothing else is left");
+        std::fs::remove_dir(&paths[1]).unwrap();
+        commit_all(prepare().into()).unwrap();
+        assert!(paths.iter().all(|p| std::fs::read(p).unwrap() == b"new"));
+    }
 }

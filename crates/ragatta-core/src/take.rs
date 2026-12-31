@@ -51,6 +51,9 @@ pub struct Take {
     pub lights: BTreeMap<String, LightDef>,
     /// Stands for the poses, clips, actions, characters and clothes of the scene that the cut used.
     pub rest: String,
+    /// How the scene finished its pictures.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub post_process: Option<crate::post::PostProcess>,
     #[serde(default)]
     pub photos: Vec<Photo>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -218,10 +221,30 @@ pub fn freeze(state: &AppState, cut_id: &str) -> Result<Take, ReconcileError> {
     let scores: Vec<_> = wanted.iter().flat_map(|id| &all[*id]).filter_map(|p| p.score.as_ref()).map(|s| s.data.to_string()).collect();
     let by_name = |p: &Placement| p.name != p.id && !p.name.is_empty() && scores.iter().any(|s| s.contains(&json!(p.name).to_string()));
     let named: Vec<_> = scene.placements.iter().filter(|(_, p)| by_name(p)).map(|(id, p)| json!([id, p.name])).collect();
-    let picture = json!([scene.fps, cut.duration_frames.max(1), cut.deterministic_seed, zoom, cameras, cut.beats, placements, of_groups, lights, rest, named]);
+    let mut picture =
+        json!([scene.fps, cut.duration_frames.max(1), cut.deterministic_seed, zoom, cameras, cut.beats, placements, of_groups, lights, rest, named]);
+    // Only if there is one that shows, so that takes from before keep their print.
+    // Two ways to write the same finish are one. One that cannot be read counts as it is written.
+    let post = cut.post_process.as_ref().or(scene.post_process.as_ref()).map(|p| p.finish().map_err(|_| p));
+    if let (Some(all), Some(post)) = (picture.as_array_mut(), post.filter(|p| !p.is_ok_and(|f| f.is_off()))) {
+        all.push(json!({"postProcess": post.map_or_else(|raw| json!(raw), |f| json!(f))}));
+    }
+    let post_process = scene.post_process.clone();
     let unseen = scene.placements.keys().filter(|id| !in_shot(id)).cloned().collect();
     let placements = wanted.into_iter().map(|id| (id.clone(), scene.placements[id].clone())).collect();
-    Ok(Take { print: short(&picture), fps: scene.fps, cut, placements, unseen, groups, lights: scene.lights.clone(), rest, photos: vec![], hidden: false })
+    Ok(Take {
+        print: short(&picture),
+        fps: scene.fps,
+        cut,
+        placements,
+        unseen,
+        groups,
+        lights: scene.lights.clone(),
+        rest,
+        post_process,
+        photos: vec![],
+        hidden: false,
+    })
 }
 
 /// What a cut gets when it goes back to a take.
@@ -371,6 +394,10 @@ pub fn thaw(state: &AppState, cut_id: &str, take: &Take) -> Result<Loaded, Recon
     let mut cut =
         CutDef { id: own.id.clone(), name: own.name.clone(), order: own.order, notes: own.notes.clone(), labels: own.labels.clone(), ..take.cut.clone() };
     let mut problems = vec![];
+    if cut.post_process.is_none() && take.post_process != scene.post_process {
+        // Without one then, this is how a cut says so.
+        cut.post_process = Some(take.post_process.clone().unwrap_or_default());
+    }
     for (id, then) in &take.placements {
         let Some(now) = scene.placements.get(id) else {
             problems.push(format!("placement `{id}` is no longer in the scene"));
@@ -468,7 +495,7 @@ pub fn thaw(state: &AppState, cut_id: &str, take: &Take) -> Result<Loaded, Recon
 
 /// The cut with only who is in shot, so that everything else comes from the scene again. Camera, beats and lights stay.
 pub fn bare(cut: &CutDef) -> CutDef {
-    let mut out = cut.clone();
+    let mut out = CutDef { post_process: None, ..cut.clone() };
     for anchor in [&mut out.start, &mut out.end] {
         anchor.placements.values_mut().for_each(|o| *o = PlacementOverride { visible: o.visible, ..Default::default() });
         anchor.placements.retain(|_, o| o.visible.is_some());
@@ -493,7 +520,7 @@ pub fn differences(a: &Take, b: &Take) -> Vec<Value> {
     let mut out = vec![];
     let whole = |t: &Take| {
         let c = &t.cut;
-        json!({"fps": t.fps, "durationFrames": c.duration_frames, "deterministicSeed": c.deterministic_seed, "zoom": c.zoom, "beats": c.beats, "usedFromTheScene": t.rest})
+        json!({"fps": t.fps, "durationFrames": c.duration_frames, "deterministicSeed": c.deterministic_seed, "zoom": c.zoom, "postProcess": c.post_process.as_ref().or(t.post_process.as_ref()), "beats": c.beats, "usedFromTheScene": t.rest})
     };
     compare(&mut out, json!({}), None, &whole(a), &whole(b));
     // A placement that a take does not show has no settings in it, and only that is told.

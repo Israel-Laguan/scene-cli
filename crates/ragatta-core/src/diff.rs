@@ -167,6 +167,11 @@ pub enum Diff {
         scene_id: SceneId,
         licenses: Vec<String>,
     },
+    /// How the pictures of the scene are finished. A cut can have its own.
+    SetPostProcess {
+        scene_id: SceneId,
+        post_process: Option<crate::post::PostProcess>,
+    },
     SetMaterialOverride {
         scene_id: SceneId,
         placement_id: PlacementId,
@@ -293,6 +298,9 @@ pub type Reconciled = (AppState, Vec<SideEffect>);
 
 /// A `#` override must be a colour (`#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa`); anything else is a texture file, checked at render time.
 pub(crate) fn validate_override(slot: &str, value: &str) -> Result<(), ReconcileError> {
+    if crate::post::sheen_slot(slot).is_some() {
+        return crate::post::sheen(value).map(|_| ()).map_err(|e| ReconcileError::Invalid(format!("material slot `{slot}`: {e}")));
+    }
     let Some(hex) = value.strip_prefix('#') else { return Ok(()) };
     if matches!(hex.len(), 3 | 4 | 6 | 8) && hex.bytes().all(|b| b.is_ascii_hexdigit()) {
         Ok(())
@@ -341,6 +349,7 @@ fn validate_cut(c: &CutDef) -> Result<(), ReconcileError> {
             return Err(ReconcileError::Invalid(format!("cut `{}`: invalid light override for `{id}`", c.id)));
         }
     }
+    validate_post(c.post_process.as_ref())?;
     // effective_placements applies these to the projection.
     c.start.placements.values().chain(c.end.placements.values()).try_for_each(|o| {
         if let Some(t) = o.transform.as_ref() {
@@ -352,6 +361,10 @@ fn validate_cut(c: &CutDef) -> Result<(), ReconcileError> {
         validate_look(o)
     })?;
     crate::beat::validate_all(&c.beats).map_err(ReconcileError::Invalid)
+}
+
+fn validate_post(post: Option<&crate::post::PostProcess>) -> Result<(), ReconcileError> {
+    post.map_or(Ok(()), |p| p.finish().map(|_| ()).map_err(ReconcileError::Invalid))
 }
 
 /// Values of an anchor's override that a placement has too.
@@ -543,6 +556,7 @@ pub(crate) fn apply(state: &AppState, diff: Diff) -> Result<Reconciled, Reconcil
             scene.groups.values().try_for_each(crate::group::validate_group)?;
             crate::group::check_membership(&scene)?;
             scene.lights.values().try_for_each(validate_light)?;
+            validate_post(scene.post_process.as_ref())?;
             scene.cuts.iter().try_for_each(validate_cut)?;
             scene.actions.iter().try_for_each(|(id, beats)| crate::action::validate(id, beats))?;
             scene.object_clips.iter().try_for_each(|(id, clip)| clip.validate(id))?;
@@ -685,6 +699,11 @@ pub(crate) fn apply(state: &AppState, diff: Diff) -> Result<Reconciled, Reconcil
             }
             let scene = s.scenes.get_mut(&scene_id).ok_or_else(|| ReconcileError::UnknownScene(scene_id.clone()))?;
             scene.license_allowlist = Some(licenses);
+            vec![]
+        }
+        Diff::SetPostProcess { scene_id, post_process } => {
+            validate_post(post_process.as_ref())?;
+            scene_mut(&mut s, &scene_id)?.post_process = post_process;
             vec![]
         }
         Diff::SetMaterialOverride { scene_id, placement_id, slot, value } => {

@@ -178,3 +178,93 @@ async fn pose_test_sheet_renders_every_probe_without_touching_the_session() {
         assert!(schema(tool)["properties"]["pose_variation"].is_object(), "{tool}");
     }
 }
+
+/// The page has a row for every tool, and no row for another one. Its example works.
+#[test]
+fn the_documentation_matches_the_tools() {
+    let d = tempfile::tempdir().unwrap();
+    let svc = Service::new(NoFile, d.path().join("out"), d.path().join("blobs")).unwrap();
+    let asset = json!({"id": "TEST-CESIUMMAN", "name": "man", "sourceUri": concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/test/CesiumMan.glb"), "clips": ["clip0"]});
+    svc.dispatch(ragatta_core::Diff::ImportAsset { asset: serde_json::from_value(asset).unwrap() }).unwrap();
+    let scene = serde_json::from_str(include_str!("../../../../docs/schemas/storyboard.example.json")).unwrap();
+    svc.load_scene(LoadSceneReq { path: None, scene: Some(scene) }).unwrap();
+    let mcp = RagattaMcp::new(Arc::new(svc));
+    let page = include_str!("../../../../docs/ai-api.md");
+    let first = |line: &str| line.strip_prefix("| `").map(|rest| rest.split(" | ").next().unwrap_or_default().to_owned());
+    let mut rows: Vec<String> = vec![];
+    let mut in_tools = false;
+    for line in page.lines() {
+        if line.starts_with("| Tool |") {
+            in_tools = true;
+        } else if !line.starts_with('|') {
+            in_tools = false;
+        } else if let Some(names) = first(line).filter(|_| in_tools) {
+            rows.extend(names.split(['`', ',', '/', ' ']).filter(|n| !n.is_empty()).map(str::to_owned));
+        }
+    }
+    rows.sort();
+    let mut tools: Vec<_> = mcp.tool_router.list_all().iter().map(|t| t.name.to_string()).collect();
+    tools.sort();
+    assert_eq!(rows, tools);
+    let example = include_str!("../../../../docs/schemas/pose-keys.example.json");
+    assert!(page.contains(example.trim()));
+    let r: UpsertPoseTool = serde_json::from_str(example).unwrap();
+    let saved = mcp.svc.upsert_pose(r.id, r.pose_id, r.pose).unwrap();
+    assert_eq!((&saved["pose"]["keys"][0]["atSec"], &saved["pose"]["playOnce"]), (&json!(0.5), &json!(true)));
+}
+
+/// Parameters, operations, kinds and places that the page names beside the tools.
+const OTHER: [&str; 20] = [
+    "add_prop",
+    "anim_time_sec",
+    "bend_finger",
+    "bend_wrist",
+    "camera_follow",
+    "camera_shake",
+    "check_files",
+    "copy_from",
+    "eye_limits",
+    "from_scene",
+    "from_takes",
+    "hand_r",
+    "head_top",
+    "material_overrides",
+    "morph_weights",
+    "pick_up",
+    "pose_or_anim",
+    "pose_variation",
+    "remove_key",
+    "with_cuts",
+];
+
+/// Every operator of Il Teatrino 6309cab has a row that says what does the same, or that nothing does.
+#[test]
+fn every_operator_of_the_editor_has_a_row() {
+    let d = tempfile::tempdir().unwrap();
+    let mcp = RagattaMcp::new(Arc::new(Service::new(NoFile, d.path().join("out"), d.path().join("blobs")).unwrap()));
+    let tools: Vec<_> = mcp.tool_router.list_all().iter().map(|t| t.name.to_string()).collect();
+    let page = include_str!("../../../../docs/il-teatrino-operators.md");
+    let words = |cell: &str| cell.split('`').skip(1).step_by(2).map(str::to_owned).collect::<Vec<_>>();
+    let mut found = vec![];
+    for line in page.lines().filter(|l| l.starts_with("| `")) {
+        let cells: Vec<_> = line.trim_matches('|').splitn(2, " | ").collect();
+        found.extend(words(cells[0]));
+        let named = words(cells[1]).iter().any(|w| tools.contains(w));
+        assert!(
+            named
+                || cells[1].contains("ot needed")
+                || cells[1].contains("Not supported")
+                || cells[1].contains("scene-cli film")
+                || cells[1].contains("record that"),
+            "{line}"
+        );
+        // A word with an underscore is a tool, or a parameter or place that is listed here.
+        let snake = |w: &&String| w.contains('_') && w.chars().all(|c| c.is_ascii_alphabetic() || c == '_');
+        for word in words(cells[1]).iter().filter(snake) {
+            assert!(tools.contains(word) || OTHER.contains(&word.as_str()), "{word} is no tool");
+        }
+    }
+    found.sort();
+    let source: Vec<_> = include_str!("../../tests/fixtures/source_operators.txt").lines().map(str::to_owned).collect();
+    assert_eq!(found, source);
+}

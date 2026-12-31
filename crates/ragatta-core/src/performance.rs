@@ -7,6 +7,8 @@
 //! A grip moves the arms too, and one other placement: the prop.
 
 pub mod arm;
+mod bends;
+pub mod edit;
 pub mod face;
 mod fingers;
 mod gestures;
@@ -16,6 +18,7 @@ pub mod look;
 mod missing;
 mod region;
 
+pub use bends::{Bends, HandBends};
 pub use fingers::Digits;
 pub use grip::Grip;
 pub use hands::{Hands, Turns};
@@ -51,6 +54,9 @@ pub struct Acting {
     /// Id of the placement that the score's grip moves. The grip counts from where this placement has its position.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prop: Option<String>,
+    /// Angles that are added to fingers and wrists at all times.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub bends: Bends,
     /// The turn of the actor before a cut moved it, in radians. Set by `state_at`, so that a hand never changes its side of a prop.
     #[serde(skip)]
     pub authored_rot: Option<[f32; 3]>,
@@ -67,6 +73,7 @@ impl Acting {
             return Err("score: timeSec must be finite".into());
         }
         let score = Score::parse(&self.data, &AnyModel).map_err(|e| format!("score: {e}"))?;
+        bends::validate(&self.bends).map_err(|e| format!("score: {e}"))?;
         if self.prop.is_some() && score.grip.is_none() {
             return Err("score: prop needs a grip in data".into());
         }
@@ -191,6 +198,11 @@ pub struct Score {
     gestures: [Vec<Beat>; 2],
     /// Keep channels that work against each other apart.
     limited: bool,
+}
+
+/// A number as somebody would write it: 0.6, and not all digits of its 32 bits.
+pub(crate) fn number(v: f32) -> Value {
+    v.to_string().parse::<f64>().map_or(Value::Null, |v| json!(v))
 }
 
 pub(crate) fn num(v: &Value) -> Option<f32> {

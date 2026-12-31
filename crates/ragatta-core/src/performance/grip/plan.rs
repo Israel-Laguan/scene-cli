@@ -277,7 +277,7 @@ impl Grip {
 }
 
 /// The turn of a wrist that reaches forward and a little inward with the palm down, in the actor's frame.
-fn forward(i: usize, hand: &HandProfile) -> Quat {
+pub(super) fn forward(i: usize, hand: &HandProfile) -> Quat {
     let ahead = Vec3::new(if i == 0 { -0.5 } else { 0.5 }, 0., 1.).normalize();
     let held = Quat::from_mat3(&Mat3::from_cols(hand.along, hand.normal, hand.along.cross(hand.normal)));
     let reach = Quat::from_mat3(&Mat3::from_cols(ahead, Vec3::NEG_Y, ahead.cross(Vec3::NEG_Y)));

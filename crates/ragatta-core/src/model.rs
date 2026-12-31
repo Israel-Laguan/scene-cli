@@ -543,6 +543,9 @@ pub struct CutDef {
     pub notes: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub labels: Vec<String>,
+    /// How the picture is finished after the lights: depth of field, bloom, vignette and colour fringes. That of the scene if omitted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub post_process: Option<crate::post::PostProcess>,
 }
 
 /// What stays even while a camera zooms.
@@ -661,6 +664,9 @@ pub struct SceneDoc {
     /// The cut selected when this scene was last saved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selected_cut_id: Option<CutId>,
+    /// How the picture is finished after the lights: depth of field, bloom, vignette and colour fringes. A cut can have its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub post_process: Option<crate::post::PostProcess>,
 }
 
 impl SceneDoc {
@@ -727,6 +733,11 @@ impl AppState {
     pub fn active_cut(&self) -> Option<&CutDef> {
         let id = self.active_cut_id.as_ref()?;
         self.active_scene()?.cuts.iter().find(|c| &c.id == id)
+    }
+
+    /// How the picture that shows now is finished.
+    pub fn post_process(&self) -> Option<&crate::post::PostProcess> {
+        self.active_cut().and_then(|c| c.post_process.as_ref()).or(self.active_scene()?.post_process.as_ref())
     }
 
     /// A placement with its character's defaults and this override, still in the space of its group.

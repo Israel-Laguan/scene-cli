@@ -38,6 +38,8 @@ impl Capturer for Fake {
                     contacts: None,
                     grip_problems: vec![],
                     pose_accuracy: None,
+                    stands: None,
+                    arms: None,
                     visible_px: 50,
                     silhouette_px: 100,
                     bounds: Some([10, 10, 50, 40]),

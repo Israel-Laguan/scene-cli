@@ -2,7 +2,7 @@
 //! Every mutation is a `Diff` through `DiffBus` (policy gate + reconcile + undo history).
 
 use ragatta_bus::{DiffBus, DispatchError};
-use ragatta_capture::{CaptureRequest, Capturer, RuntimeError, blob::BlobStore, ingest};
+use ragatta_capture::{CaptureRequest, CaptureResult, Capturer, RuntimeError, blob::BlobStore, ingest, publish};
 use ragatta_core::*;
 use ragatta_sysmon::Monitor;
 use schemars::JsonSchema;
@@ -74,11 +74,14 @@ mod film;
 mod frame;
 mod framing;
 mod groups;
+mod model;
 mod pose_sheet;
 mod poses;
 mod scene;
+mod score;
 mod sheet;
 mod takes;
+mod unused;
 pub use actions::UpsertActionReq;
 pub use assembly::{FitGarmentsReq, SetAssemblyChoiceReq, SetLicenseAllowlistReq};
 pub use authoring::*;
@@ -94,11 +97,14 @@ pub use film::{ExportOtioReq, LabelCutReq, ListCutsReq, MoveCutReq, NoteCutReq, 
 pub use frame::FrameReportReq;
 pub use framing::{FrameCutReq, FrameTarget};
 pub use groups::{RemoveGroupReq, RemovePlacementsReq, UpsertGroupReq};
+pub use model::InspectModelReq;
 pub use pose_sheet::PoseTestSheetReq;
 pub use poses::UpsertPoseReq;
 pub use scene::InspectSceneReq;
+pub use score::{EditScoreReq, InspectScoreReq};
 pub use sheet::ContactSheetReq;
 pub use takes::{CompareTakesReq, InspectTakeReq, LoadTakeReq, MarkTakeReq};
+pub use unused::{CleanFilesReq, EmptyTrashReq};
 
 pub type ApiResult = Result<Value, ApiError>;
 
@@ -305,6 +311,12 @@ pub struct SetCameraReq {
 }
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct SetPostProcessReq {
+    /// `{preset?, apertureFStops?, focusM?, bloom?, vignette?, vignetteSmoothness?, chromaticAberration?}`, or null for none.
+    pub post_process: Option<PostProcess>,
+}
+
+#[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct CutAnchorReq {
     /// start (default) | end
     pub anchor: Option<String>,
@@ -382,6 +394,8 @@ pub struct Service {
     statuses: Mutex<ragatta_core::OperationStatusMap>,
     /// The highest number of a take that each cut gave out, by scene and cut.
     take_numbers: Mutex<BTreeMap<(String, String), u32>>,
+    /// Folders that a sequence is drawn into now, once for each call.
+    drawing: Mutex<Vec<PathBuf>>,
 }
 
 impl Service {
@@ -399,6 +413,7 @@ impl Service {
             capture_write: Mutex::new(()),
             statuses: Mutex::new(ragatta_core::OperationStatusMap::new()),
             take_numbers: Mutex::default(),
+            drawing: Mutex::default(),
         })
     }
 
@@ -908,6 +923,15 @@ impl Service {
         Ok(json!({ "camera": camera, "verticalFovDeg": camera.vertical_fov_rad().to_degrees(), "renderPass": self.bus.state().render_pass }))
     }
 
+    /// The finish of the whole scene. `change_cut` gives a cut its own.
+    pub fn set_post_process(&self, r: SetPostProcessReq) -> ApiResult {
+        self.dispatch_with(|state| {
+            let scene_id = state.active_scene_id.clone().ok_or(ReconcileError::NoActiveScene)?;
+            Ok(Diff::SetPostProcess { scene_id, post_process: r.post_process.clone() })
+        })?;
+        Ok(json!({ "postProcess": r.post_process }))
+    }
+
     pub fn switch_cut(&self, id: String, r: CutAnchorReq) -> ApiResult {
         self.dispatch(Diff::SwitchCut { cut_id: id.clone(), anchor: anchor(&r.anchor)?, hard_cut: true })?;
         Ok(json!({ "activeCutId": id, "camera": self.bus.state().active_camera }))
@@ -1016,10 +1040,9 @@ impl Service {
         let rel = r.out_dir.clone().unwrap_or_else(|| format!("sequence-{}", r.cut_id));
         let dir = self.output_directory(Path::new(&rel))?;
         let filename = |frame: u32, pass: RenderPassMode| dir.join(film::Record::frame_file(&r.cut_id, frame, pass));
-        for frame in first..=last {
-            for &pass in &passes {
-                Self::check_destination(&filename(frame, pass))?;
-            }
+        let all: Vec<_> = (first..=last).flat_map(|frame| passes.iter().map(move |&pass| (frame, pass))).collect();
+        for &(frame, pass) in &all {
+            Self::check_destination(&filename(frame, pass))?;
         }
         let (w, h) = (r.width.unwrap_or(scene.render_width), r.height.unwrap_or(scene.render_height));
         let mut records = vec![];
@@ -1029,38 +1052,101 @@ impl Service {
             for &pass in &passes {
                 Self::check_destination(&dir.join(film::Record::file(&r.cut_id, pass)))?;
                 let (cut_id, print, files) = (r.cut_id.clone(), print.clone(), files.clone());
-                let new = film::Record { cut_id, print, pass, fps: scene.fps, duration_frames: frames, width: w, height: h, files, frames: BTreeMap::new() };
+                let new = film::Record {
+                    cut_id,
+                    scene_id: Some(scene.id.clone()),
+                    print,
+                    pass,
+                    fps: scene.fps,
+                    duration_frames: frames,
+                    width: w,
+                    height: h,
+                    files,
+                    frames: BTreeMap::new(),
+                };
                 records.push(new);
             }
         }
-        let mut results = Vec::new();
-        for frame in first..=last {
-            let at = self.dressed(state_at(&state, &r.cut_id, frame).map_err(rejected)?)?;
-            for &pass in &passes {
-                let out_path = filename(frame, pass);
-                let _guard = self.capture_write.lock().unwrap();
-                let res = self.engine.capture(at.clone(), CaptureRequest { width: w, height: h, pass, out_path })?;
-                self.bus.log.push("info", "sequence frame", json!({ "cutId": r.cut_id, "frame": frame, "last": last, "path": res.path, "sha256": res.sha256 }));
-                if let Some(record) = records.iter_mut().find(|r| r.pass == pass) {
-                    record.frames.insert(frame, res.sha256.clone());
-                }
-                results.push(res);
+        let mut before;
+        // Until the records are complete again.
+        let _drawing = unused::Drawing::start(self, &dir);
+        {
+            let _guard = self.capture_write.lock().unwrap();
+            // Before anything changes: no frame may take a picture out of a set.
+            for &(frame, pass) in &all {
+                publish::check_single(&filename(frame, pass)).map_err(capture::unwritten)?;
             }
+            before = film::Record::withdraw(&dir, &r.cut_id, &passes, &(first..=last))?;
+        }
+        let mut results = Vec::new();
+        let mut draw = || -> Result<(), ApiError> {
+            for frame in first..=last {
+                let at = self.dressed(state_at(&state, &r.cut_id, frame).map_err(rejected)?)?;
+                for &pass in &passes {
+                    let out_path = filename(frame, pass);
+                    let _guard = self.capture_write.lock().unwrap();
+                    let started = std::time::Instant::now();
+                    let res =
+                        self.over_photo(&out_path.clone(), || Ok(self.engine.capture(at.clone(), CaptureRequest { width: w, height: h, pass, out_path })?))?;
+                    self.bus.log.push(
+                        "info",
+                        "sequence frame",
+                        json!({ "cutId": r.cut_id, "frame": frame, "last": last, "path": res.path, "sha256": res.sha256, "ms": started.elapsed().as_millis() as u64 }),
+                    );
+                    if let Some(record) = records.iter_mut().find(|r| r.pass == pass) {
+                        record.frames.insert(frame, res.sha256.clone());
+                    }
+                    results.push(res);
+                }
+            }
+            Ok(())
+        };
+        let mut drawn = draw();
+        if r.record && self.cut_files(&state, &r.cut_id)? != records[0].files {
+            // A frame that failed says why itself.
+            drawn =
+                drawn.and(Err(ApiError::new(409, "filesChanged", "a file of the models was changed while the frames were drawn, so they are not recorded")));
+            records.clear();
+        }
+        // What nobody drew over is still true. Only the new record of another picture takes the place of the old one.
+        let new = |old: &film::Record| records.iter().any(|r| r.pass == old.pass && !r.frames.is_empty() && !r.is_in(&dir));
+        before.retain(|old| !new(old));
+        self.keep_records(&dir, frames, &mut before, true, false)?;
+        // The frames before a failure are whole, and a later call can add the rest.
+        let kept = if r.record { self.keep_records(&dir, frames, &mut records, false, drawn.is_err())? } else { vec![] };
+        if let Err(mut e) = drawn {
+            e.body["framesWritten"] = json!(results.len());
+            e.body["records"] = json!(kept);
+            return Err(e);
         }
         let mut out = json!({ "cutId": r.cut_id, "frames": results });
         if r.record {
-            let _guard = self.capture_write.lock().unwrap();
-            for record in &mut records {
-                // Another call can have recorded other frames in the meantime.
-                let own = std::mem::take(&mut record.frames);
-                *record = record.clone().open(&dir);
-                record.frames.extend(own);
-                let path = dir.join(film::Record::file(&r.cut_id, record.pass));
-                let failed = |e: String| ApiError::new(500, "io", format!("{}: {e}", path.display()));
-                let bytes = serde_json::to_vec_pretty(record).map_err(|e| failed(e.to_string()))?;
-                file::replace(&path, &bytes)?;
+            out["records"] = json!(kept);
+        }
+        Ok(out)
+    }
+
+    /// Adds new frames to the records in a folder. `old` ones only go back to a record about the same. Those of a call that `stopped`
+    /// do not take the place of another record.
+    fn keep_records(&self, dir: &Path, frames: u32, records: &mut Vec<film::Record>, old: bool, stopped: bool) -> Result<Vec<Value>, ApiError> {
+        let _guard = self.capture_write.lock().unwrap();
+        // Another call can have started a new record meanwhile.
+        records.retain(|r| !old || r.is_in(dir));
+        // Or have drawn over our frames.
+        records.iter_mut().for_each(|r| r.keep_true(dir));
+        let mut out = vec![];
+        for record in records.iter_mut().filter(|r| !r.frames.is_empty()) {
+            if stopped && let Some(other) = record.another(dir) {
+                other.write(&dir.join(film::Record::file(&other.cut_id, other.pass)))?;
+                continue;
             }
-            out["records"] = json!(records.iter().map(|r| json!({"pass": r.pass, "missingFrames": frames as usize - r.frames.len()})).collect::<Vec<_>>());
+            // Another call can have recorded other frames in the meantime.
+            let own = std::mem::take(&mut record.frames);
+            *record = record.clone().open(dir);
+            record.keep_true(dir);
+            record.frames.extend(own);
+            record.write(&dir.join(film::Record::file(&record.cut_id, record.pass)))?;
+            out.push(json!({"pass": record.pass, "missingFrames": (frames as usize).saturating_sub(record.frames.len())}));
         }
         Ok(out)
     }

@@ -10,9 +10,11 @@ use bevy::mesh::morph::{MeshMorphWeights, MorphAttributes, MorphWeights};
 use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
 use il_teatrino_model::rig::RigProfile;
 use ragatta_core::HandProfile;
+use ragatta_core::hold::Pose;
 use ragatta_core::performance::face::{Face, Part};
+use ragatta_core::performance::grip::edit::Arms;
 use ragatta_core::performance::look::{self, Ball, Target};
-use ragatta_core::performance::{Hands, Names, Now, Score, held, named};
+use ragatta_core::performance::{HandBends, Hands, Names, Now, Score, held, named};
 use std::collections::HashSet;
 
 /// Where the camera stands, for actors that look into it.
@@ -273,8 +275,59 @@ fn fitted(world: &mut World, a: &Actor, authored: Quat) -> Hands {
     })
 }
 
+fn turn_by(world: &mut World, e: Option<Entity>, by: Quat) {
+    if let Some(mut t) = e.and_then(|e| world.get_mut::<Transform>(e)) {
+        t.rotation = (t.rotation * by).normalize();
+    }
+}
+
+/// Adds the angles that somebody gave a hand to its pose. Returns the turn of the wrist, for a grip that decides about it later.
+fn bend(world: &mut World, a: &Actor, hand: usize, own: Option<&HandBends>) -> Quat {
+    let Some(own) = own else { return Quat::IDENTITY };
+    let bones = hand_profile(world, a, hand);
+    for digit in 0..5 {
+        let (Some(names), Some(turns)) = (Names::finger(&a.names, hand, digit), own.finger(digit, &bones)) else { continue };
+        for (name, by) in names.iter().zip(turns) {
+            let e = a.node(world, name);
+            turn_by(world, e, by);
+        }
+    }
+    let [forearm, wrist] = [["forearm.L", "hand.L"], ["forearm.R", "hand.R"]][hand].map(|n| a.joint(world, n));
+    let along = wrist.and_then(|e| world.get::<Transform>(e)).map_or(bones.along, |t| t.translation);
+    let Some([half, whole]) = own.wrist(along, &bones) else { return Quat::IDENTITY };
+    turn_by(world, forearm, half);
+    turn_by(world, wrist, whole);
+    whole
+}
+
+/// Where a placement and its arms are, for commands that place a prop.
+pub(super) fn arms(world: &World, root: Entity, placed: &Placed) -> Option<Arms> {
+    let a = Actor::new(world, root, placed).ok()??;
+    let chain = |side: usize| {
+        let names = [["upper_arm.L", "forearm.L", "hand.L"], ["upper_arm.R", "forearm.R", "hand.R"]][side];
+        let [x, y, z] = names.map(|n| a.joint(world, n));
+        Some([x?, y?, z?])
+    };
+    let chains = [chain(0)?, chain(1)?];
+    let size = Vec3::from(placed.placement.transform.scale) * world.get::<super::rig::SocketSize>(root).map_or(Vec3::ONE, |s| s.0);
+    let bones = [0, 1].map(|hand| hand_profile(world, &a, hand));
+    let wrists = chains.map(|[.., wrist]| turn_of(world, wrist));
+    let actor = stands(world, root, placed);
+    Some(Arms::new(actor, size.abs().element_sum() / 3., chains.map(|c| c.map(|e| place_of(world, e))), wrists, bones.each_ref()))
+}
+
+/// Where a placement has its position, and how it is turned.
+pub(super) fn stands(world: &World, root: Entity, placed: &Placed) -> Pose {
+    let turn = turn_of(world, root);
+    // What hangs on a model's socket grows with it, and its pivot too.
+    let size = world.get::<super::rig::SocketSize>(root).map_or(Vec3::ONE, |s| s.0);
+    Pose { at: place_of(world, root) + turn * (placed.pivot * size), turn }
+}
+
 fn hands(world: &mut World, a: &Actor) {
     // A grip can also move a prop that no hand touches.
+    let own = a.placed.placement.score.as_ref().map(|s| s.bends.clone()).unwrap_or_default();
+    let turned = [0, 1].map(|hand| bend(world, a, hand, own.get(["L", "R"][hand])));
     if a.score.grip().is_none() && !(0..2).any(|hand| a.score.moves(hand, &a.names)) {
         return;
     }
@@ -307,7 +360,7 @@ fn hands(world: &mut World, a: &Actor) {
             t.rotation = digits.wrist(wrist, t.rotation);
         }
     }
-    let wrists = ["hand.L", "hand.R"].map(|name| digits.wrist(name, Quat::IDENTITY));
+    let wrists = [0, 1].map(|hand| digits.wrist(["hand.L", "hand.R"][hand], turned[hand]));
     if let Some(grip) = a.score.grip().cloned() {
         let phases = [0, 1].map(|hand| a.score.grip_phase(hand, a.now.frame));
         world.entity_mut(a.root).insert(Holding { grip, hands, phases, frame: a.now.frame, authored, wrists });

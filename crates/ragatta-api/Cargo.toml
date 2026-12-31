@@ -10,6 +10,7 @@ ragatta-core = { workspace = true, features = ["schemars"] }
 ragatta-bus.workspace = true
 ragatta-sysmon.workspace = true
 ragatta-capture.workspace = true
+il_teatrino_model.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

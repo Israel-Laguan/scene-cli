@@ -8,6 +8,8 @@ pub mod character;
 pub mod fitting;
 pub mod frame;
 pub mod ingest;
+pub mod package;
+pub mod publish;
 pub mod rebake;
 pub mod sheet;
 

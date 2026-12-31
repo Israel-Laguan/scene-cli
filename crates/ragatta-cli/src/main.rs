@@ -101,6 +101,30 @@ enum Cmd {
         #[arg(long)]
         sheet: bool,
     },
+    /// Render all cuts in the order of the film, with a record of the frames and an OpenTimelineIO file. `tools/rendering/encode.py`
+    /// makes a video of it.
+    Film {
+        #[command(flatten)]
+        files: agent::Files,
+        #[arg(long)]
+        scene: PathBuf,
+        /// Start with this cut, by its id or unique name.
+        #[arg(long, allow_hyphen_values = true)]
+        from: Option<String>,
+        /// One or more of pbr | cel | depth | mask (repeat the flag); default: the scene's renderPass. The timeline has the first.
+        #[arg(long = "pass")]
+        passes: Vec<String>,
+        /// Files: `sequence-<CUT>/<CUT>-<frame, 5 digits>-<pass>.png` and `<SCENE>-<number>.otio`.
+        #[arg(long)]
+        out_dir: PathBuf,
+        /// Default: the scene's renderWidth/renderHeight.
+        #[arg(long)]
+        width: Option<u32>,
+        #[arg(long)]
+        height: Option<u32>,
+        #[arg(long)]
+        software: bool,
+    },
     /// Render the frames of one cut, interpolated between its start and end anchors, in one process with one warm renderer.
     /// Frame 0 is the start anchor and the last frame the end anchor. Files: `<out-dir>/<CUT>-<frame, 5 digits>-<pass>.png`.
     Sequence {
@@ -324,6 +348,13 @@ fn run(cli: Cli) -> Result<serde_json::Value, String> {
         }
         return agent::serve(&files, scene, out_dir, log).map(|()| serde_json::Value::String(String::new()));
     }
+    if let Cmd::Film { files, scene, from, passes, out_dir, width, height, software } = cli.cmd {
+        if software {
+            // SAFETY: set before any thread (render, sysmon) is spawned.
+            unsafe { std::env::set_var("WGPU_ADAPTER_NAME", "llvmpipe") };
+        }
+        return agent::film(&files, scene, &passes, out_dir, (width, height), from);
+    }
     if let Cmd::Upgrade { library, scene, out_dir } = &cli.cmd {
         let mut doc = ragatta_capture::character::libraries(library)?;
         let mut state = AppState::default();
@@ -402,7 +433,9 @@ fn run(cli: Cli) -> Result<serde_json::Value, String> {
             }
             (software, parsed)
         }
-        Cmd::Status { .. } | Cmd::Mcp { .. } | Cmd::Upgrade { .. } | Cmd::Notice { .. } | Cmd::Sequence { .. } => unreachable!("handled above"),
+        Cmd::Status { .. } | Cmd::Mcp { .. } | Cmd::Film { .. } | Cmd::Upgrade { .. } | Cmd::Notice { .. } | Cmd::Sequence { .. } => {
+            unreachable!("handled above")
+        }
         Cmd::Batch { jobs, software } => {
             let text = std::fs::read_to_string(&jobs).map_err(|e| format!("{}: {e}", jobs.display()))?;
             let mut parsed = Vec::new();

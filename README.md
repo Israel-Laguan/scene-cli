@@ -34,6 +34,7 @@ See [Model tools](crates/model-tools/README.md) for conversion and optimization,
 - **`play_once`, `speed`, `start_sec`** on a pose. Keys and these also work on a clip shared between characters (`canonical:clip/<id>`).
 - **Silent acting.** A placement can have a `score` with expressions, speech shapes, looks, gestures and a prop that is picked up, handed over and put down. See [Silent acting](docs/acting.md).
 - **Cuts with takes.** A photo can keep everything its cut shows as a numbered take, to go back to or compare. Cuts have their own acting, colours and clothes, an order, labels and notes, and go to a video editor as OpenTimelineIO. See [Cuts and takes](docs/cuts.md).
+- **Pictures that say what they show.** A set has four passes and a record, comes whole or not at all, and never replaces a file unasked. Pictures that nothing uses any more can be cleaned up. `scene-cli film` draws all cuts, and `tools/rendering/encode.py` makes a video of them.
 - **Clothes that find their slot.** `fit_garments` reads the tags of a body and its garments, checks the joints and hides what is covered.
 - **Plain scene files.** Nothing is saved until `save_scene`. It refuses if the file changed on disk. `reload_scene` reads the file again.
 - **Imports.** Constant (STEP) keys from Blender work. A model with Il Teatrino's skeleton tag becomes a character with its fingers and eyes.
@@ -44,13 +45,17 @@ See [Model tools](crates/model-tools/README.md) for conversion and optimization,
 - An imported model lost its textures: a colour was put over each one, and texture files beside a `.glb` were not found.
 - An imported model was gone after a restart.
 
+## Coming from Il Teatrino
+
+[This page](docs/il-teatrino-operators.md) has every operator of the editor with the tool that does the same, or why there is none.
+
 ## Limits
 
-- Imported models are remembered in `<blob-dir>/generated-library.json`. `photo`, `cuts` and `sequence` find them there if they get the same `--blob-dir`, which is `.ragatta/blobs` by default.
+- Imported models are remembered in `<blob-dir>/generated-library.json`. `photo`, `cuts`, `sequence` and `film` find them there if they get the same `--blob-dir`, which is `.ragatta/blobs` by default.
 - A model with files beside it is used where it is. Do not move it.
 - A keyframe on the face needs the avatar's own file or a shared clip; animation from a separate face file is not read.
 - No blend between two poses, no USD, no window, no REST.
 
 ## Licence
 
-MIT or Apache-2.0. Credits for code and models are in [NOTICE](NOTICE).
+[MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your choice. Credits for code and models are in [NOTICE](NOTICE).

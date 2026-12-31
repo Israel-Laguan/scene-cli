@@ -206,10 +206,11 @@ fn a_comparison_names_each_setting_once() {
 fn starting_from_the_scene_keeps_the_camera_and_who_is_in_shot() {
     let s = change(
         &base(),
-        json!({"both": {"camera": {"rollDeg": 1}, "placements": {"pl_subject": {"transform": {"pos": [1, 0, 0]}}, "pl_observer": {"visible": false, "transform": {}}}}}),
+        json!({"postProcess": {"preset": "portrait"}, "both": {"camera": {"rollDeg": 1}, "placements": {"pl_subject": {"transform": {"pos": [1, 0, 0]}}, "pl_observer": {"visible": false, "transform": {}}}}}),
     );
+    assert!(s.active_scene().unwrap().cut_named(CUT).unwrap().post_process.is_some());
     let cut = bare(s.active_scene().unwrap().cut_named(CUT).unwrap());
-    assert_eq!(cut.start.camera.roll_deg, 1.0);
+    assert_eq!((cut.start.camera.roll_deg, cut.post_process), (1.0, None));
     let hidden = PlacementOverride { visible: Some(false), ..Default::default() };
     assert_eq!((cut.start.placements.get("pl_observer"), cut.end.placements.get("pl_subject").and_then(|o| o.transform.as_ref())), (Some(&hidden), None));
 }
@@ -312,4 +313,36 @@ fn a_take_comes_back_without_what_is_gone_or_taken() {
     let a = &own(&back).placements["a"];
     assert!(a.sockets.is_none() && a.look_at.as_ref().is_some_and(Option::is_some), "what still goes comes back on its own: {a:?}");
     assert!(!problems.iter().any(|p| p.contains("lookAt")), "{problems:?}");
+}
+
+/// A finish of the scene belongs to the picture of a take, and a cut keeps the one it had.
+#[test]
+fn a_take_brings_its_finish_back() {
+    let scene: SceneDoc = serde_json::from_str(include_str!("../../../docs/schemas/storyboard.example.json")).unwrap();
+    let state = reconcile(&AppState::default(), Diff::LoadScene { scene }).unwrap().0;
+    let id = state.active_scene_id.clone().unwrap();
+    let with = |s: &AppState, preset: Option<&str>| {
+        let post_process = preset.map(|p| PostProcess { preset: Some(p.into()), ..PostProcess::default() });
+        reconcile(s, Diff::SetPostProcess { scene_id: id.clone(), post_process }).unwrap().0
+    };
+    let plain = freeze(&state, "wide").unwrap();
+    let soft = with(&state, Some("portrait"));
+    let portrait = freeze(&soft, "wide").unwrap();
+    assert_ne!(plain.print, portrait.print);
+    // The same finish in other words is the same picture.
+    let post_process = serde_json::from_value(json!({"preset": "portrait", "bloom": 0.08})).unwrap();
+    let same = reconcile(&state, Diff::SetPostProcess { scene_id: id.clone(), post_process }).unwrap().0;
+    assert_eq!(freeze(&same, "wide").unwrap().print, portrait.print);
+    for (now, take, wanted) in [(&state, &portrait, "portrait"), (&soft, &plain, "none"), (&with(&state, Some("action")), &portrait, "portrait")] {
+        let loaded = thaw(now, "wide", take).unwrap();
+        let finish = PostProcess { preset: Some(wanted.into()), ..PostProcess::default() }.finish().unwrap();
+        assert_eq!((loaded.cut.post_process.unwrap_or_default().finish().unwrap(), loaded.problems), (finish, vec![]));
+    }
+    // Every evaluated frame has the finish of its cut.
+    let mut cut = soft.active_scene().unwrap().cuts[0].clone();
+    cut.post_process = Some(PostProcess { bloom: Some(0.5), ..PostProcess::default() });
+    let own = reconcile(&soft, Diff::UpsertCut { cut: cut.clone() }).unwrap().0;
+    assert_eq!(state_at(&own, &cut.id, 0).unwrap().post_process(), cut.post_process.as_ref());
+    cut.post_process = Some(PostProcess { bloom: Some(5.), ..PostProcess::default() });
+    assert!(reconcile(&soft, Diff::UpsertCut { cut }).is_err());
 }

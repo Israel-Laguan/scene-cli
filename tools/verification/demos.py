@@ -218,6 +218,8 @@ def replay(out, names, program, stand_in):
             if shot(call, name, 'undone') != pictures[name]:
                 raise SystemExit(f'{name}: undo does not bring the picture back')
             saved[name] = out/f'replay-{name}.json'
+            # The program never replaces a file that it did not open.
+            saved[name].unlink(missing_ok=True)
             call('save_scene', path=str(saved[name]))
     # One process for all, and each scene comes from its file.
     with program_of(program, out, blobs) as call:

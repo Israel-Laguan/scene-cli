@@ -10,7 +10,7 @@
 | Scenes, scores and clips against the source's files | Python | Yes |
 | Generated bodies, faces and clothes | Python | Yes |
 | The ten demo scenes with their own avatars and clips | The Rocketbox download | No |
-| Lips and lids of the avatars, motion of the clips | The Rocketbox download | No |
+| Lips of the avatars, motion of the clips | The Rocketbox download | No |
 | Sheets for a person to look at | The avatars, or generated bodies | No |
 
 Nothing here needs a live editor. No check downloads anything by itself.
@@ -24,10 +24,18 @@ They are the scenes of Il Teatrino at `6309cab`, with its 12 scores unchanged. [
 - `scores`: the scores that the source extracted from its own scenes
 - `places`: every joint, face weight and prop at six frames of each scene, as the source's own player put them. `avatars` has the real models, and `stand-in` has one avatar of this repository in place of all actors
 
-Without a download, from the `tools` folder:
+Without a download, from the `tools` folder, and with the packages that CI uses, too:
+
+```bash
+python3 -m pip install -r import/requirements.txt
+```
 
 ```bash
 python3 -m verification.demos scenes --check
+```
+
+```bash
+python3 -m unittest verification.test_demos
 ```
 
 ```bash

@@ -41,7 +41,7 @@ Models without a measurable humanoid use one metre per unit. Simplification prot
 cargo run --locked --release -p model-tools --example faces -- target/models/rocketbox/v2/*.glb
 ```
 
-It prints how far lips and lids go through each other in 14 expressions, with and without `faceLimits`. `--list` adds every head, and `--only facs` or `--only sranipal` uses the shapes of one convention alone.
+It prints how far lips go through each other in 14 expressions, with and without `faceLimits`. `--list` adds every head, and `--only facs` or `--only sranipal` uses the shapes of one convention alone.
 
 ## Verify
 

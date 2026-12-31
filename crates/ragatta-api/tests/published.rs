@@ -398,6 +398,9 @@ fn a_folder_called_like_a_model_is_no_model() {
     }
     s.svc.update_placement("actor".into(), req(json!({"material_overrides": {"color": s.out("assets.glb/albedo.png")}}))).unwrap();
     assert_eq!(s.clean().iter().map(|u| u.0.as_str()).collect::<Vec<_>>(), ["other.png"]);
+    // If a document says that it is a model, nobody can tell what it uses.
+    s.svc.dispatch(Diff::ImportAsset { asset: req(json!({"id": "MESH", "name": "mesh", "sourceUri": s.out("assets.glb")})) }).unwrap();
+    assert_eq!(s.svc.clean_files(CleanFilesReq::default()).unwrap_err().body["error"], "unreadable");
 }
 
 /// A library beside its models names them without a folder.

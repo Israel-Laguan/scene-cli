@@ -60,8 +60,12 @@ fn compare(stage: &mut Stage, name: &str, state: &AppState, places: &Value) -> W
                 worst.see("turn", off, || format!("frame {frame}, {id} {joint}: {turn} instead of {wanted}"));
                 seen += 1;
             }
-            for (shape, got) in stage.weights(&who) {
-                let want = want["weights"].get(&shape).map_or(0., |v| v.as_f64().unwrap() as f32);
+            // The source leaves out weights of 0. A face that is gone has none at all.
+            let got = stage.weights(&who);
+            let wanted = want["weights"].as_object().unwrap();
+            for shape in got.keys().chain(wanted.keys()).collect::<std::collections::BTreeSet<_>>() {
+                let want = wanted.get(shape).map_or(0., |v| v.as_f64().unwrap() as f32);
+                let got = got.get(shape).copied().unwrap_or(0.);
                 worst.see("weight", (got - want).abs(), || format!("frame {frame}, {who} {shape}: {got} instead of {want}"));
             }
         }

@@ -258,6 +258,9 @@ fn an_option_proves_nothing_about_the_file() {
     let plan = look(&creature("winged_loose"), json!({"modules": {"wing.L.0": {"attachTo": "body"}}}));
     assert_eq!((part(&plan, "wing.L.0").status, part(&plan, "wing.L.0").offers.len()), (Status::Missing, 0));
     assert_eq!(plan.repairs[0].route, "attachment");
+    // What hangs on a loose part is loose as well.
+    let plan = look(&creature("winged_loose"), json!({"modules": {"wing.L.0": {"joints": ["Wing_L_1"]}}}));
+    assert_eq!(["wing.L.0", "wing.L.1", "wing.R.0"].map(|w| part(&plan, w).status), [Status::Missing, Status::Missing, Status::Supported]);
     let dir = tempfile::tempdir().unwrap();
     let chestless = changed(dir.path(), "tailed", |m| {
         list_mut(&mut m.doc, "nodes").iter_mut().filter(|n| n["name"].as_str().unwrap().starts_with("Spine")).for_each(|n| n["name"] = json!("Lump"));

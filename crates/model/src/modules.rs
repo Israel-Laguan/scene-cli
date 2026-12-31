@@ -770,6 +770,7 @@ impl Work<'_> {
             let side = old.and_then(|o| o.1).or_else(|| side_of(&words(&id)));
             ready.push((id, Chain { kind, side, joints: nodes, others: vec![], how: "the options", before: None }));
         }
+        let mut loose: BTreeSet<usize> = BTreeSet::new();
         if !used.is_empty() {
             // What hangs on another part comes after it.
             ready.sort_by_key(|(_, c)| self.rig.above(c.joints[0]).count());
@@ -786,8 +787,13 @@ impl Work<'_> {
             let pelvis = self.at(CanonicalBone::Pelvis);
             // Without a body, a chain only has to hang on something that moves, or be the one that everything hangs on.
             let above: Vec<_> = self.rig.above(chain[0]).collect();
-            let on_body = above.iter().any(|a| self.taken.contains_key(a) || carries.contains(a) && pelvis.is_some_and(|p| above.contains(&p)))
-                || pelvis.is_none() && (self.rig.seen.body.is_empty() || above.iter().any(|a| skinned.contains(a)));
+            // What hangs on a loose part is as loose as that.
+            let on_body =
+                above.iter().any(|a| self.taken.contains_key(a) && !loose.contains(a) || carries.contains(a) && pelvis.is_some_and(|p| above.contains(&p)))
+                    || pelvis.is_none() && (self.rig.seen.body.is_empty() || above.iter().any(|a| skinned.contains(a)));
+            if !on_body {
+                loose.extend(chain.iter().copied());
+            }
             let mut checks = vec![self.rig.check_names(&chain), weighted];
             let base = hangs.map_or("the top of the scene".to_owned(), |p| format!("`{}`", self.rig.name(p)));
             // An option can say where it belongs, but it does not move the joints there.

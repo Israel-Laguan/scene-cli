@@ -603,7 +603,10 @@ pub fn import_canonical_clip(
             (parent.inverse() * canon_world[bone]).normalize()
         };
         let pelvis_pos = profile.bones.get(&CanonicalBone::Pelvis).map(|bp| m_canon * world_t[bp.node_index].w_axis.truncate()).unwrap_or(Vec3::ZERO);
-        (profile.bones.keys().map(local).collect::<Vec<_>>(), (pelvis_pos - pelvis_rest_pos) / profile.hip_height_m)
+        // Turns above the bones can hide each other at some moments, so the smooth ones count on their own, too.
+        let own = channels_data.iter().filter(|(_, by, ..)| *by == Interpolation::CubicSpline).map(|(node, ..)| nodes[*node].local_rotation);
+        let turns: Vec<_> = profile.bones.keys().map(local).chain(own).collect();
+        (turns, (pelvis_pos - pelvis_rest_pos) / profile.hip_height_m)
     };
     if channels_data.iter().any(|(_, interpolation, ..)| *interpolation == Interpolation::CubicSpline) {
         follow_curve(at, &mut times_set)?;
@@ -663,8 +666,8 @@ const CLOSE: (f32, f32) = (5e-5, 5e-4);
 /// More samples than this are no clip that anybody made on purpose.
 const MOST_SAMPLES: usize = 200_000;
 
-/// Adds samples until straight lines between them follow the clip, as `at` gives it for a time in 0.1 ms: how each bone is turned,
-/// and where the root is. This looks at what the clip has in the end, because a parent that turns moves the root on an arc.
+/// Adds samples until straight lines between them follow the clip, as `at` gives it for a time in 0.1 ms: how each bone and each
+/// joint with a smooth track is turned, and where the root is. This looks at what the clip has in the end, because a parent that turns moves the root on an arc.
 fn follow_curve(at: impl Fn(u32) -> (Vec<Quat>, Vec3), samples: &mut BTreeSet<u32>) -> Result<(), String> {
     // The angle from an arc cosine is too coarse for turns this small.
     let apart = |a: Quat, b: Quat| 2.0 * (a - b).length().min((a + b).length());

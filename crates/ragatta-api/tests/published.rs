@@ -380,6 +380,11 @@ fn a_texture_of_a_model_is_used() {
     std::fs::write(&model, r#"{"asset": {"version": "2.0"}, "images": [{"uri": "albedo%2Epng"}]}"#).unwrap();
     s.svc.dispatch(Diff::ImportAsset { asset: req(json!({"id": "MESH", "name": "mesh", "sourceUri": model})) }).unwrap();
     assert_eq!(s.clean().iter().map(|u| u.0.as_str()).collect::<Vec<_>>(), ["other.png"]);
+    // Also through a link that does not have the name of a model.
+    let link = s.dir.path().join("mesh");
+    std::os::unix::fs::symlink(&model, &link).unwrap();
+    s.svc.dispatch(Diff::ImportAsset { asset: req(json!({"id": "MESH", "name": "mesh", "sourceUri": link})) }).unwrap();
+    assert_eq!(s.clean().iter().map(|u| u.0.as_str()).collect::<Vec<_>>(), ["other.png"]);
     // One that cannot be read could use any of them.
     std::fs::write(&model, "{").unwrap();
     assert_eq!(s.svc.clean_files(CleanFilesReq::default()).unwrap_err().body["error"], "unreadable");
@@ -398,6 +403,9 @@ fn a_folder_called_like_a_model_is_no_model() {
     }
     s.svc.update_placement("actor".into(), req(json!({"material_overrides": {"color": s.out("assets.glb/albedo.png")}}))).unwrap();
     assert_eq!(s.clean().iter().map(|u| u.0.as_str()).collect::<Vec<_>>(), ["other.png"]);
+    // If a document says that it is a model, nobody can tell what it uses.
+    s.svc.dispatch(Diff::ImportAsset { asset: req(json!({"id": "MESH", "name": "mesh", "sourceUri": s.out("assets.glb")})) }).unwrap();
+    assert_eq!(s.svc.clean_files(CleanFilesReq::default()).unwrap_err().body["error"], "unreadable");
 }
 
 /// A library beside its models names them without a folder.

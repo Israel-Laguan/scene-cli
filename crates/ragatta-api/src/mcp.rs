@@ -316,7 +316,14 @@ impl RagattaMcp {
     }
 
     #[tool(
-        description = "Import a server-local .glb/.gltf (incl. Three.js GLTFExporter output) into the content-addressed library. It is remembered for later runs with the same blob directory. A model with files beside it (textures, buffers) is used where it is, so do not move it."
+        description = "Look at the rig of a server-local .glb/.gltf before an import: the 17 controls, hands, feet, face, eyes, jaw, tails, wings, more limbs and places for equipment, each with its evidence and what it offers. Returns planId for import_asset, options as checkboxes and sliders (controls), what stops it, and repair requests for what no option can fix. Changes nothing."
+    )]
+    async fn plan_rig(&self, Parameters(r): Parameters<PlanRigReq>) -> Result<CallToolResult, ErrorData> {
+        self.blocking(move |s| s.plan_rig(r)).await
+    }
+
+    #[tool(
+        description = "Import a server-local .glb/.gltf (incl. Three.js GLTFExporter output) into the content-addressed library. It is remembered for later runs with the same blob directory. A model with files beside it (textures, buffers) is used where it is, so do not move it. With rig { plan_id: the planId of plan_rig, options: the same as there }, a derived copy is imported whose tag has the modules, after it was read again and compared with the source; the source is never changed."
     )]
     async fn import_asset(&self, Parameters(r): Parameters<ImportAssetReq>) -> Result<CallToolResult, ErrorData> {
         self.blocking(move |s| s.import_asset(r)).await

@@ -14,7 +14,9 @@ gltf.workspace = true
 image = { workspace = true, features = ["jpeg", "webp"] }
 ktx2 = "0.5"
 meshopt = "0.6"
+serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true, features = ["float_roundtrip"] }
+sha2.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

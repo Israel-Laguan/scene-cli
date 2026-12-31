@@ -2,6 +2,7 @@
 //! and canonical clip importing (T-092) from glTF/GLB assets.
 
 use glam::{Mat3, Mat4, Quat, Vec3};
+use gltf::animation::Interpolation;
 use ragatta_core::BoneTarget;
 use ragatta_core::canonical::{BoneProfile, CanonicalBone, CanonicalClip, CanonicalPose, FkCheckReport, RigProfile};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -555,10 +556,7 @@ pub fn import_canonical_clip(
             return Err(format!("animation channel targets missing node {target_node}"));
         }
         let interpolation = ch.sampler().interpolation();
-        if interpolation == gltf::animation::Interpolation::CubicSpline {
-            return Err("CUBICSPLINE animation is not supported for canonical clip import; export LINEAR or STEP keys".into());
-        }
-        let step = interpolation == gltf::animation::Interpolation::Step;
+        let step = interpolation == Interpolation::Step;
         let reader = ch.reader(|b| buffers.get(b.index()).map(Vec::as_slice));
         let Some(inputs) = reader.read_inputs() else { continue };
         // On the same 0.1 ms grid as the samples, so that a STEP key has jumped at its own sample.
@@ -573,28 +571,25 @@ pub fn import_canonical_clip(
             }
         }
         let Some(outputs) = reader.read_outputs() else { continue };
-        channels_data.push((target_node, interpolation, times, outputs_to_vec(outputs)));
+        let values = outputs_to_vec(outputs);
+        let per_key = if interpolation == Interpolation::CubicSpline { 3 } else { 1 };
+        if values.len().is_some_and(|n| n != times.len() * per_key) {
+            return Err(format!("animation channel {channel_index} has another number of values than keys"));
+        }
+        channels_data.push((target_node, interpolation, times, values));
     }
     if times_set.is_empty() {
         return Err("animation has no keyframes".into());
     }
-    let sample_times_sec: Vec<f32> = times_set.into_iter().map(|ms| ms as f32 / 10000.0).collect();
-    let duration_sec = *sample_times_sec.last().unwrap_or(&0.0);
-
     let rest_world = compute_world_matrices(&skel.nodes, &skel.scene_roots);
     let m_canon = Quat::from_array(profile.model_to_canonical_rot).normalize();
     let pelvis_rest_pos = profile.bones.get(&CanonicalBone::Pelvis).map(|bp| m_canon * rest_world[bp.node_index].w_axis.truncate()).unwrap_or(Vec3::ZERO);
 
-    let mut bone_tracks: BTreeMap<CanonicalBone, Vec<[f32; 4]>> = profile.bones.keys().map(|&b| (b, Vec::with_capacity(sample_times_sec.len()))).collect();
-    let mut root_translation_hip_units = Vec::with_capacity(sample_times_sec.len());
-
-    for &t in &sample_times_sec {
+    // How each bone is turned from its parent, and how far the hip is from its rest, in heights of the hip.
+    let at = |tick: u32| {
         let mut nodes = skel.nodes.clone();
         for (node_idx, interp, times, vals) in &channels_data {
-            if *node_idx >= nodes.len() {
-                continue;
-            }
-            sample_channel_into(&mut nodes[*node_idx], times, vals, t, *interp == gltf::animation::Interpolation::Step);
+            sample_channel_into(&mut nodes[*node_idx], times, vals, tick as f32 / 10000.0, *interp);
         }
         let world_t = compute_world_matrices(&nodes, &skel.scene_roots);
         let mut canon_world: HashMap<CanonicalBone, Quat> = HashMap::new();
@@ -603,19 +598,33 @@ pub fn import_canonical_clip(
             let r_bone = Quat::from_array(bp.corrected_rest_frame).normalize();
             canon_world.insert(bone, (w_anim_c * r_bone.inverse()).normalize());
         }
-        for (&bone, track) in &mut bone_tracks {
-            let q_world = canon_world[&bone];
-            let q_parent_world = bone.parent().and_then(|p| canon_world.get(&p)).copied().unwrap_or(Quat::IDENTITY);
-            let mut q_local = (q_parent_world.inverse() * q_world).normalize();
-            if let Some(prev) = track.last()
-                && Quat::from_array(*prev).dot(q_local) < 0.0
-            {
-                q_local = -q_local;
-            }
-            track.push(q_local.to_array());
-        }
+        let local = |bone: &CanonicalBone| {
+            let parent = bone.parent().and_then(|p| canon_world.get(&p)).copied().unwrap_or(Quat::IDENTITY);
+            (parent.inverse() * canon_world[bone]).normalize()
+        };
         let pelvis_pos = profile.bones.get(&CanonicalBone::Pelvis).map(|bp| m_canon * world_t[bp.node_index].w_axis.truncate()).unwrap_or(Vec3::ZERO);
-        root_translation_hip_units.push(((pelvis_pos - pelvis_rest_pos) / profile.hip_height_m).to_array());
+        (profile.bones.keys().map(local).collect::<Vec<_>>(), (pelvis_pos - pelvis_rest_pos) / profile.hip_height_m)
+    };
+    if channels_data.iter().any(|(_, interpolation, ..)| *interpolation == Interpolation::CubicSpline) {
+        follow_curve(at, &mut times_set)?;
+    }
+    let sample_times_sec: Vec<f32> = times_set.iter().map(|tick| *tick as f32 / 10000.0).collect();
+    let duration_sec = *sample_times_sec.last().unwrap_or(&0.0);
+
+    let mut bone_tracks: BTreeMap<CanonicalBone, Vec<[f32; 4]>> = profile.bones.keys().map(|&b| (b, Vec::with_capacity(sample_times_sec.len()))).collect();
+    let mut root_translation_hip_units = Vec::with_capacity(sample_times_sec.len());
+
+    for &tick in &times_set {
+        let (turns, root) = at(tick);
+        for (track, mut turn) in bone_tracks.values_mut().zip(turns) {
+            if let Some(prev) = track.last()
+                && Quat::from_array(*prev).dot(turn) < 0.0
+            {
+                turn = -turn;
+            }
+            track.push(turn.to_array());
+        }
+        root_translation_hip_units.push(root.to_array());
     }
 
     let clip = CanonicalClip {
@@ -638,6 +647,53 @@ enum ChannelValues {
     Morphs,
 }
 
+impl ChannelValues {
+    /// None for face weights, which a shared clip does not have.
+    fn len(&self) -> Option<usize> {
+        match self {
+            Self::Translations(v) | Self::Scales(v) => Some(v.len()),
+            Self::Rotations(v) => Some(v.len()),
+            Self::Morphs => None,
+        }
+    }
+}
+
+/// How far a straight line between two samples may be from a smooth curve: heights of the hip, and radians.
+const CLOSE: (f32, f32) = (5e-5, 5e-4);
+/// More samples than this are no clip that anybody made on purpose.
+const MOST_SAMPLES: usize = 200_000;
+
+/// Adds samples until straight lines between them follow the clip, as `at` gives it for a time in 0.1 ms: how each bone is turned,
+/// and where the root is. This looks at what the clip has in the end, because a parent that turns moves the root on an arc.
+fn follow_curve(at: impl Fn(u32) -> (Vec<Quat>, Vec3), samples: &mut BTreeSet<u32>) -> Result<(), String> {
+    // The angle from an arc cosine is too coarse for turns this small.
+    let apart = |a: Quat, b: Quat| 2.0 * (a - b).length().min((a + b).length());
+    let mut open: Vec<_> =
+        samples.iter().copied().zip(samples.iter().copied().skip(1)).filter(|(a, b)| b - a > 1).map(|(a, b)| ((a, at(a)), (b, at(b)))).collect();
+    while let Some((start, end)) = open.pop() {
+        let (a, b) = (start.0, end.0);
+        // A curve can cross the line in its middle, so the quarters count too.
+        let off = [1, 2, 3].map(|i| a + (u64::from(b - a) * i / 4) as u32).into_iter().any(|t| {
+            let part = (t - a) as f32 / (b - a) as f32;
+            let (turns, root) = at(t);
+            // The short way, as the clip is played.
+            let line = |(p, q): (&Quat, &Quat)| p.slerp(*q, part);
+            root.distance(start.1.1.lerp(end.1.1, part)) > CLOSE.0
+                || turns.iter().zip(start.1.0.iter().zip(&end.1.0)).any(|(turn, ends)| apart(*turn, line(ends)) > CLOSE.1)
+        });
+        if off {
+            let middle = a + (b - a) / 2;
+            samples.insert(middle);
+            if samples.len() > MOST_SAMPLES {
+                return Err(format!("the smooth curves of the animation need more than {MOST_SAMPLES} samples"));
+            }
+            let middle = (middle, at(middle));
+            open.extend([(start, middle.clone()), (middle, end)].into_iter().filter(|(a, b)| b.0 - a.0 > 1));
+        }
+    }
+    Ok(())
+}
+
 fn outputs_to_vec(o: gltf::animation::util::ReadOutputs<'_>) -> ChannelValues {
     match o {
         gltf::animation::util::ReadOutputs::Translations(it) => ChannelValues::Translations(it.collect()),
@@ -647,7 +703,18 @@ fn outputs_to_vec(o: gltf::animation::util::ReadOutputs<'_>) -> ChannelValues {
     }
 }
 
-fn sample_channel_into(node: &mut ExtractedNode, times: &[f32], vals: &ChannelValues, t: f32, step: bool) {
+/// The curve of glTF between two keys. Each key has three values: the slope before it, itself and the slope after it.
+fn hermite<const N: usize>(v: &[[f32; N]], i0: usize, i1: usize, s: f32, dt: f32) -> [f32; N] {
+    let (from, leave, arrive, to) = (v[i0 * 3 + 1], v[i0 * 3 + 2], v[i1 * 3], v[i1 * 3 + 1]);
+    if i0 == i1 {
+        return from;
+    }
+    let (s2, s3) = (s * s, s * s * s);
+    let [a, b, c, d] = [2.0 * s3 - 3.0 * s2 + 1.0, dt * (s3 - 2.0 * s2 + s), -2.0 * s3 + 3.0 * s2, dt * (s3 - s2)];
+    std::array::from_fn(|k| a * from[k] + b * leave[k] + c * to[k] + d * arrive[k])
+}
+
+fn sample_channel_into(node: &mut ExtractedNode, times: &[f32], vals: &ChannelValues, t: f32, interpolation: Interpolation) {
     if times.is_empty() {
         return;
     }
@@ -660,7 +727,7 @@ fn sample_channel_into(node: &mut ExtractedNode, times: &[f32], vals: &ChannelVa
         let idx = times.partition_point(|&x| x <= t).saturating_sub(1);
         let next = (idx + 1).min(times.len() - 1);
         let dt = times[next] - times[idx];
-        let alpha = if step {
+        let alpha = if interpolation == Interpolation::Step {
             0.0
         } else if dt > 1e-8 {
             ((t - times[idx]) / dt).clamp(0.0, 1.0)
@@ -669,6 +736,16 @@ fn sample_channel_into(node: &mut ExtractedNode, times: &[f32], vals: &ChannelVa
         };
         (idx, next, alpha)
     };
+    if interpolation == Interpolation::CubicSpline {
+        let dt = times[i1] - times[i0];
+        match vals {
+            ChannelValues::Translations(v) => node.local_translation = hermite(v, i0, i1, alpha, dt).into(),
+            ChannelValues::Rotations(v) => node.local_rotation = Quat::from_array(hermite(v, i0, i1, alpha, dt)).normalize(),
+            ChannelValues::Scales(v) => node.local_scale = hermite(v, i0, i1, alpha, dt).into(),
+            ChannelValues::Morphs => {}
+        }
+        return;
+    }
     match vals {
         ChannelValues::Translations(v) if !v.is_empty() => {
             node.local_translation = Vec3::from(v[i0]).lerp(Vec3::from(v[i1]), alpha);

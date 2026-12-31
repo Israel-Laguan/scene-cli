@@ -37,7 +37,16 @@ class Client:
     def __enter__(self):
         return self
 
-    def __exit__(self, *_):
-        self.program.stdin.close()
-        self.program.wait(60)
-        self.log.close()
+    def __exit__(self, kind, *_):
+        try:
+            self.program.stdin.close()
+            self.program.wait(60)
+        except (OSError, subprocess.TimeoutExpired):
+            # The error in the block is the useful one, if there is one.
+            self.program.kill()
+            self.program.wait()
+            if kind is None:
+                raise
+        finally:
+            self.program.stdout.close()
+            self.log.close()

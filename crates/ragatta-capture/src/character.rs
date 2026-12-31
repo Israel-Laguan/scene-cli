@@ -34,15 +34,17 @@ pub(crate) fn drawn_nodes(doc: &gltf::Document) -> Vec<gltf::Node<'_>> {
 
 /// Reads Il Teatrino's skeleton tag (`extras.il_teatrino`): a tagged humanoid is a character, and its rig bindings name the
 /// fingers and eyes. The 17 body joints have standard names. Its sockets are kept if the file has their joints.
-pub fn read_skeleton_tag(asset: &mut AssetDef, set_kind: bool) {
+/// Modules of a version that this program does not know are an error.
+pub fn read_skeleton_tag(asset: &mut AssetDef, set_kind: bool) -> Result<(), String> {
     use il_teatrino_model::{rig, tag};
-    let Ok(doc) = gltf::Gltf::open(&asset.source_uri) else { return };
+    let Ok(doc) = gltf::Gltf::open(&asset.source_uri) else { return Ok(()) };
     let scenes: Vec<_> = doc.scenes().take(1).filter_map(|s| s.extras().as_ref().map(|e| e.get().to_owned())).collect();
     let nodes: Vec<_> = drawn_nodes(&doc).iter().filter_map(|n| n.extras().as_ref().map(|e| e.get().to_owned())).collect();
-    let Some((tag::IlTeatrinoTag::CanonicalHumanoid { .. }, _, value)) = tag::actor_tag(scenes.iter().map(String::as_str), nodes.iter().map(String::as_str))
-    else {
-        return;
-    };
+    let humanoid = tag::actor_tag(scenes.iter().map(String::as_str), nodes.iter().map(String::as_str))
+        .and_then(|(found, _, value)| matches!(found, tag::IlTeatrinoTag::CanonicalHumanoid { .. }).then_some(value));
+    // Something with modules and without all 17 controls has a kind of its own.
+    let other = || scenes.iter().filter_map(|raw| tag::tag_value(raw)).find(|v| v["schema"] == 1 && v["kind"] == "modular_character");
+    let Some(value) = humanoid.or_else(other) else { return Ok(()) };
     if set_kind {
         asset.kind = AssetKind::Character;
     }
@@ -61,7 +63,15 @@ pub fn read_skeleton_tag(asset: &mut AssetDef, set_kind: bool) {
             asset.model_sockets.entry(s.name).or_insert(socket);
         }
     }
-    let Some(rig) = rig::RigProfile::from_tag(&value) else { return };
+    if let Some(found) = ragatta_core::modules::Manifest::from_tag(&value)? {
+        for (name, joint) in found.joint_names() {
+            if drawn_nodes(&doc).iter().any(|n| n.name() == Some(joint)) {
+                bind(name, joint);
+            }
+        }
+        asset.modules = Some(Box::new(found));
+    }
+    let Some(rig) = rig::RigProfile::from_tag(&value) else { return Ok(()) };
     for (finger, joints) in &rig.fingers {
         if let Some((digit, side)) = finger.split_once('.') {
             for (part, joint) in ["proximal", "intermediate", "distal"].into_iter().zip(joints) {
@@ -72,6 +82,7 @@ pub fn read_skeleton_tag(asset: &mut AssetDef, set_kind: bool) {
     for (bone, joint) in ["eye.L", "eye.R"].into_iter().zip(rig.eyes.iter().flatten()) {
         bind(bone.into(), joint);
     }
+    Ok(())
 }
 
 pub fn libraries(paths: &[PathBuf]) -> Result<LibraryDoc, String> {
@@ -229,7 +240,7 @@ mod tests {
         for (file, fingers) in [("canonical/midground/il_teatrino_humanoid_v1_mg_lod0.glb", false), ("rocketbox/v2/Female_Adult_01.low.glb", true)] {
             let uri = models.join(file).display().to_string();
             let mut asset: AssetDef = serde_json::from_value(serde_json::json!({"id":"a","name":"a","sourceUri":uri})).unwrap();
-            read_skeleton_tag(&mut asset, true);
+            read_skeleton_tag(&mut asset, true).unwrap();
             assert_eq!(asset.kind, AssetKind::Character, "{file}");
             profile_asset(&mut asset).unwrap();
             let profile = asset.rig_profile.unwrap();

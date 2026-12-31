@@ -1,4 +1,4 @@
-//! Measure how far lips and lids go through each other: `cargo run -p model-tools --example faces -- [--only NAMES] [--list] HEAD.glb ...`.
+//! Measure how far lips go through each other: `cargo run -p model-tools --example faces -- [--only NAMES] [--list] HEAD.glb ...`.
 //!
 //! It takes the full heads of the Rocketbox release and plays them by the rules of a score, without a renderer. `--only facs`
 //! or `sranipal` leaves the morphs of the other conventions out, so that a head with such names alone is tested on real shapes.
@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-/// Vertices this close at rest are one place on two lips or lids, in metres.
+/// Vertices this close at rest are one place on two lips, in metres.
 const NEAR: f64 = 0.0025;
 
 struct Head {
@@ -78,6 +78,9 @@ fn read(path: &Path, only: Option<System>) -> Result<Head> {
         let kept = |i: &usize| keep[*i];
         head.moves = (0..keep.len()).filter(kept).map(|i| std::mem::take(&mut head.moves[i])).collect();
         head.names = (0..keep.len()).filter(kept).map(|i| std::mem::take(&mut head.names[i])).collect();
+        if head.names.is_empty() {
+            return Err(format!("no {only:?} morphs"));
+        }
         // Such a model has no mapping of its own.
         rig["aliases"] = json!({});
         rig["exclusive_groups"] = json!([]);
@@ -267,6 +270,9 @@ fn main() -> Result<()> {
         }
     }
     let found: Vec<_> = heads.iter().filter_map(|(n, h)| Some((n, h.as_ref().ok()?))).collect();
+    if found.is_empty() {
+        return Err("no head could be measured".into());
+    }
     println!("{} heads. Median, then the worst head, in mm", found.len());
     println!("{:32}{:36}{:36}{:36}", "", "cross, without limits", "cross, with limits", "gap, with limits");
     for (case, _) in CASES {

@@ -118,7 +118,7 @@ pub fn asset(id: &str, file: &Path) -> AssetDef {
     let blobs = ragatta_capture::blob::BlobStore::open(dir.path()).unwrap();
     let mut a = ragatta_capture::ingest::prepare_import(file, &blobs, None).unwrap().asset;
     (a.id, a.source_uri) = (id.into(), file.canonicalize().unwrap().display().to_string());
-    ragatta_capture::character::read_skeleton_tag(&mut a, true);
+    ragatta_capture::character::read_skeleton_tag(&mut a, true).unwrap();
     ragatta_capture::character::profile_asset(&mut a).unwrap();
     a
 }

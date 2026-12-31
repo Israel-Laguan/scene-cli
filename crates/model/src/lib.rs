@@ -7,6 +7,7 @@ mod capabilities;
 pub mod face;
 pub mod image;
 mod inventory;
+pub mod modules;
 pub mod report;
 pub mod rig;
 pub mod shelf;

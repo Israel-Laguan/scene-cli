@@ -95,6 +95,8 @@ fn walk(root: &Path, links: bool, skip: impl Fn(&Path) -> bool) -> Result<Vec<Pa
 struct Mentions {
     texts: Vec<String>,
     folders: BTreeSet<PathBuf>,
+    /// Those that a document names as a model. A folder of a picture can have such a name, too.
+    models: BTreeSet<PathBuf>,
     /// Models that a document names and that are not there. What pictures they use, nobody can tell.
     missing: Vec<PathBuf>,
 }
@@ -136,6 +138,10 @@ impl Mentions {
                 let s = without_percent(s);
                 let to = dir.join(s.strip_prefix("file://").unwrap_or(&s));
                 let to = real_path(&to, 8);
+                // A link can have another name than its model.
+                if is_model(Path::new(s.as_str())) && !s.ends_with('/') || is_model(&to) && !to.is_dir() {
+                    self.models.insert(to.clone());
+                }
                 // A picture stands for its folder.
                 let folder = if to.extension().is_some() { to.parent().map(Path::to_owned) } else { None };
                 self.folders.extend(folder.into_iter().chain([to]));
@@ -147,7 +153,7 @@ impl Mentions {
     /// A model can use a picture as its texture. No document says that, so ask every model that one names.
     fn add_textures(&mut self) -> Result<(), ApiError> {
         let mut used = vec![];
-        for path in self.folders.iter().filter(|p| is_model(p) && !p.is_dir()) {
+        for path in &self.models {
             if path.symlink_metadata().is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) {
                 self.missing.push(path.clone());
                 continue;

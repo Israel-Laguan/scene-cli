@@ -2,13 +2,13 @@
 
 use ragatta_api::{
     mcp::RagattaMcp,
-    service::{ExportOtioReq, LoadSceneReq, RenderSequenceReq, Service},
+    service::{ExportOtioReq, LoadSceneReq, RenderSequenceReq, Service, rig},
 };
 use ragatta_capture::{CaptureRequest, CaptureResult, Capturer, RuntimeError};
 use ragatta_core::{AppState, Diff};
 use rmcp::ServiceExt;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 #[derive(clap::Args)]
@@ -51,6 +51,24 @@ pub fn status(files: &Files, scene: PathBuf) -> Result<serde_json::Value, String
     let svc = Service::new(NoRenderer, PathBuf::from("renders"), files.blob_dir.clone()).map_err(|e| e.to_string())?;
     load(&svc, files, Some(scene))?;
     svc.get_scene_summary().map_err(|e| e.body.to_string())
+}
+
+/// The plan for a rig, or the character that is made from one.
+pub fn rig(model: &Path, options: Option<&Path>, json: bool, make: Option<(&str, &Path)>) -> Result<serde_json::Value, String> {
+    use model_tools::modules::{Refused, Source, derive, inspect};
+    let given = options.map(|p| std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()))).transpose()?;
+    let given = given.map(|b| serde_json::from_slice(&b).map_err(|e| format!("options: {e}"))).transpose()?;
+    let options = rig::options(given)?;
+    let Some((plan, out_dir)) = make else {
+        let plan = inspect(&Source::read(model)?, &options)?;
+        return if json { serde_json::to_value(plan).map_err(|e| e.to_string()) } else { Ok(rig::text(&plan).into()) };
+    };
+    let made = derive(model, &model_tools::glb_name(model)?, &options, plan).map_err(|e| match e {
+        Refused::Stopped(plan) => rig::text(&plan),
+        Refused::Stale(why) | Refused::Failed(why) => why,
+    })?;
+    let path = made.export.write(out_dir)?;
+    Ok(serde_json::json!({"path": path, "planId": made.plan.plan_id, "converted": made.converted, "comparison": made.comparison, "repairs": made.plan.repairs}))
 }
 
 /// Draws every frame of all cuts in the order of the film, and writes a timeline of them.

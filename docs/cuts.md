@@ -181,9 +181,9 @@ If `render_sequence` stops, the frames before stay whole and recorded, and a lat
 
 A cut with `{"preset": "none"}` has no finish, whatever the scene has. Depth and semantic pictures never have one.
 
-**Motion blur** is only in the `pbr` pictures of a cut, and no preset turns it on. Everything that moves evenly is blurred: actors, faces, cameras, lights, shadows and particles. Something that switches at a frame does not show both sides. The blur lies around the frame, so it fits the sharp `cel`, `depth` and `mask` pictures. At the first and last frame it is half as long.
+**Motion blur** is only in the `pbr` pictures of a cut, and no preset turns it on. Everything that moves evenly is blurred: actors, faces, cameras, lights, shadows and particles. Something that switches at a frame does not show both sides. Only a step or the start of a new round inside a model's or shared clip, in the keys of a pose, or of a repeated object clip can. The blur lies around the frame, so it fits the sharp `cel`, `depth` and `mask` pictures. At the first and last frame it is half as long.
 
-Each moment takes as long as a whole picture, so 16 of them take about 16 times as long. A frame in which nothing moves is drawn once. If a fast edge shows steps, use more samples. Use fewer, or none, for a preview.
+Each moment takes as long as a whole picture, so 16 of them take about 16 times as long. Moments in a row that are the same are drawn once. A clip that plays counts as a change, also if nothing moves. If a fast edge shows steps, use more samples. Use fewer, or none, for a preview.
 
 **A sheen** is a rim light and soft scatter on one material. Set `<slot>:sheen` in `material_overrides`, for example `{"skin:sheen": "studio_matte"}`. The others are `warm_sss`, `rim_hero` and `none`. It goes on top of a colour or texture of the slot. The live view of other programs does not show it.
 

@@ -59,3 +59,33 @@ fn no_picture_shows_both_sides_of_a_switch() {
         assert!(xs(&here).iter().all(|x| (*x >= 50.) == (5..=7).contains(&frame)), "frame {frame}: {:?}", xs(&here));
     }
 }
+
+#[test]
+fn a_step_of_an_object_clip_is_not_blurred() {
+    let s = blurred(json!([{"kind": "object_clip", "id": "o", "startFrame": 0, "endFrame": 9, "placementId": "pl_subject", "clipId": "jump"}]), |_| {});
+    let fps = s.active_scene().unwrap().fps as f32;
+    let mut scene = s.active_scene().unwrap().clone();
+    let track = |how: &str| json!({"interpolation": how, "keys": [{"atSec": 0, "value": [1, 1, 1]}, {"atSec": 5. / fps, "value": [10, 10, 10]}]});
+    let clip = json!({"durationSec": 1, "pos": track("step"), "scale": track("linear")});
+    scene.object_clips.insert("jump".into(), serde_json::from_value(clip).unwrap());
+    let s = reconcile(&s, Diff::LoadScene { scene }).unwrap().0;
+    assert_eq!(xs(&at(&s, 4)), [1.; 4]);
+    assert_eq!(xs(&at(&s, 5)), [10.; 4]);
+    let size: Vec<_> = at(&s, 4).moments.iter().map(|m| subject(m).transform.scale[0]).collect();
+    assert!(size.windows(2).all(|w| w[0] < w[1]), "what moves evenly still does: {size:?}");
+}
+
+#[test]
+fn a_moment_with_the_camera_in_its_target_does_not_stop_the_frame() {
+    // One metre in a frame, and 3/16 of a frame before frame 5 it is in the target.
+    let s = blurred(json!([]), |cut| {
+        for (anchor, z) in [(&mut cut.start, 4.8125), (&mut cut.end, -11.1875)] {
+            (anchor.camera.pos, anchor.camera.target) = ([0., 0., z], [0.; 3]);
+        }
+        cut.duration_frames = 17;
+    });
+    let here = at(&s, 5);
+    let z: Vec<_> = here.moments.iter().map(|m| m.active_camera.pos[2]).collect();
+    assert_eq!((z[0], z.len()), (here.active_camera.pos[2], 4));
+    assert!(z[1] != z[0]);
+}

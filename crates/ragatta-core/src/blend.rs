@@ -62,9 +62,9 @@ struct Track<'a> {
 }
 
 impl Track<'_> {
-    /// What the anchor and the beats that count at frame `at` show by `now`, in frames. So an old clip plays on below a fade, also when
+    /// What the anchor and the beats that count at frame `at` show by `frame`, and `part` of a frame later. So an old clip plays on below a fade, also when
     /// its own beat has ended or the cut has gone to its other anchor.
-    fn shown(&self, beats: &[&KnownBeat], at: u32, now: f32) -> Result<Shown, ReconcileError> {
+    fn shown(&self, beats: &[&KnownBeat], at: u32, (frame, part): (u32, f32)) -> Result<Shown, ReconcileError> {
         let fps = self.scene.fps.max(1) as f32;
         let active = beats.iter().rposition(|b| (b.range().0..=b.range().1).contains(&at));
         let Some((i, KnownBeat::Pose { id, start_frame, pose_or_anim, start_sec, fade_frames, .. })) = active.map(|i| (i, beats[i])) else {
@@ -73,14 +73,14 @@ impl Track<'_> {
             let pose = own.or(self.base.pose_or_anim.as_ref());
             let plays = pose.is_some_and(|name| self.scene.plays_clip(self.asset, name));
             let time = self.base.anim_time_sec;
-            return Ok(Shown::Pose(pose.cloned(), self.sampled.or(if plays { Some(time.unwrap_or(0.0) + now / fps) } else { time })));
+            return Ok(Shown::Pose(pose.cloned(), self.sampled.or(if plays { Some(time.unwrap_or(0.0) + (frame as f32 + part) / fps) } else { time })));
         };
-        let played = (now - *start_frame as f32).max(0.0);
+        let played = ((frame - start_frame) as f32 + part).max(0.0);
         let sec = start_sec + played / fps;
         if played >= *fade_frames as f32 {
             return Ok(Shown::Pose(Some(pose_or_anim.clone()), Some(sec)));
         }
-        let from = self.shown(&beats[..i], start_frame.saturating_sub(1), now)?;
+        let from = self.shown(&beats[..i], start_frame.saturating_sub(1), (frame, part))?;
         let side = |selection, sec| joints(self.scene, self.asset, selection, sec).map_err(|e| ReconcileError::Invalid(format!("beat `{id}`: {e}")));
         let to = side(Some(pose_or_anim), sec)?;
         let old = match &from {
@@ -114,7 +114,7 @@ pub(crate) fn play(
         let (Some(base), Some(p), true) = (src.placements.get(id), out.placements.get_mut(id), beats.iter().any(|b| active(&b))) else { continue };
         let Some(asset) = library.get(&base.asset_id) else { continue };
         let track = Track { scene: src, asset, cut, base, sampled: p.anim_time_sec.filter(|_| sampled.contains(id)) };
-        (p.pose_or_anim, p.anim_time_sec) = match track.shown(&beats, frame, frame as f32 + part)? {
+        (p.pose_or_anim, p.anim_time_sec) = match track.shown(&beats, frame, (frame, part))? {
             Shown::Pose(pose, time) => (pose, time),
             Shown::Mixed(pose) => {
                 // NUL, so that it is no pose of the scene.

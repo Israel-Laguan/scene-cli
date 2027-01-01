@@ -162,7 +162,8 @@ pub fn state_at(state: &AppState, cut_id: &str, frame: u32) -> Result<AppState, 
     let shutter = s.post_process().and_then(|p| p.finish().ok()).and_then(|f| f.shutter);
     let frames = state.active_scene().and_then(|scene| scene.cuts.iter().find(|c| c.id == cut_id)).map_or(1, |c| c.duration_frames);
     let parts = shutter.map(|shutter| shutter.moments(frame, frames)).unwrap_or_default();
-    s.moments = parts.into_iter().map(|part| moment_at(state, cut_id, frame, part)).collect::<Result<_, _>>()?;
+    // The frame stands in for a moment that cannot be shown, such as one with the camera in its target.
+    s.moments = parts.into_iter().map(|part| moment_at(state, cut_id, frame, part).unwrap_or_else(|_| s.clone())).collect();
     Ok(s)
 }
 

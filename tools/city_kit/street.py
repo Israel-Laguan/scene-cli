@@ -2,6 +2,7 @@
 
 From the `tools` folder, after blockout.py and with a built scene-cli:
     python3 -m city_kit.street ../target/city_kit ../target/city_kit_pictures
+With the folder of detail.py as a third argument, it draws one corner building with the finished pieces instead.
 """
 import json
 from math import pi
@@ -93,20 +94,55 @@ def street():
     return out
 
 
-def main(kit, out):
+def corner_building():
+    """Two floors around a corner, mostly of finished pieces."""
+    out = []
+    put = lambda name, x, y, z, turn=0: out.append((name, x, y, z, turn))
+    for x in (-9, -3, 3):
+        put('road-straight', x, 0, 0)
+    put('road-junction', 9, 0, 0)
+    for z in (-6, -12):
+        put('road-straight', 9, 0, z, RIGHT)
+    for x in (-10.5, -7.5, -4.5, -1.5, 1.5):
+        put('sidewalk', x, 0, -4.5)
+    put('sidewalk-corner', 4.5, 0, -4.5)
+    for z in (-7.5, -10.5, -13.5):
+        put('sidewalk', 4.5, 0, z, RIGHT)
+    for level, (corner, front) in enumerate((('corner-ground', 'shop-shutter'), ('corner-upper', 'wall-balcony'))):
+        y = UP+3*level
+        put(corner, 1.5, y, -7.5)
+        for x in (-1.5, -4.5, -7.5):
+            put(front, x, y, -6)
+        for z in (-10.5, -13.5):
+            put(front, 3, y, z, RIGHT)
+    for x in (1.5, -1.5, -4.5, -7.5):
+        for z in (-7.5, -10.5, -13.5):
+            for y in (UP, UP+6):
+                put('roof-corner' if (x, y, z) == (1.5, UP+6, -7.5) else 'roof', x, y, z)
+    for x in (-8.8, -6, -3, 0):
+        put('rebar-column', x, UP+6, -6.3)
+    for z in (-9, -12):
+        put('rebar-column', 2.7, UP+6, z)
+    put('water-tank', -4, UP+6, -9.5)
+    return out
+
+
+def main(kit, out, finished=None):
     kit, out = kit.resolve(), out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     (out/'library.json').write_text('[]')
     light = lambda name, pos, strength, colour, shadow=False: {name: dict(id=name, kind='directional', pos=pos, target=[0, 0, 0], colorHex=colour, intensity=strength, castShadow=shadow)}
     empty = dict(schemaVersion=2, id='street', name='Las Flores street', fps=24, renderWidth=1600, renderHeight=900, renderPass='pbr', placements={},
-                 lights={**light('sun', [14, 24, 16], 3, '#fff1dc', True), **light('sky', [-12, 14, 10], 1, '#dce8ff'), **light('back', [4, 10, -20], .6, '#ffffff')})
+                 lights={**light('sun', [14, 24, 16], 2.4 if finished else 3, '#fff1dc', True), **light('sky', [-12, 14, 10], .6 if finished else 1, '#dce8ff'), **light('back', [4, 10, -20], .6, '#ffffff')})
     args = ('--library', str(out/'library.json'), '--blob-dir', str(out/'blobs'), '--out-dir', str(out), '--software')
     with mcp.Client(str(ROOT/'target/release/scene-cli'), out, *args) as call:
         pieces = json.loads((kit/'pieces.json').read_text())
         call('load_scene', scene=empty)
         for p in pieces:
-            call('import_asset', path=str(kit/f"{p['number']:02}-{p['name']}.glb"), id=p['name'], kind='Environment')
-        placed = street()
+            file = f"{p['number']:02}-{p['name']}.glb"
+            better = finished and finished.resolve()/file
+            call('import_asset', path=str(better if better and better.exists() else kit/file), id=p['name'], kind='Environment')
+        placed = corner_building() if finished else street()
         for n, (name, x, y, z, turn) in enumerate(placed):
             call('add_placement', id=f'{name}-{n}', asset_id=name, transform=dict(pos=[x, y, z], rot=[0, turn, 0]))
         missing = {p['name'] for p in pieces}-{name for name, *_ in placed}
@@ -116,6 +152,11 @@ def main(kit, out):
             (out/name).unlink(missing_ok=True)
             call('set_camera', pos=pos, target=target, vertical_fov_deg=fov)
             call('capture_photo', out_path=name, width=1600, height=900)
+        if finished:
+            draw('corner.png', [9.5, 1.7, 3.2], [-1.2, 3.1, -7], 58)
+            draw('corner-above.png', [13, 8.5, 6], [-1, 2.6, -8], 42)
+            draw('balcony.png', [1.2, 1.7, -1.6], [-2.2, 3.3, -6], 62)
+            return
         draw('street.png', [16, 10, 18], [-2.5, 2.2, -4], 45)
         draw('eye-level.png', [7.5, 1.75, 3.6], [-3, 3.2, -6.5], 62)
         draw('market.png', [6, 6, -2], [-7, 1.5, 9.5], 50)
@@ -132,4 +173,4 @@ def main(kit, out):
 
 
 if __name__ == '__main__':
-    main(*map(Path, sys.argv[1:3]))
+    main(*map(Path, sys.argv[1:4]))

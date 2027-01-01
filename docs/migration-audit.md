@@ -289,8 +289,8 @@ Looked at `f666b62`, read only. That is its last commit: the repository is archi
 | Portable and browser suites | Proven in CI |
 | Ten demos with licensed assets | Proven by hand for joints, weights and props. By eye for pictures |
 | Checks on a graphics card | Proven by hand at `8e5ba80`: the 122 tests of `ragatta-runtime` pass on an Intel Arc of Lunar Lake with Mesa 26.1.4. The ten demos with avatars from a download were not run there. CI and the tests of the commands use software Vulkan |
-| Comparison in the live editor | **Missing.** Its player was compared without the editor window |
-| CMU clips `02_01` and `10_01` | **Missing.** The dataset could not be reached. The adapter is tested with made-up data |
+| Comparison in the live editor | Not done, accepted as a limitation on 2027-01-01. Its player was compared without the editor window |
+| CMU clips `02_01` and `10_01` | Not done, accepted as a limitation on 2027-01-01. The adapter is tested with made-up data, not with these clips |
 | KTX2 textures | Kept by every tool, and drawn by the renderer. Making them smaller drops their largest levels and compresses nothing again. **Not shown** in the browser, and Blender cannot read them |
 | Matrix lifecycle | Declined. It compared the editor with a second renderer, and there is one renderer now |
 | Migration files stay available | Proven: issues link to commits. Archiving keeps those links |

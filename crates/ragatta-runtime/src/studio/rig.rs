@@ -226,12 +226,12 @@ fn turn_by(world: &mut World, e: Entity, delta: Quat) {
     }
 }
 
-/// The turn about the line from `upper` to `end` that brings `mid` to the side of `pole`, or `weight` of it. None if the limb is
-/// straight or the pole lies along that line, because then there is no side.
-fn swing(upper: Vec3, mid: Vec3, end: Vec3, pole: Vec3, weight: f32) -> Option<Quat> {
-    let axis = (end - upper).try_normalize()?;
-    let side = |v: Vec3| Some(v.reject_from_normalized(axis)).filter(|v| v.length() > DEGENERATE_M);
-    let (from, to) = (side(mid - upper)?, side(pole)?);
+/// The turn about the line to `end` that brings `mid` to the side of `pole`, or `weight` of it. All start at the shoulder or hip.
+/// None if the limb is straight or the pole lies along that line, because then there is no side.
+fn swing(mid: Vec3, end: Vec3, pole: Vec3, weight: f32) -> Option<Quat> {
+    let axis = end.try_normalize()?;
+    let side = |v: Vec3| Some(v.try_normalize()?.reject_from_normalized(axis)).filter(|v| v.length() > 1e-3);
+    let (from, to) = (side(mid)?, side(pole)?);
     Some(Quat::from_axis_angle(axis, axis.dot(from.cross(to)).atan2(from.dot(to)) * weight))
 }
 
@@ -268,11 +268,15 @@ fn solve_contacts(
         let w = c.weight.clamp(0.0, 1.0);
 
         let Some(target) = &c.target else {
-            let swing = swing(u_pos, m_pos, e_pos, pole_dir, w);
-            if let Some(delta) = swing {
-                turn_by(world, u_e, delta);
+            let held = super::grip::rigid(global(world, e_e));
+            // In the space of the parent, so that a scale that is not uniform does not move the hand or foot.
+            let inv = world.get::<ChildOf>(u_e).map_or(Mat4::IDENTITY, |p| global(world, p.parent()).inverse());
+            let [upper, mid, end] = [u_pos, m_pos, e_pos].map(|p| inv.transform_point3(p));
+            let swing = swing(mid - upper, end - upper, inv.transform_vector3(pole_dir), w);
+            if let (Some(delta), Some(mut t)) = (swing, world.get_mut::<Transform>(u_e)) {
+                t.rotation = (delta * t.rotation).normalize();
                 // The hand or foot keeps its turn too.
-                turn_by(world, e_e, delta.inverse());
+                super::grip::put(world, e_e, held, false);
             }
             solved.push((c.limb, e_e, e_pos - Vec3::Y * sole_off, sole_off, false, swing.is_none()));
             continue;
@@ -598,6 +602,27 @@ mod tests {
         assert!((elbow - want).length() < 1e-4 && !degenerate, "{elbow} vs {want}");
         let (elbow, degenerate) = swing(Vec3::new(0.5, 0.0, 0.0));
         assert!((elbow - Vec3::new(0.5, 0.0, 0.0)).length() < 1e-5 && degenerate, "a straight arm has no side: {elbow}");
+    }
+
+    #[test]
+    fn an_elbow_swings_without_its_hand_on_a_stretched_actor() {
+        for weight in [0.5, 1.0] {
+            let mut world = World::new();
+            let p = placement("a", serde_json::json!({ "contacts": [{ "limb": "leftHand", "pole": [0, 0, 1], "weight": weight }] }));
+            let root = world.spawn((Transform::from_scale(Vec3::new(2.0, 1.0, 1.0)), placed("a", p, &[]))).id();
+            let upper = world.spawn((Name::new("upper_arm.L"), Transform::default(), ChildOf(root))).id();
+            let mid = world.spawn((Name::new("forearm.L"), Transform::from_xyz(0.5, 0.0, 0.5), ChildOf(upper))).id();
+            let hand = world.spawn((Name::new("hand.L"), Transform::from_xyz(0.5, 1.0, -0.5), ChildOf(mid))).id();
+            world.flush();
+            let (elbow, before) = (pos(&world, mid), pos(&world, hand));
+            apply(&mut world).unwrap();
+            assert!((pos(&world, hand) - before).length() < 1e-5, "weight {weight}: {} vs {before}", pos(&world, hand));
+            assert!((pos(&world, mid) - elbow).length() > 0.05);
+            if weight == 1.0 {
+                let side = pos(&world, mid).reject_from(before).normalize();
+                assert!(side.dot(Vec3::Z) > 0.999, "{side}");
+            }
+        }
     }
 
     #[test]

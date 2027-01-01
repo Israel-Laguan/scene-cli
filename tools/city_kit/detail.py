@@ -229,6 +229,7 @@ def corner_ground():
     p = corner([hole], ground=True, ledges=[(0, ARC, 3.0, .4)])
     a, b, c, d = hole
     # A folding door of sheet steel in four leaves, with a small grille in two of them.
+    bar(p, spaced(a, b, 5.625), (.125, .135), (0, d), 'iron', bent)
     for i in range(4):
         x0, x1 = a+(b-a)*i/4+.12, a+(b-a)*(i+1)/4-.12
         bar(p, (x0, x1), (.1, .12), (.03, d), 'shutter', bent)
@@ -368,7 +369,7 @@ def shop_open():
     # The shutter is a roll behind the lintel. Its last slats and the bottom bar hang in the opening.
     p.rod((-1.2, .39, 2.56), (1.2, .39, 2.56), .17, 'shutter', 20)
     for i in range(2):
-        p.box((-1.17, 1.17), (.05, .07), (2.29+i*.06, 2.345+i*.06), 'shutter')
+        p.box((-1.17, 1.17), (.05, .07), (2.28+i*.06, 2.34+i*.06), 'shutter')
     p.box((-1.185, 1.185), (.035, .09), (2.2, 2.28), 'shutter')
     bar(p, (-1.2, 1.2), (0, .2), (0, .012), 'trim')
     # A glass counter on a tiled foot, and crates next to it.
@@ -381,14 +382,14 @@ def shop_open():
     crate(p, .62, .45, 0, None)
     crate(p, .62, .45, .25, 'orange')
     crate(p, -.2, .5, .965, 'green', .5, .34, .2)
-    # Bags on hooks under the lintel.
+    # Papayas in nets, on hooks under the lintel.
     for i, x in enumerate((-.8, -.45, -.1, .3, .7)):
         p.rod((x, .16, 2.4), (x, .16, 2.12), .004, 'iron', 4)
         h = 2.12-.02*(i % 3)
         ring = [(.03, 0), (.075, -.08), (.085, -.2), (.05, -.27)]
         n = (8, 5, 4)[p.level]
         points = [(x+q*cos(2*pi*k/n), .16+.7*q*sin(2*pi*k/n), h+z) for q, z in reversed(ring) for k in range(n)]
-        p.solid(points, [tuple(reversed(range(n))), *[(a*n+k, a*n+(k+1) % n, (a+1)*n+(k+1) % n, (a+1)*n+k) for a in range(3) for k in range(n)], tuple(range(3*n, 4*n))], ('orange', 'green', 'cloth')[i % 3])
+        p.solid(points, [tuple(reversed(range(n))), *[(a*n+k, a*n+(k+1) % n, (a+1)*n+(k+1) % n, (a+1)*n+k) for a in range(3) for k in range(n)], tuple(range(3*n, 4*n))], ('orange', 'green')[i % 2])
     return p
 
 

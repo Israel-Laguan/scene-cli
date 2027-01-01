@@ -27,7 +27,7 @@ TEXT = {
     'sidewalk': ('Concrete sidewalk with yellow curb, 3 m', 'environment', TILE, 'Cast slabs with tooled joints and a worn yellow curb, 3 x 3 m.', ['sidewalk', 'curb']),
     'sidewalk-corner': ('Rounded sidewalk corner with ramp, 3 m', 'environment', TILE, 'Curved yellow curb with a grooved ramp of 12 percent and warning tiles, 3 x 3 m.', ['sidewalk', 'ramp', 'corner']),
     'plaza-energy': ('Plaza paving with energy floor, 3 m', 'environment', TILE, 'Old block paving with triangular floor tiles that turn steps into power, 3 x 3 m.', ['plaza', 'pavers', 'near future']),
-    'shop-open': ('Open corner shop front, 3 m', 'architecture', WALL, 'Shop opening with the roller shutter up, a glass counter, crates of fruit and hanging bags.', ['shop', 'bodega', 'facade']),
+    'shop-open': ('Open corner shop front, 3 m', 'architecture', WALL, 'Shop opening with the roller shutter up, a glass counter, crates of fruit and hanging papayas.', ['shop', 'bodega', 'facade']),
     'shop-shutter': ('Rusty roller shutter shop front, 3 m', 'architecture', WALL, 'Closed roller shutter with layers of paint, rust and two padlocks.', ['shutter', 'shop', 'facade']),
     'shop-grille': ('Shop window with security grille, 3 m', 'architecture', WALL, 'Window behind a diamond grille with a small serving hatch.', ['grille', 'window', 'facade']),
     'street-door': ('Street door with transom window, 3 m', 'architecture', WALL, 'Green double door with a barred window above, a step and an electricity meter.', ['door', 'facade']),

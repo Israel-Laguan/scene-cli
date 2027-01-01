@@ -14,7 +14,7 @@ def rgb(text):
 
 WALL, WALL_OLD, TRIM = rgb('#7c9c96'), rgb('#aaa08a'), rgb('#bfb8a5')
 BASE, BASE_OLD = rgb('#4f2422'), rgb('#3a5560')
-RENDER, CONCRETE, BRICK = rgb('#8f877b'), rgb('#8d8a81'), rgb('#a8694f')
+RENDER, CONCRETE, BRICK = rgb('#8f877b'), rgb('#8d8a81'), rgb('#8f5d48')
 SHUTTER, SHUTTER_OLD, ZINC, RUST = rgb('#a87020'), rgb('#2c5073'), rgb('#8f9496'), rgb('#7c3f22')
 CURB, DUST, SOOT = rgb('#b88a28'), rgb('#9c8f7a'), rgb('#2f2b27')
 GLASS, FRAME, IRON = rgb('#26332f'), rgb('#4b4038'), rgb('#3a3634')
@@ -289,8 +289,8 @@ def screed(t):
     grain, blotch, cloud = t.at('grain', 2), t.at('blotch'), t.at('cloud', 1, .4)
     crack = (1-smooth(abs(t.at('crack', 1, 1.5)-.5), .001, .006))*smooth(cloud, .4, .7)
     colour = CONCRETE*(.82+.22*blotch+.1*(grain-.5))[:, None]
-    colour = mix(colour, DUST, .55*smooth(t.at('cloud', 1, 1.9), .2, .9))
-    colour = mix(colour, SOOT*1.5, .35*smooth(t.at('blotch', 1, 1.2), .82, .9))
+    colour = mix(colour, DUST, .2+.2*smooth(t.at('cloud', 1, 1.9), .1, 1))
+    colour = mix(colour, SOOT*1.5, .18*smooth(t.at('blotch', 1, 1.2), .7, 1))
     colour = mix(colour, SOOT, crack*.7)
     t.height += .0006*(grain-.5)+.002*(blotch-.5)-.003*crack
     return colour
@@ -337,13 +337,13 @@ def energy(t):
 
 def glazed(t):
     """White wall tiles of 15 cm with dark grout. Some are chipped, and some came from another box."""
-    joint, each = courses(t.a, t.b-.1, .15, .15, .004, 0)
+    joint, each = courses(t.a, t.b-.1, .15, .15, .007, 0)
     chip = smooth(t.at('chip', 2)+.35*np.clip(t.edge*3, 0, 1), .95, .97)
     colour = rgb('#b9b6a9')*(.9+.12*each)[:, None]
     colour = mix(colour, rgb('#9fb0ac'), smooth(each, .93, .935)*.8)
     low = np.exp(-np.maximum(t.z-.1, 0)/.2)
     colour = mix(colour, rgb('#6f5f4c'), .3*low*t.at('blotch')+.12*t.at('streak'))
-    colour = mix(colour, rgb('#4f4a42'), joint*(.6+.3*low))
+    colour = mix(colour, rgb('#4f4a42'), joint*(.45+.3*low))
     colour = mix(colour, rgb('#8c6a55'), chip*.8)
     t.height += -.0015*joint-.002*chip
     t.rough[:] = .18+.6*joint+.3*low+.5*chip
@@ -373,7 +373,7 @@ def painted_steel(colour):
 def rebar(t):
     grain = t.at('grain', 3)
     t.rough[:], t.metal[:] = .85, .2
-    return mix(RUST*(.7+.4*grain[:, None]), rgb('#96552f'), smooth(t.at('blotch', 2), .4, .9)*.8)
+    return mix(RUST*(.5+.3*grain[:, None]), rgb('#6e4230'), smooth(t.at('blotch', 2), .4, .9)*.7)
 
 
 def zinc(t):
@@ -441,7 +441,7 @@ def tarp(t):
     """Woven plastic, blue once."""
     fold = t.at('cloud', 2, .3)
     weave = .5+.5*np.sin(t.a*2*np.pi/.006)*np.sin(t.b*2*np.pi/.006)
-    colour = mix(rgb('#3d6f93')*np.ones((len(t.s), 3)), rgb('#8fa3ab'), .25+.45*smooth(t.at('cloud'), .2, .9)*np.maximum(t.up, .3))
+    colour = mix(rgb('#3d6f93')*np.ones((len(t.s), 3)), rgb('#8fa3ab'), .3+.2*smooth(t.at('cloud'), 0, 1)*np.maximum(t.up, .3))
     colour = mix(colour, rgb('#a9a89c'), .8*smooth(abs(np.mod(t.a+.05, 1.5)-.05), .012, .008))
     colour *= (.95+.06*weave)[:, None]
     colour = mix(colour, DUST, t.up*.35*smooth(t.at('blotch'), .4, 1))

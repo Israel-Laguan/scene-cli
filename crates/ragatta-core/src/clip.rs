@@ -115,7 +115,13 @@ impl ObjectClip {
 }
 
 /// Plays an active `object_clip` beat. Does nothing for other beats, or when the clip or the placement is missing.
-pub(crate) fn play(clips: &BTreeMap<String, ObjectClip>, beat: &KnownBeat, (frame, part): (u32, f32), fps: f32, placements: &mut BTreeMap<PlacementId, Placement>) {
+pub(crate) fn play(
+    clips: &BTreeMap<String, ObjectClip>,
+    beat: &KnownBeat,
+    (frame, part): (u32, f32),
+    fps: f32,
+    placements: &mut BTreeMap<PlacementId, Placement>,
+) {
     let KnownBeat::ObjectClip { start_frame, end_frame, placement_id, clip_id, start_sec, .. } = beat else { return };
     if (*start_frame..=*end_frame).contains(&frame)
         && let (Some(clip), Some(p)) = (clips.get(clip_id), placements.get_mut(placement_id))

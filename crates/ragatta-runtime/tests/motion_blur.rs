@@ -18,9 +18,7 @@ fn state(finish: Value) -> AppState {
     let box_ = serde_json::from_value(json!({"id": "BOX", "name": "box", "sourceUri": "builtin:box"})).unwrap();
     let room = serde_json::from_value(json!({"id": "ROOM", "name": "room", "sourceUri": "builtin:room"})).unwrap();
     let camera = |pos: [f32; 3], target: [f32; 3], mm: f32| json!({"pos": pos, "target": target, "focalLengthMm": mm});
-    let cut = |id: &str, order: u32, start: Value, end: Value| {
-        json!({"id": id, "order": order, "name": id, "durationFrames": FRAMES, "deterministicSeed": 1, "start": start, "end": end, "postProcess": finish})
-    };
+    let cut = |id: &str, order: u32, start: Value, end: Value| json!({"id": id, "order": order, "name": id, "durationFrames": FRAMES, "deterministicSeed": 1, "start": start, "end": end, "postProcess": finish});
     let body = camera([0., 1.3, 3.2], [0.25, 1.15, 0.], 35.);
     let close = camera([0., 1.62, 0.9], [0., 1.6, 0.], 60.);
     let (down, up) = (json!([0., 0., -0.62932, 0.777146]), json!([0., 0., 0.34202, 0.93969]));

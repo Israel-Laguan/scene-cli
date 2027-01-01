@@ -326,7 +326,7 @@ pub struct SetCameraReq {
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct SetPostProcessReq {
-    /// `{preset?, apertureFStops?, focusM?, bloom?, vignette?, vignetteSmoothness?, chromaticAberration?}`, or null for none.
+    /// `{preset?, apertureFStops?, focusM?, bloom?, vignette?, vignetteSmoothness?, chromaticAberration?, shutterDeg?, shutterSamples?}`, or null for none.
     pub post_process: Option<PostProcess>,
 }
 

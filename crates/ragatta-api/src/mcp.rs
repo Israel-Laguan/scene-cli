@@ -489,7 +489,7 @@ impl RagattaMcp {
     }
 
     #[tool(
-        description = "Finish the pbr and cel pictures of the scene with depth of field, bloom, vignette and colour fringes, or not with null. post_process {preset? ('none' | 'portrait' | 'cinematic' | 'action' | 'stylized'), apertureFStops? (0 is off), focusM? (default: the camera's target), bloom?, vignette?, vignetteSmoothness?, chromaticAberration?}: a value replaces that of the preset. change_cut with postProcess gives one cut its own. Undoable."
+        description = "Finish the pbr and cel pictures of the scene with depth of field, bloom, vignette, colour fringes and motion blur (pbr only), or not with null. post_process {preset? ('none' | 'portrait' | 'cinematic' | 'action' | 'stylized'), apertureFStops? (0 is off), focusM? (default: the camera's target), bloom?, vignette?, vignetteSmoothness?, chromaticAberration?, shutterDeg? (motion blur of a cut: 0 is off, 180 is usual in films, 360 is a whole frame), shutterSamples? (2 to 64, default 16; each takes as long as a picture)}: a value replaces that of the preset. change_cut with postProcess gives one cut its own. Undoable."
     )]
     async fn set_post_process(&self, Parameters(r): Parameters<SetPostProcessReq>) -> Result<CallToolResult, ErrorData> {
         out(self.svc.set_post_process(r))

@@ -64,3 +64,30 @@ From Israel, 1 January 2027. The worn street kit belongs to Vieja Las Flores, an
 - Keep Vieja Las Flores near the river, above the flood, and Puente Viejo as its own suggested scene without overlap.
 - Mercado Central stays where it is, as a suggested scene for the second kit: a market with a front of glass and steel. Its avenue and Línea 1 no longer need a hill or a tunnel there, so take those away unless something else needs them.
 - In `scenes`, add `kit`: `vieja` or `nueva` for scenes in town, and nothing for nature.
+
+## Change 2: a broader land, a diagonal coast, and a long way to Vieja Las Flores
+
+From Israel, 1 January 2027: the map becomes broader, the coast more diagonal, and the way from the city to Vieja Las Flores long, through farms that go on and on for someone in a car. Where this differs from the text above, this wins. "Fixed" still holds: Andes north, forest west, desert east, ocean south, airport and port on the axis x = 0.
+
+**Size.** Frame: x from -34000 to 38000, z from -36000 to 16000. The axes, the metres and z = 0 at the port stay. The Andes still reach 1500 to 3000 m, now with a wider band of foothills.
+
+**Coast.** It runs from the north-west to the south-east, about 20 to 30 degrees off east-west over the whole width, with bays and headlands so that it is not a ruled line. It passes the port at (0, 0). So the sea is south and south-west, the west coast lies further north, and the east coast further south.
+
+**Distance.** From the centre of the city (Plaza de la Constitución) to Terminal Vieja Las Flores:
+- 30 to 36 km in a straight line, with the centre about 11 to 15 km west of the axis and Vieja Las Flores about 18 to 23 km east of it.
+- 40 to 60 minutes by car on the main road. Use 40 km/h in town, 80 km/h on the open main road, 100 km/h on motorways, and compute it along the line in the data.
+- 25 to 40 minutes on Línea 1, with few stops in the open country. It runs on its viaduct over the fields, in sight of the road for most of the way.
+
+**The farms.** Between the last houses of the city side and the first of Vieja Las Flores, the main road crosses at least 15 km of farmland in one piece, and fields reach at least 1.5 km to each side for most of that. The Río de las Flores runs through this valley: it leaves the Andes in the east, passes Vieja Las Flores, turns west-south-west through the fields, and reaches the sea in the delta just east of the port. Fields go right up to the houses of Vieja Las Flores on every side except the river and the desert. Beyond it, farms get thinner and the desert begins.
+- Show it as different fields: blocks along irrigation canals, lines of trees, a few hamlets, farms (haciendas) and a road stop, each as a place with `kind` and `invented: true`. About 8 to 12 of them, with plain Spanish names.
+- The drive in the data: `drives`, with one entry from the centre to Vieja Las Flores that gives for every 500 m the position, height, ground, what is next to the road, and the time.
+
+**Districts.** City, Central, Port, Industrial and the others keep the areas of the lore. They stay together around the centre and the axis, so that the city reads as one. Distrito Sur now holds the whole valley with Vieja Las Flores and has no limit of area. Leave open country between it and the city districts where you can.
+
+**Scenes.** The scene that exists keeps everything "Change 1" asks for, at the new place. Keep the others, and add two along the drive: one of fields with the road and the viaduct of Línea 1, and one of a hamlet or road stop.
+
+**Terrain files.** A coarser `height.png` is fine, 20 m per pixel, but write a finer patch, 5 m or less, for each scene (`scenes/ID.png`, 16-bit, with its place and scale in `map.json`), and let `site.py` use it. Every file below 8 MB.
+
+**Checks.** All of the above, in `check.py`. Turn off only what this change makes wrong, and list those lines in the report. The table of distances with the lore stays, and gets a column for what the lore gives in minutes.
+
+**Picture.** Landscape, at least 4800 px wide, with the whole land in one view and two insets: the centre, and Vieja Las Flores with its terminal. Show the fields as fields, not as one flat green.

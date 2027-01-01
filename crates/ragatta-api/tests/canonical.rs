@@ -98,6 +98,7 @@ fn canonical_service_fk_check_and_file_roundtrip() {
                 sample_times_sec: vec![0.0, 1.0],
                 bone_tracks: BTreeMap::new(),
                 root_translation_hip_units: vec![[0.0; 3], [0.0; 3]],
+                face_tracks: BTreeMap::new(),
                 looping: true,
             },
         },

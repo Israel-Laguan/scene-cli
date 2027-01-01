@@ -857,6 +857,7 @@ impl Service {
             look_at: None,
             aim_at: None,
             contacts: vec![],
+            face_clip: None,
             score: r.score,
         };
         let effects = self.dispatch_with(|state| {

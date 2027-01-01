@@ -207,6 +207,22 @@ A request fails without changes in these cases: a target is unknown or not visib
 
 `at_sec` and the fades are seconds of the clip and not of the cut. Inside of `keys`, the names are those of the scene file, so `atSec`. The list replaces the one from before, and `[]` clears it. Give the pose to a placement with `"pose_or_anim": "nod"`.
 
+### Face clips
+
+A placement can play the face of one file on top of the body of another. Import both with `import_canonical_clip`, and name the face in `faceClip` of the placement in the scene file:
+
+```json
+"ann": {
+  "id": "ann", "assetId": "WOMAN", "poseOrAnim": "canonical:clip/walk",
+  "faceClip": {"clip": "canonical:clip/talk", "timeSec": 0.0}
+}
+```
+
+- **The names can differ.** A shape is stored by its channel, such as `JawOpen` for `jawOpen`, `AK_25_JawOpen` and `AU_26_JawDrop`. Other names play only on a shape of the same name. `capture_still` warns with `faceNotPlayed` about each track that the model has no shape for.
+- **It has its own time.** `timeSec` is what a still shows, and a cut plays on from there. The clip loops if it was imported with `looping`.
+- **Order:** the model's own clip, the face clip, `keys`, `morphWeights`, then the score. Keys are on the time of the body's clip.
+- A clip with both plays its face only if `faceClip` names it. Joints in the file of a face, such as the head, the jaw and the eyes, do not play.
+
 ### Sockets and lookAt/aimAt
 
 T-057 and T-062 are set with `update_placement` (base) or `set_cut_override` (one anchor):
@@ -302,7 +318,7 @@ Use the blocking and framing tools here rather than external 2D/3D keypoint dete
 | `generate_rig_profile` | Auto-generate canonical `RigProfile` from glTF rest pose and available joint mappings |
 | `check_canonical_fk` | Independent FK direction check against canonical pose or clip |
 | `upsert_canonical_pose` | Create/update reusable canonical pose (quaternion or S-013 Euler JSON) |
-| `import_canonical_clip` | Import glTF animation into reusable canonical clip. Smooth (CUBICSPLINE) keys get more samples, so that the clip follows their curve |
+| `import_canonical_clip` | Import glTF animation into reusable canonical clip. Smooth (CUBICSPLINE) keys get more samples, so that the clip follows their curve. Weights of named face shapes become `faceTracks`, see [Face clips](#face-clips) |
 | `rebake_character` | Proportion-rebake profiled character & skinned garments (`BlobStore` cached) |
 | `fit_garments` | Dress a tagged humanoid with garment files: slot, variant and hidden regions from the tags, checked against the real joints |
 | `set_placement_asset` | Switch a placement to another library asset (e.g. a rebaked character) |

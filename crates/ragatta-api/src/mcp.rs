@@ -672,7 +672,9 @@ impl RagattaMcp {
         out(self.svc.upsert_canonical_pose(r.id, r.req))
     }
 
-    #[tool(description = "Import a glTF animation into a reusable canonical clip in the active scene (T-092). Undoable.")]
+    #[tool(
+        description = "Import a glTF animation into a reusable canonical clip in the active scene (T-092). Weights of named face shapes are kept as faceTracks, which a placement's faceClip in the scene file plays. Undoable."
+    )]
     async fn import_canonical_clip(&self, Parameters(r): Parameters<ImportCanonicalClipReq>) -> Result<CallToolResult, ErrorData> {
         self.blocking(move |s| s.import_canonical_clip(r)).await
     }

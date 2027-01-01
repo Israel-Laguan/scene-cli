@@ -1,0 +1,171 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "made for issue 4 of scene-cli"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "Face",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "Face",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0
+     },
+     "targets": [
+      {
+       "POSITION": 1
+      },
+      {
+       "POSITION": 1
+      },
+      {
+       "POSITION": 1
+      },
+      {
+       "POSITION": 1
+      },
+      {
+       "POSITION": 1
+      },
+      {
+       "POSITION": 1
+      },
+      {
+       "POSITION": 1
+      },
+      {
+       "POSITION": 1
+      }
+     ]
+    }
+   ],
+   "extras": {
+    "targetNames": [
+     "browInnerUp",
+     "eyeBlink_L",
+     "eyeBlink_R",
+     "jawOpen",
+     "mouthFunnel",
+     "mouthSmile_L",
+     "mouthSmile_R",
+     "viseme_PP"
+    ]
+   }
+  }
+ ],
+ "animations": [
+  {
+   "name": "talk",
+   "samplers": [
+    {
+     "input": 2,
+     "output": 3,
+     "interpolation": "LINEAR"
+    }
+   ],
+   "channels": [
+    {
+     "sampler": 0,
+     "target": {
+      "node": 0,
+      "path": "weights"
+     }
+    }
+   ]
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 3,
+   "type": "VEC3",
+   "min": [
+    0,
+    0,
+    0
+   ],
+   "max": [
+    1,
+    1,
+    0
+   ]
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5126,
+   "count": 3,
+   "type": "VEC3",
+   "min": [
+    0,
+    0,
+    0
+   ],
+   "max": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 41,
+   "type": "SCALAR",
+   "min": [
+    0
+   ],
+   "max": [
+    1.6
+   ]
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 328,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 36
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 36,
+   "byteLength": 164
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 200,
+   "byteLength": 1312
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 1512,
+   "byteLength": 36
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 1548,
+   "uri": "data:application/octet-stream;base64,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"
+  }
+ ]
+}

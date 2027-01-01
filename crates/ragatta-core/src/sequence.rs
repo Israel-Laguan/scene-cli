@@ -9,6 +9,7 @@
 //! `animTimeSec`, the clip time instead interpolates between the anchor samples (an omitted one falls back to the base time)
 //! and gets no frame offset. A sample on a non-playing selection, or on the end anchor of a one-frame cut, is ignored.
 //! A score (`performance.rs`) plays with the cut, whatever the pose does: its `timeSec` becomes its own plus `frame / fps`.
+//! So does a `faceClip`, which has a time of its own.
 //! `zoom: angle` of a cut interpolates the field of view instead of the focal length.
 //! A contact with a frame range is there only in these frames, with the weight that its fade gives it.
 //! Timeline beats (`beat.rs`) are applied last, so they act on the interpolated frame: paths first, then camera follow (world space,
@@ -196,6 +197,9 @@ pub fn state_at(state: &AppState, cut_id: &str, frame: u32) -> Result<AppState, 
         let is_clip = p.pose_or_anim.as_ref().is_some_and(|id| library.get(&p.asset_id).is_some_and(|a| src.plays_clip(a, id)));
         if is_clip && !sampled.contains(&p.id) {
             p.anim_time_sec = Some(p.anim_time_sec.unwrap_or(0.0) + frame as f32 / fps);
+        }
+        if let Some(face) = &mut p.face_clip {
+            face.time_sec += frame as f32 / fps;
         }
         if let Some(score) = &mut p.score {
             score.time_sec += frame as f32 / fps;

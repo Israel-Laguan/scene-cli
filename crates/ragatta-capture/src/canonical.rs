@@ -550,6 +550,9 @@ pub fn import_canonical_clip(
 
     let mut times_set = BTreeSet::<u32>::new();
     let mut channels_data = Vec::new();
+    let mut faces = Vec::new();
+    let shapes: Vec<String> = doc.nodes().filter_map(|n| shape_names(&n)).flatten().collect();
+    let names = crate::acting::names(&doc, &crate::character::drawn_nodes(&doc), &shapes);
     for (channel_index, ch) in anim.channels().enumerate() {
         let target_node = doc.as_json().animations[anim.index()].channels[channel_index].target.node.value();
         if target_node >= skel.nodes.len() {
@@ -571,10 +574,24 @@ pub fn import_canonical_clip(
             }
         }
         let Some(outputs) = reader.read_outputs() else { continue };
-        let values = outputs_to_vec(outputs);
         let per_key = if interpolation == Interpolation::CubicSpline { 3 } else { 1 };
-        if values.len().is_some_and(|n| n != times.len() * per_key) {
-            return Err(format!("animation channel {channel_index} has another number of values than keys"));
+        let wrong = || format!("animation channel {channel_index} has another number of values than keys");
+        if let gltf::animation::util::ReadOutputs::MorphTargetWeights(weights) = outputs {
+            // Only a name can say what a shape is on another model.
+            let Some(own) = doc.nodes().nth(target_node).and_then(|n| shape_names(&n)) else { continue };
+            let weights: Vec<f32> = weights.into_f32().collect();
+            if weights.len() != times.len() * per_key * own.len() {
+                return Err(wrong());
+            }
+            for (i, name) in own.iter().enumerate() {
+                let values: Vec<[f32; 1]> = weights.chunks(own.len()).map(|key| [key[i]]).collect();
+                faces.push((names.channel(name).to_owned(), interpolation, times.clone(), values));
+            }
+            continue;
+        }
+        let Some(values) = outputs_to_vec(outputs) else { continue };
+        if values.len() != times.len() * per_key {
+            return Err(wrong());
         }
         channels_data.push((target_node, interpolation, times, values));
     }
@@ -617,9 +634,10 @@ pub fn import_canonical_clip(
             .filter(|(node, by, ..)| *by == Interpolation::CubicSpline && carries.contains(node))
             .map(|(node, ..)| nodes[*node].local_rotation);
         let turns: Vec<_> = profile.bones.keys().map(local).chain(own).collect();
-        (turns, (pelvis_pos - pelvis_rest_pos) / profile.hip_height_m)
+        let weights = faces.iter().map(|(_, by, times, values)| weight_at(times, values, tick as f32 / 10000.0, *by)).collect();
+        (turns, (pelvis_pos - pelvis_rest_pos) / profile.hip_height_m, weights)
     };
-    if channels_data.iter().any(|(_, interpolation, ..)| *interpolation == Interpolation::CubicSpline) {
+    if channels_data.iter().map(|c| c.1).chain(faces.iter().map(|f| f.1)).any(|by| by == Interpolation::CubicSpline) {
         follow_curve(at, &mut times_set)?;
     }
     let sample_times_sec: Vec<f32> = times_set.iter().map(|tick| *tick as f32 / 10000.0).collect();
@@ -628,8 +646,19 @@ pub fn import_canonical_clip(
     let mut bone_tracks: BTreeMap<CanonicalBone, Vec<[f32; 4]>> = profile.bones.keys().map(|&b| (b, Vec::with_capacity(sample_times_sec.len()))).collect();
     let mut root_translation_hip_units = Vec::with_capacity(sample_times_sec.len());
 
-    for &tick in &times_set {
-        let (turns, root) = at(tick);
+    let mut face_tracks: BTreeMap<String, Vec<f32>> = BTreeMap::new();
+
+    for (i, &tick) in times_set.iter().enumerate() {
+        let (turns, root, weights) = at(tick);
+        // Teeth and brows can be meshes of their own with the same shapes, and some conventions have two shapes for one channel.
+        for ((name, ..), weight) in faces.iter().zip(weights) {
+            let track = face_tracks.entry(name.clone()).or_default();
+            let weight = (weight * 1e4).round() / 1e4;
+            match track.get_mut(i) {
+                Some(other) => *other = other.max(weight),
+                None => track.push(weight),
+            }
+        }
         for (track, mut turn) in bone_tracks.values_mut().zip(turns) {
             if let Some(prev) = track.last()
                 && Quat::from_array(*prev).dot(turn) < 0.0
@@ -648,38 +677,46 @@ pub fn import_canonical_clip(
         sample_times_sec,
         bone_tracks,
         root_translation_hip_units,
+        face_tracks,
         looping,
     };
     clip.validate()?;
     Ok(clip)
 }
 
+/// What a node's face shapes are called. None if it has none, or if they have no names.
+fn shape_names(node: &gltf::Node) -> Option<Vec<String>> {
+    let mesh = node.mesh()?;
+    let extras: serde_json::Value = serde_json::from_str(mesh.extras().as_ref()?.get()).ok()?;
+    let names: Vec<String> = serde_json::from_value(extras.get("targetNames")?.clone()).ok()?;
+    (!names.is_empty() && mesh.primitives().all(|p| p.morph_targets().count() == names.len())).then_some(names)
+}
+
 enum ChannelValues {
     Translations(Vec<[f32; 3]>),
     Rotations(Vec<[f32; 4]>),
     Scales(Vec<[f32; 3]>),
-    Morphs,
 }
 
 impl ChannelValues {
-    /// None for face weights, which a shared clip does not have.
-    fn len(&self) -> Option<usize> {
+    fn len(&self) -> usize {
         match self {
-            Self::Translations(v) | Self::Scales(v) => Some(v.len()),
-            Self::Rotations(v) => Some(v.len()),
-            Self::Morphs => None,
+            Self::Translations(v) | Self::Scales(v) => v.len(),
+            Self::Rotations(v) => v.len(),
         }
     }
 }
 
-/// How far a straight line between two samples may be from a smooth curve: heights of the hip, and radians.
-const CLOSE: (f32, f32) = (5e-5, 5e-4);
+/// How far a straight line between two samples may be from a smooth curve: heights of the hip, radians, and weights of a face.
+const CLOSE: (f32, f32, f32) = (5e-5, 5e-4, 2e-3);
+/// How each bone and each joint with a smooth track is turned, where the root is, and the weights of the face.
+type Moment = (Vec<Quat>, Vec3, Vec<f32>);
 /// More samples than this are no clip that anybody made on purpose.
 const MOST_SAMPLES: usize = 200_000;
 
-/// Adds samples until straight lines between them follow the clip, as `at` gives it for a time in 0.1 ms: how each bone and each
-/// joint with a smooth track is turned, and where the root is. This looks at what the clip has in the end, because a parent that turns moves the root on an arc.
-fn follow_curve(at: impl Fn(u32) -> (Vec<Quat>, Vec3), samples: &mut BTreeSet<u32>) -> Result<(), String> {
+/// Adds samples until straight lines between them follow the clip, as `at` gives it for a time in 0.1 ms.
+/// This looks at what the clip has in the end, because a parent that turns moves the root on an arc.
+fn follow_curve(at: impl Fn(u32) -> Moment, samples: &mut BTreeSet<u32>) -> Result<(), String> {
     // The angle from an arc cosine is too coarse for turns this small.
     let apart = |a: Quat, b: Quat| 2.0 * (a - b).length().min((a + b).length());
     let mut open: Vec<_> =
@@ -689,11 +726,12 @@ fn follow_curve(at: impl Fn(u32) -> (Vec<Quat>, Vec3), samples: &mut BTreeSet<u3
         // A curve can cross the line in its middle, so the quarters count too.
         let off = [1, 2, 3].map(|i| a + (u64::from(b - a) * i / 4) as u32).into_iter().any(|t| {
             let part = (t - a) as f32 / (b - a) as f32;
-            let (turns, root) = at(t);
+            let (turns, root, weights) = at(t);
             // The short way, as the clip is played.
             let line = |(p, q): (&Quat, &Quat)| p.slerp(*q, part);
             root.distance(start.1.1.lerp(end.1.1, part)) > CLOSE.0
                 || turns.iter().zip(start.1.0.iter().zip(&end.1.0)).any(|(turn, ends)| apart(*turn, line(ends)) > CLOSE.1)
+                || weights.iter().zip(start.1.2.iter().zip(&end.1.2)).any(|(w, (p, q))| (w - (p + (q - p) * part)).abs() > CLOSE.2)
         });
         if off {
             let middle = a + (b - a) / 2;
@@ -708,13 +746,14 @@ fn follow_curve(at: impl Fn(u32) -> (Vec<Quat>, Vec3), samples: &mut BTreeSet<u3
     Ok(())
 }
 
-fn outputs_to_vec(o: gltf::animation::util::ReadOutputs<'_>) -> ChannelValues {
-    match o {
+/// None for face weights, which go to no joint.
+fn outputs_to_vec(o: gltf::animation::util::ReadOutputs<'_>) -> Option<ChannelValues> {
+    Some(match o {
         gltf::animation::util::ReadOutputs::Translations(it) => ChannelValues::Translations(it.collect()),
         gltf::animation::util::ReadOutputs::Rotations(it) => ChannelValues::Rotations(it.into_f32().collect()),
         gltf::animation::util::ReadOutputs::Scales(it) => ChannelValues::Scales(it.collect()),
-        gltf::animation::util::ReadOutputs::MorphTargetWeights(_) => ChannelValues::Morphs,
-    }
+        gltf::animation::util::ReadOutputs::MorphTargetWeights(_) => return None,
+    })
 }
 
 /// The curve of glTF between two keys. Each key has three values: the slope before it, itself and the slope after it.
@@ -728,11 +767,9 @@ fn hermite<const N: usize>(v: &[[f32; N]], i0: usize, i1: usize, s: f32, dt: f32
     std::array::from_fn(|k| a * from[k] + b * leave[k] + c * to[k] + d * arrive[k])
 }
 
-fn sample_channel_into(node: &mut ExtractedNode, times: &[f32], vals: &ChannelValues, t: f32, interpolation: Interpolation) {
-    if times.is_empty() {
-        return;
-    }
-    let (i0, i1, alpha) = if times.len() == 1 || t <= times[0] {
+/// The keys on both sides of a time, and how far it is from the first to the second.
+fn keys_at(times: &[f32], t: f32, interpolation: Interpolation) -> (usize, usize, f32) {
+    if times.len() == 1 || t <= times[0] {
         (0, 0, 0.0)
     } else if t >= *times.last().unwrap() {
         let last = times.len() - 1;
@@ -749,14 +786,32 @@ fn sample_channel_into(node: &mut ExtractedNode, times: &[f32], vals: &ChannelVa
             0.0
         };
         (idx, next, alpha)
-    };
+    }
+}
+
+/// One weight of a face at a time.
+fn weight_at(times: &[f32], values: &[[f32; 1]], t: f32, interpolation: Interpolation) -> f32 {
+    if times.is_empty() {
+        return 0.0;
+    }
+    let (i0, i1, alpha) = keys_at(times, t, interpolation);
+    if interpolation == Interpolation::CubicSpline {
+        return hermite(values, i0, i1, alpha, times[i1] - times[i0])[0];
+    }
+    values[i0][0] + (values[i1][0] - values[i0][0]) * alpha
+}
+
+fn sample_channel_into(node: &mut ExtractedNode, times: &[f32], vals: &ChannelValues, t: f32, interpolation: Interpolation) {
+    if times.is_empty() {
+        return;
+    }
+    let (i0, i1, alpha) = keys_at(times, t, interpolation);
     if interpolation == Interpolation::CubicSpline {
         let dt = times[i1] - times[i0];
         match vals {
             ChannelValues::Translations(v) => node.local_translation = hermite(v, i0, i1, alpha, dt).into(),
             ChannelValues::Rotations(v) => node.local_rotation = Quat::from_array(hermite(v, i0, i1, alpha, dt)).normalize(),
             ChannelValues::Scales(v) => node.local_scale = hermite(v, i0, i1, alpha, dt).into(),
-            ChannelValues::Morphs => {}
         }
         return;
     }

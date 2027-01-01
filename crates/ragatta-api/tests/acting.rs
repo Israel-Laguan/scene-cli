@@ -113,6 +113,28 @@ fn a_capture_names_what_a_score_asks_for_in_vain() {
 }
 
 #[test]
+fn a_face_clip_is_saved_and_a_capture_names_what_it_has_in_vain() {
+    let d = tempfile::tempdir().unwrap();
+    let svc = service(d.path());
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    import(&svc, "WOMAN", &root.join("tests/assets/models/rocketbox/v2/Female_Adult_01.low.glb"));
+    import(&svc, "MAN", &root.join("assets/test/CesiumMan.glb"));
+    let clip = json!({"path": root.join("docs/spikes/talk-face.gltf"), "clip_id": "talk"});
+    svc.import_canonical_clip(serde_json::from_value(clip).unwrap()).unwrap();
+    let mut scene = svc.get_scene().unwrap()["scene"].clone();
+    let face = json!({"clip": "canonical:clip/talk", "timeSec": 0.5});
+    for (id, asset) in [("w", "WOMAN"), ("m", "MAN")] {
+        scene["placements"][id] = json!({"id": id, "assetId": asset, "faceClip": face, "visible": id == "w"});
+    }
+    scene["canonicalClips"]["talk"]["faceTracks"]["Wink"] = scene["canonicalClips"]["talk"]["faceTracks"]["JawOpen"].clone();
+    svc.load_scene(LoadSceneReq { path: None, scene: Some(scene) }).unwrap();
+    assert_eq!(svc.get_scene().unwrap()["scene"]["placements"]["w"]["faceClip"], face);
+    assert_eq!(warnings(&svc), ["faceNotPlayed Wink"]);
+    update(&svc, "m", json!({"visible": true})).unwrap();
+    assert_eq!(warnings(&svc).iter().filter(|w| w.starts_with("faceNotPlayed")).count(), 1 + 9, "this man has no face");
+}
+
+#[test]
 fn only_the_scene_that_is_drawn_counts() {
     let d = tempfile::tempdir().unwrap();
     let svc = service(d.path());

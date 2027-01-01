@@ -8,7 +8,7 @@ use ragatta_core::{AssetDef, AssetId, Placement};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The names that a model's tag and its shapes give to channels and joints.
-fn names(doc: &gltf::Gltf, nodes: &[gltf::Node], shapes: &[String]) -> RigProfile {
+pub(crate) fn names(doc: &gltf::Gltf, nodes: &[gltf::Node], shapes: &[String]) -> RigProfile {
     let scenes: Vec<_> = doc.scenes().take(1).filter_map(|s| s.extras().as_ref().map(|e| e.get().to_owned())).collect();
     let nodes: Vec<_> = nodes.iter().filter_map(|n| n.extras().as_ref().map(|e| e.get().to_owned())).collect();
     let found = tag::actor_tag(scenes.iter().map(String::as_str), nodes.iter().map(String::as_str));
@@ -67,6 +67,20 @@ fn lost(p: &Placement, target: &Target, library: &BTreeMap<AssetId, AssetDef>, a
             Some(q) => (q.id == p.id).then(|| format!("`{name}` cannot look at itself")),
         },
     }
+}
+
+/// The tracks of a placement's `faceClip` that move something and that no shape of its model plays.
+pub fn face_problems(p: &Placement, scene: &ragatta_core::SceneDoc, asset: &AssetDef) -> Vec<String> {
+    let id = p.face_clip.as_ref().and_then(|f| ragatta_core::parse_canonical_clip_id(&f.clip));
+    let Some(clip) = id.and_then(|id| scene.canonical_clips.get(id)) else { return vec![] };
+    let names = model_names(asset);
+    let plays = |track: &str| {
+        asset.morph_targets.iter().map(|shape| names.channel(shape)).any(|own| {
+            // As `face_weight` finds them.
+            own == track || ragatta_core::channels::base(own) == track || own == ragatta_core::channels::base(track)
+        })
+    };
+    clip.face_tracks.iter().filter(|(name, track)| track.iter().any(|w| *w != 0.) && !plays(name)).map(|(name, _)| name.clone()).collect()
 }
 
 /// One entry for each control without effect. Empty without a score, or if the model file cannot be read, which has a warning of

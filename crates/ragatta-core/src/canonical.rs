@@ -490,8 +490,33 @@ pub struct CanonicalClip {
     pub bone_tracks: BTreeMap<CanonicalBone, Vec<QuatArr>>,
     #[serde(default)]
     pub root_translation_hip_units: Vec<Vec3Arr>,
+    /// Face channel (`JawOpen`, `PP`), or a shape's own name if it follows no known convention -> its weight at every sample.
+    /// Only a placement's `faceClip` plays them. A clip that plays as a pose moves the joints alone.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub face_tracks: BTreeMap<String, Vec<f32>>,
     #[serde(default = "yes")]
     pub looping: bool,
+}
+
+/// A shared clip that moves the face of a placement, whatever its body does.
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FaceClip {
+    /// A shared `canonical:clip/<id>` of the scene with `faceTracks`.
+    pub clip: String,
+    /// Second of the clip that a still shows. A cut plays on from here, apart from the time of the body.
+    #[serde(default, skip_serializing_if = "crate::playback::is_zero")]
+    pub time_sec: f32,
+}
+
+/// The weight of a shape that plays `channel`. A shape without a side gets the mean of both sides, and one side gets what both have.
+pub fn face_weight(face: &BTreeMap<String, f32>, channel: &str) -> Option<f32> {
+    let base = crate::channels::base(channel);
+    face.get(channel).or_else(|| face.get(base)).copied().or_else(|| {
+        let sides = ["Left", "Right"].map(|side| face.get(&format!("{channel}{side}")).copied());
+        (base == channel && sides != [None; 2]).then(|| sides.iter().map(|w| w.unwrap_or(0.0)).sum::<f32>() / 2.0)
+    })
 }
 
 impl CanonicalClip {
@@ -517,6 +542,11 @@ impl CanonicalClip {
                 return Err(format!("canonical clip `{}`: non-finite root translation", self.id));
             }
         }
+        for (name, track) in &self.face_tracks {
+            if name.trim().is_empty() || track.len() != n || !track.iter().all(|w| w.is_finite()) {
+                return Err(format!("canonical clip `{}`: face track `{name}` needs a name and {n} finite weights", self.id));
+            }
+        }
         for (bone, track) in &self.bone_tracks {
             if track.len() != n {
                 return Err(format!("canonical clip `{}`: track `{}` length {} != {n}", self.id, bone.crosswalk_name(), track.len()));
@@ -531,11 +561,11 @@ impl CanonicalClip {
         Ok(())
     }
 
-    /// Deterministic time sampling with shortest-path quaternion slerp and linear root interpolation.
-    pub fn sample(&self, time_sec: f32) -> CanonicalPose {
+    /// The samples on both sides of a time, and how far it is from the first to the second. None without samples.
+    fn between(&self, time_sec: f32) -> Option<(usize, usize, f32)> {
         let times = &self.sample_times_sec;
         if times.is_empty() {
-            return CanonicalPose { id: self.id.clone(), label: self.label.clone(), ..Default::default() };
+            return None;
         }
         let t = if !time_sec.is_finite() {
             0.0
@@ -544,7 +574,7 @@ impl CanonicalClip {
         } else {
             time_sec.clamp(times[0], *times.last().unwrap_or(&times[0]))
         };
-        let (i0, i1, alpha) = if times.len() == 1 || t <= times[0] {
+        Some(if times.len() == 1 || t <= times[0] {
             (0, 0, 0.0)
         } else if t >= *times.last().unwrap() {
             let last = times.len() - 1;
@@ -555,6 +585,19 @@ impl CanonicalClip {
             let dt = times[next] - times[idx];
             let alpha = if dt > 1e-8 { ((t - times[idx]) / dt).clamp(0.0, 1.0) } else { 0.0 };
             (idx, next, alpha)
+        })
+    }
+
+    /// The weight of every face track at a time.
+    pub fn sample_face(&self, time_sec: f32) -> BTreeMap<String, f32> {
+        let Some((i0, i1, alpha)) = self.between(time_sec) else { return BTreeMap::new() };
+        self.face_tracks.iter().map(|(name, track)| (name.clone(), track[i0] + (track[i1] - track[i0]) * alpha)).collect()
+    }
+
+    /// Deterministic time sampling with shortest-path quaternion slerp and linear root interpolation.
+    pub fn sample(&self, time_sec: f32) -> CanonicalPose {
+        let Some((i0, i1, alpha)) = self.between(time_sec) else {
+            return CanonicalPose { id: self.id.clone(), label: self.label.clone(), ..Default::default() };
         };
         let mut rotations = BTreeMap::new();
         for (&bone, track) in &self.bone_tracks {
@@ -804,6 +847,7 @@ mod tests {
             sample_times_sec: vec![0.0, 1.0],
             bone_tracks: [(CanonicalBone::Spine, vec![[0.0, 0.0, 0.0, 1.0], Quat::from_rotation_x(1.0).to_array()])].into(),
             root_translation_hip_units: vec![[0.0, 0.0, 0.0], [0.0, 0.0, 1.0]],
+            face_tracks: [("JawOpen".into(), vec![0.0, 0.5])].into(),
             looping: true,
         };
         let half = clip.sample(0.5);

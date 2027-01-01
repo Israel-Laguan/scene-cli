@@ -208,6 +208,9 @@ pub fn freeze(state: &AppState, cut_id: &str) -> Result<Take, ReconcileError> {
                 uses(name.into(), json!(crate::canonical::parse_canonical_clip_id(name).and_then(|id| scene.canonical_clips.get(id))));
             }
         }
+        if let Some(name) = base.face_clip.as_ref().map(|f| f.clip.as_str()) {
+            uses(format!("face {name}"), json!(crate::canonical::parse_canonical_clip_id(name).and_then(|id| scene.canonical_clips.get(id))));
+        }
         uses(format!("assembly {}", base.asset_id), json!(scene.assembly_overrides.get(&base.asset_id)));
         if let Some(id) = base.character_id.as_deref() {
             uses(format!("character {id}"), json!(state.character(scene, id)));

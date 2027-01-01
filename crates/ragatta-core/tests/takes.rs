@@ -47,6 +47,15 @@ fn a_print_changes_with_the_picture_and_with_nothing_else() {
     for (i, other) in same.iter().enumerate() {
         assert_eq!(print(other), first, "{i}");
     }
+    // The same name of a face, with another clip behind it.
+    let talking = |jaw: f32| {
+        edit(&s, |d| {
+            let clip = json!({"id": "talk", "durationSec": 0, "sampleTimesSec": [0], "boneTracks": {}, "faceTracks": {"JawOpen": [jaw]}});
+            d.canonical_clips.insert("talk".into(), serde_json::from_value(clip).unwrap());
+            let face = json!({"clip": "canonical:clip/talk"});
+            d.placements.get_mut("pl_subject").unwrap().face_clip = serde_json::from_value(face).unwrap();
+        })
+    };
     let other = [
         change(&s, json!({"durationFrames": 11})),
         change(&s, json!({"zoom": "angle"})),
@@ -56,6 +65,8 @@ fn a_print_changes_with_the_picture_and_with_nothing_else() {
         edit(&s, |d| d.placements.get_mut("pl_subject").unwrap().transform.pos[0] = 1.0),
         edit(&s, |d| d.lights.get_mut("key").unwrap().pos[0] = 1.0),
         edit(&s, |d| d.fps = 30),
+        talking(0.0),
+        talking(0.5),
     ];
     let mut seen = std::collections::BTreeSet::from([first]);
     for (i, other) in other.iter().enumerate() {

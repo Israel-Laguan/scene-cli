@@ -374,6 +374,9 @@ pub struct Placement {
     /// Persistent hand/foot contact constraints solved via grounding + 2-bone IK (F-036).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub contacts: Vec<crate::rig::ContactConstraint>,
+    /// A face from a shared clip, in place of the face weights of the model's own clip. Keys, `morphWeights` and the score come on top.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub face_clip: Option<crate::canonical::FaceClip>,
     /// Silent acting on top of the pose and its keys.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub score: Option<crate::performance::Acting>,

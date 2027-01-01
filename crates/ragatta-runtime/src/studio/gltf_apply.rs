@@ -24,6 +24,8 @@ pub(super) struct PendingGltf {
     pub(super) assembly: super::assembly::Plan,
     /// Morph target weights applied to base and rebound garment meshes (T-089).
     pub(super) morph_weights: BTreeMap<String, f32>,
+    /// Weights of a shared face clip by channel, under `face`.
+    pub(super) face_clip: BTreeMap<String, f32>,
     /// Face shapes changed by the pose's keys, under `morph_weights`.
     pub(super) face: BTreeMap<String, FaceBlend>,
     /// Joints named by the pose's keys; the model must have them.
@@ -176,6 +178,14 @@ pub(super) fn spawn(
         *pose.entry(n).or_insert(Quat::IDENTITY) *= q;
     }
     let face = named.map(|np| np.keyed_face(key_sec)).unwrap_or_default();
+    let face_clip = match &p.face_clip {
+        Some(f) => {
+            let clip = ragatta_core::parse_canonical_clip_id(&f.clip).and_then(|id| scene.canonical_clips.get(id));
+            let clip = clip.filter(|c| !c.face_tracks.is_empty());
+            clip.ok_or_else(|| RuntimeError::Asset(format!("faceClip: the scene has no shared clip `{}` with faceTracks", f.clip)))?.sample_face(f.time_sec)
+        }
+        None => BTreeMap::new(),
+    };
     let root_offset = named.map(|np| np.root_offset).unwrap_or_default();
     let tf = Transform { scale: tf.scale * a.unit_scale, ..tf };
     let rigged = world.contains_resource::<rig::RigPending>();
@@ -211,6 +221,7 @@ pub(super) fn spawn(
             rigged,
             assembly,
             morph_weights: p.morph_weights.clone(),
+            face_clip,
             face,
             key_nodes,
             canonical_pose,
@@ -248,6 +259,7 @@ const LAYER_WAIT: u8 = 2;
 pub(super) struct LayerPose {
     pose: BTreeMap<String, Quat>,
     morph_weights: BTreeMap<String, f32>,
+    face_clip: BTreeMap<String, f32>,
     face: BTreeMap<String, FaceBlend>,
     entities: Vec<Entity>,
     /// Calls to `apply_ready_gltfs` (one update each) still to wait.
@@ -284,7 +296,7 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
             world.entity_mut(root).insert(*layer.retry);
             continue;
         }
-        let LayerPose { pose, morph_weights, face, entities, .. } = layer;
+        let LayerPose { pose, morph_weights, face_clip, face, entities, .. } = layer;
         for &e in &entities {
             let joint = world.get::<Name>(e).and_then(|n| pose.get(n.as_str())).copied();
             if let (Some(r), Some(mut t)) = (joint, world.get_mut::<Transform>(e)) {
@@ -292,6 +304,7 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
             }
             world.entity_mut(e).remove::<AnimationPlayer>();
         }
+        play_face(world, &entities, &face_clip);
         if let Err(e) = blend_face(world, &entities, &face) {
             first_error.get_or_insert(e);
         }
@@ -359,6 +372,7 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
             rigged,
             assembly,
             morph_weights,
+            face_clip,
             face,
             canonical_pose,
             wanted,
@@ -376,7 +390,7 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
 
         // A rigged projection also waits on a clip without overrides: the rig pass must read (and may write) evaluated joints,
         // and the dropped player can no longer overwrite lookAt/aimAt rotations.
-        let layer = clip.is_some() && (!pose.is_empty() || !morph_weights.is_empty() || !face.is_empty() || rigged);
+        let layer = clip.is_some() && (!pose.is_empty() || !morph_weights.is_empty() || !face_clip.is_empty() || !face.is_empty() || rigged);
         if let Some((handle, seconds)) = clip {
             super::clip::play_clip(world, &all, handle, seconds)?;
         }
@@ -385,6 +399,7 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
             world.entity_mut(root).insert(LayerPose {
                 pose: pose.clone(),
                 morph_weights: morph_weights.clone(),
+                face_clip: face_clip.clone(),
                 face: face.clone(),
                 entities: all.clone(),
                 wait: LAYER_WAIT,
@@ -436,6 +451,7 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
             }
         }
         if !layer {
+            play_face(world, &all, &face_clip);
             if let Err(e) = blend_face(world, &all, &face) {
                 first_error.get_or_insert(e);
             }
@@ -502,6 +518,19 @@ pub(super) fn apply_morph_weights(world: &mut World, entities: &[Entity], weight
             weights.contains_key(name)
         });
     }
+}
+
+/// Puts the weights of a shared face clip on the shapes that play its channels. Other shapes stay as they are.
+fn play_face(world: &mut World, entities: &[Entity], face: &BTreeMap<String, f32>) {
+    if face.is_empty() {
+        return;
+    }
+    let names = super::performance::model_names(world, entities);
+    edit_morph_weights(world, entities, |name, slot| {
+        let weight = ragatta_core::canonical::face_weight(face, names.channel(name));
+        *slot = weight.unwrap_or(*slot);
+        weight.is_some()
+    });
 }
 
 /// Moves face shapes from the clip's weights toward those of the pose's keys. A shape that no mesh has is an error.
@@ -647,6 +676,7 @@ mod tests {
             rigged: true,
             assembly: Default::default(),
             morph_weights: BTreeMap::new(),
+            face_clip: BTreeMap::new(),
             face: BTreeMap::new(),
             key_nodes: vec![],
             canonical_pose: None,

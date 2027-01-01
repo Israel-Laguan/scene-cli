@@ -338,6 +338,18 @@ fn fit(state: &AppState, scene: &SceneDoc, cut: &mut CutDef, problems: &mut Vec<
         probe.cuts = vec![cut.clone()];
         crate::rig::validate(&probe, &state.library).is_ok()
     };
+    let mut beats_alone = cut.clone();
+    beats_alone.start.placements.clear();
+    beats_alone.end.placements.clear();
+    if !plays(&beats_alone) {
+        for beat in &mut cut.beats {
+            if let CutBeat::Known(KnownBeat::Pose { placement_id, contacts, .. }) = beat
+                && contacts.take().is_some()
+            {
+                lost.insert((placement_id.clone(), "contacts of a beat"));
+            }
+        }
+    }
     if !plays(cut) {
         // Something else holds the prop by now, or a model lost a joint. Start from what the scene has, and put back what goes, each
         // setting on its own.

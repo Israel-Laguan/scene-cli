@@ -46,16 +46,7 @@
           "target": [0, 0.75, 0.7],
           "focalLengthMm": 35
         },
-        "placements": {
-          "man": {
-            "contacts": [
-              {
-                "limb": "leftFoot",
-                "target": [0.078, -0.005, 1.0106]
-              }
-            ]
-          }
-        }
+        "placements": {}
       },
       "beats": [
         {
@@ -77,7 +68,13 @@
           "endFrame": 47,
           "placementId": "man",
           "poseOrAnim": "canonical:pose/stand",
-          "fadeFrames": 12
+          "fadeFrames": 12,
+          "contacts": [
+            {
+              "limb": "leftFoot",
+              "target": [0.078, -0.005, 1.0106]
+            }
+          ]
         }
       ]
     }

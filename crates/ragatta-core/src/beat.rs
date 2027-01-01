@@ -144,6 +144,9 @@ pub enum KnownBeat {
         start_sec: f32,
         #[serde(default)]
         fade_frames: u32,
+        /// Contacts while the beat is active, instead of the placement's own. `[]` is none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        contacts: Option<Vec<crate::rig::ContactConstraint>>,
         #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
         extra: serde_json::Map<String, Value>,
     },

@@ -101,3 +101,16 @@ fn a_take_notices_when_the_pose_of_a_beat_changes() {
     s.scenes.values_mut().next().unwrap().canonical_poses.get_mut("stand").unwrap().root_translation_hip_units = [0.0; 3];
     assert_ne!(before, take::freeze(&s, CUT).unwrap().print);
 }
+
+#[test]
+fn contacts_of_a_beat_hold_from_its_first_frame_to_its_last() {
+    let s = state(stop(json!({"endFrame":7,"contacts":[{"limb":"leftFoot","target":[0,0,1]}]})));
+    // The fade starts before the middle of the cut, and its first frame is still the walk.
+    assert_eq!([1, 2, 4, 7, 8].map(|f| subject(&at(&s, f)).contacts.len()), [0, 1, 1, 1, 0]);
+    assert_eq!(subject(&at(&s, 2)).pose_or_anim.as_deref(), Some("canonical:clip/walk"));
+
+    let wrong = state(stop(json!({"contacts":[{"limb":"leftFoot","target":"nobody:head"}]})));
+    let scene = wrong.active_scene().unwrap().clone();
+    let error = reconcile(&wrong, Diff::LoadScene { scene }).unwrap_err().to_string();
+    assert!(error.contains("beat `stop`") && error.contains("`nobody`"), "{error}");
+}

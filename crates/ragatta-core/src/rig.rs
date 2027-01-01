@@ -4,6 +4,7 @@
 //! touched. The renderer applies them after pose, variation and clip evaluation, in `order` (targets and parents first); this
 //! module only holds the contract and its renderer-free validation.
 
+use crate::beat::{CutBeat, KnownBeat};
 use crate::diff::ReconcileError;
 use crate::model::{AssetDef, AssetId, Placement, PlacementId, PlacementOverride, SceneDoc, Vec3Arr};
 use serde::{Deserialize, Serialize};
@@ -384,8 +385,16 @@ pub(crate) fn validate(scene: &SceneDoc, library: &BTreeMap<AssetId, AssetDef>) 
     let base: BTreeMap<&str, Placement> = scene.placements.iter().map(|(id, p)| (id.as_str(), p.clone())).collect();
     check(&base, library, "").map_err(ReconcileError::Invalid)?;
     for cut in &scene.cuts {
+        let held: Vec<_> = cut
+            .beats
+            .iter()
+            .filter_map(|b| match b {
+                CutBeat::Known(KnownBeat::Pose { id, placement_id, contacts: Some(contacts), .. }) => Some((id, placement_id, contacts)),
+                _ => None,
+            })
+            .collect();
         for (name, anchor) in [("start", &cut.start), ("end", &cut.end)] {
-            if !anchor.placements.values().any(PlacementOverride::has_rig) {
+            if held.is_empty() && !anchor.placements.values().any(PlacementOverride::has_rig) {
                 continue;
             }
             let mut merged = base.clone();
@@ -395,6 +404,12 @@ pub(crate) fn validate(scene: &SceneDoc, library: &BTreeMap<AssetId, AssetDef>) 
                 }
             }
             check(&merged, library, &format!(" (cut `{}` {name})", cut.id)).map_err(ReconcileError::Invalid)?;
+            for (beat, id, contacts) in &held {
+                let Some(before) = merged.get(id.as_str()).map(|p| p.contacts.clone()) else { continue };
+                merged.entry(id.as_str()).and_modify(|p| p.contacts.clone_from(contacts));
+                check(&merged, library, &format!(" (cut `{}` {name}, beat `{beat}`)", cut.id)).map_err(ReconcileError::Invalid)?;
+                merged.entry(id.as_str()).and_modify(|p| p.contacts = before);
+            }
         }
     }
     Ok(())

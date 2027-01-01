@@ -1,5 +1,5 @@
 //! `pose` beats: another pose or clip from a frame of a cut on, with a fade from what the placement showed until then.
-//! Spike for issue #3. Only shared poses and clips can fade, because they name their joints the same way for every model.
+//! Only shared poses and clips can fade, because they name their joints the same way for every model.
 //!
 //! The mixed pose becomes a shared pose of the evaluated frame, which the renderer shows like any other. What comes after a pose
 //! (variation, scores, lookAt, contacts, face weights) therefore comes after the mix, and nothing is kept from frame to frame.
@@ -46,25 +46,29 @@ fn joints(scene: &SceneDoc, asset: &AssetDef, selection: Option<&str>, sec: f32)
 
 /// Shows an active `pose` beat. Does nothing for other beats, or when the placement or its model is missing.
 pub(crate) fn play(scene: &mut SceneDoc, library: &BTreeMap<AssetId, AssetDef>, beat: &KnownBeat, frame: u32, fps: f32) -> Result<(), ReconcileError> {
-    let KnownBeat::Pose { id, start_frame, end_frame, placement_id, pose_or_anim, start_sec, fade_frames, .. } = beat else { return Ok(()) };
+    let KnownBeat::Pose { id, start_frame, end_frame, placement_id, pose_or_anim, start_sec, fade_frames, contacts, .. } = beat else { return Ok(()) };
     let Some(p) = scene.placements.get(placement_id).filter(|_| (*start_frame..=*end_frame).contains(&frame)) else { return Ok(()) };
     let Some(asset) = library.get(&p.asset_id) else { return Ok(()) };
     let played = frame - start_frame;
     let sec = start_sec + played as f32 / fps;
-    let (mut shown, mut time) = (pose_or_anim.clone(), Some(sec));
+    let (mut shown, mut time) = (Some(pose_or_anim.clone()), Some(sec));
     if played < *fade_frames {
         let side = |selection, sec| joints(scene, asset, selection, sec).map_err(|e| ReconcileError::Invalid(format!("beat `{id}`: {e}")));
         let (from, to) = (side(p.pose_or_anim.as_deref(), p.anim_time_sec.unwrap_or(0.0))?, side(Some(pose_or_anim.as_str()), sec)?);
         if played == 0 {
-            return Ok(()); // Still the old pose, to the bit.
+            (shown, time) = (p.pose_or_anim.clone(), p.anim_time_sec); // Still the old pose, to the bit.
+        } else {
+            // NUL, so that it is no pose of the scene.
+            let name = format!("\0{placement_id}");
+            (shown, time) = (Some(format!("{CANONICAL_POSE_PREFIX}{name}")), None);
+            scene.canonical_poses.insert(name, mix(&from, &to, smooth(played as f32 / *fade_frames as f32)));
         }
-        // NUL, so that it is no pose of the scene.
-        let name = format!("\0{placement_id}");
-        (shown, time) = (format!("{CANONICAL_POSE_PREFIX}{name}"), None);
-        scene.canonical_poses.insert(name, mix(&from, &to, smooth(played as f32 / *fade_frames as f32)));
     }
     if let Some(p) = scene.placements.get_mut(placement_id) {
-        (p.pose_or_anim, p.anim_time_sec) = (Some(shown), time);
+        (p.pose_or_anim, p.anim_time_sec) = (shown, time);
+        if let Some(contacts) = contacts {
+            p.contacts.clone_from(contacts);
+        }
     }
     Ok(())
 }

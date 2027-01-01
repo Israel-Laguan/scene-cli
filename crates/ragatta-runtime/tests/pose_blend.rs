@@ -1,6 +1,8 @@
 //! Spike for issue #3: CesiumMan walks, stops and stands, as in `docs/spikes/walk-to-stand.scene.json`.
 
-use ragatta_core::{AppState, CutBeat, Diff, KnownBeat, RenderPassMode, SceneDoc, load_library_file, load_scene_file, reconcile, state_at};
+use ragatta_core::{
+    AppState, ContactConstraint, CutBeat, Diff, KnownBeat, RenderPassMode, RigTarget, SceneDoc, load_library_file, load_scene_file, reconcile, state_at,
+};
 use ragatta_runtime::{CaptureEngine, CaptureRequest, RuntimeError};
 use std::path::Path;
 
@@ -57,8 +59,16 @@ fn a_fade_slides_less_than_a_switch_and_contacts_hold_the_foot() {
         let [x, _, z] = foot(FADE.0 - 1)?;
         (FADE.0..=FADE.1).try_fold(0f32, |most, frame| foot(frame).map(|f| most.max((f[0] - x).hypot(f[2] - z))))
     };
-    let free = |scene: &mut SceneDoc| scene.cuts[0].end.placements.clear();
-    let held = match slide(state(|_| {})) {
+    let pose_beat = |scene: &mut SceneDoc, edit: &dyn Fn(&mut u32, &mut Vec<ContactConstraint>)| {
+        for beat in &mut scene.cuts[0].beats {
+            if let CutBeat::Known(KnownBeat::Pose { fade_frames, contacts: Some(contacts), .. }) = beat {
+                edit(fade_frames, contacts);
+            }
+        }
+    };
+    let free = |scene: &mut SceneDoc| pose_beat(scene, &|_, contacts| contacts.clear());
+    // In a longer cut, so that the fade starts before its middle.
+    let held = match slide(state(|scene| scene.cuts[0].duration_frames = 72)) {
         Err(RuntimeError::EngineUnavailable(m)) => {
             eprintln!("SKIP: no render engine: {m}");
             return engine.shutdown();
@@ -68,16 +78,20 @@ fn a_fade_slides_less_than_a_switch_and_contacts_hold_the_foot() {
     let plain = slide(state(free)).unwrap();
     // The body stops with the walk, so there is no way left to go.
     let switch = slide(state(|scene| {
-        free(scene);
-        for beat in &mut scene.cuts[0].beats {
-            match beat {
-                CutBeat::Known(KnownBeat::Pose { fade_frames, .. }) => *fade_frames = 0,
-                CutBeat::Known(KnownBeat::PlacementPath { waypoints, .. }) => waypoints[1][2] = 0.79,
-                _ => {}
-            }
+        pose_beat(scene, &|fade, contacts| {
+            *fade = 0;
+            contacts.clear();
+        });
+        if let CutBeat::Known(KnownBeat::PlacementPath { waypoints, .. }) = &mut scene.cuts[0].beats[0] {
+            waypoints[1][2] = 0.79;
         }
     }))
     .unwrap();
+    // A contact without weight says where the foot is, which is how the target of the example was found.
+    let asking = state(|scene| pose_beat(scene, &|_, contacts| (contacts[0].weight, contacts[0].target) = (0.0, RigTarget::Point([0.0; 3]))));
+    let seen = engine.observe(state_at(&asking, "STOP", FADE.0).unwrap(), 32, 32).unwrap();
+    let found = seen[0].contacts.as_ref().unwrap()[0].achieved_pos;
+    assert!(found.iter().zip([0.078, -0.005, 1.0106]).all(|(a, b)| (a - b).abs() < 1e-3), "{found:?}");
     engine.shutdown();
     println!("the planted foot slides {switch:.3} m with a switch, {plain:.3} m with a fade, {held:.3} m with contacts");
     assert!(held < 0.01 && held < plain && plain < 0.02 && switch > 0.15);

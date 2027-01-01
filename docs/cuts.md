@@ -91,6 +91,25 @@ Between the anchors, the focal length changes evenly. With `"zoom": "angle"` the
 - A keyed move does nothing outside of the frames of its beat.
 - Beats of one placement act in their order, so a later path or clip wins.
 
+## Changing a pose inside a cut
+
+`poseOrAnim` of an anchor switches in the middle of a cut. A `pose` beat changes it at any frame, and can fade:
+
+```json
+{"cut_id": "STOP", "beat": {"kind": "pose", "id": "stop", "startFrame": 24, "endFrame": 47, "placementId": "man",
+  "poseOrAnim": "canonical:pose/stand", "fadeFrames": 12, "contacts": [{"limb": "leftFoot", "target": [0.078, -0.005, 1.0106]}]}}
+```
+
+- From `startFrame` to `endFrame` the actor shows `poseOrAnim`. A clip starts at `startSec`. After the beat, the actor is as without it.
+- Over the first `fadeFrames` frames the new pose fades in, while the old clip plays on. 0 switches at once.
+- **Only shared poses and clips can fade**, `canonical:pose/<id>` and `canonical:clip/<id>`, and only without keys, bone overrides and a `rootOffset`. Import a model's own clip with `import_canonical_clip` first. Without a fade, every pose and clip works.
+- `contacts` replace those of the actor while the beat is active, and `[]` turns them off.
+- Pose variation, scores, `lookAt`, `aimAt`, contacts and face weights come after the fade.
+
+**To stop a walk without sliding feet,** start the fade when a foot has just landed, and let the `placement_path` end halfway through the fade. Then hold that foot with a contact. To find its place, give the beat a contact with `"weight": 0` and any target. That moves nothing, and `frame_report` at `startFrame` shows the foot under `contacts` as `achieved`. Use that as the target, without the weight.
+
+[`walk-to-stand.scene.json`](spikes/walk-to-stand.scene.json) is an example, and [this sheet](spikes/walk-to-stand.png) shows it with a switch, a fade and a contact.
+
 ## For a video editor
 
 `export_otio` writes the film as [OpenTimelineIO](https://opentimelineio.readthedocs.io/), with one clip for each cut at the frame rate of the scene. Lines of the notes with a frame are markers, red if they are open and green if they are done.
@@ -168,4 +187,4 @@ The first call lists them with a code. The call with that code moves them to `.t
 
 [Il Teatrino's operators](il-teatrino-operators.md) has every command of the editor with its tool here.
 
-Crossfades between two clips, layers and masks of an actor are not here. The editor's panels are not either. Its preview is not needed: `capture_still` shows any frame of any cut, and nothing in the scene changes.
+A crossfade is a [`pose` beat](#changing-a-pose-inside-a-cut), for shared clips only. Layers and masks of an actor are not here. The editor's panels are not either. Its preview is not needed: `capture_still` shows any frame of any cut, and nothing in the scene changes.

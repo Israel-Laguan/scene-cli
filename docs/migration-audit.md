@@ -238,7 +238,7 @@ Pinned at `6309cab`. Since then its `main` got two commits, #40 and #41, up to `
 - The editor extension itself: windows, sliders, dragging, tutorials. [The operator page](il-teatrino-operators.md) says for all 218 operators which tool does the same, or that none does.
 - `.bsn` scenes are not read. The ten demos were converted.
 - Motion blur ([#49](https://github.com/Israel-Laguan/scene-cli/issues/49)), detail levels by distance ([#50](https://github.com/Israel-Laguan/scene-cli/issues/50)), contact windows ([#47](https://github.com/Israel-Laguan/scene-cli/issues/47)) and a place for an elbow to point at ([#48](https://github.com/Israel-Laguan/scene-cli/issues/48)). Each is now an issue of its own.
-- Crossfades and two clips at once in the renderer ([#3](https://github.com/Israel-Laguan/scene-cli/issues/3)). The browser has clip layers.
+- Two clips at once in the renderer. Since this audit, shared clips can fade into each other ([#3](https://github.com/Israel-Laguan/scene-cli/issues/3)). The browser has clip layers.
 
 ## The ten demos
 

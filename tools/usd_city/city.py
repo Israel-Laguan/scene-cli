@@ -28,6 +28,7 @@ STEP = {SOUTH: (0, 1), NORTH: (0, -1), EAST: (1, 0), WEST: (-1, 0)}
 STREET, AVENUE, WIDE, DEEP = 6, 18, 30, 24
 PAINTS = ('turquoise', 'rose', 'ochre', 'lime', 'sky')
 MARKET, SQUARE = (1, 2), (1, 3)
+STATION = (93, 105, 117, 129)  # The piers of the metro that carry the station.
 
 
 class City:
@@ -218,6 +219,33 @@ def terrace(x, z):
     return float(rise*(44+11*sin(x/37+1)+7*sin(x/17+z/29)))
 
 
+def station(city, x):
+    """Mercado Central of Linea 1: four pieces of platform over the avenue, between the market and its square."""
+    first, last = STATION[0]-6, STATION[-1]+6
+    middle = (first+last)/2
+    for z in STATION:
+        city.put('metro-platform', x, 0, z, EAST)
+        city.put('metro-platform-roof', x, 0, z, EAST)
+        city.shops += [(x+s*3.4, 12.4, z) for s in (-1, 1)]
+    city.put('metro-platform-end', x, 0, first, EAST)
+    city.put('metro-platform-end', x, 0, last, WEST)
+    # A footbridge on each side. The stairs in the west go down to the market, and those in the east to the south.
+    west, east = STATION[0]+6, STATION[-1]-6
+    city.put('metro-access', x, 0, west, EAST)
+    city.put('metro-access', x, 0, east, WEST)
+    for z in STATION[:-1]:
+        for way, bridge in ((EAST, west), (WEST, east)):
+            if z+6 != bridge:
+                city.put('metro-platform-side', x, 0, z+6, way)
+    city.shops += [(x-10, 11.6, west), (x+10, 11.6, east)]
+    for s, turn in ((-1, WEST), (1, EAST)):
+        city.put('metro-name', x+s*5.56, 8.15, middle, turn)
+    city.put('metro-totem', x-10.1, UP, west-20.6, SOUTH)
+    city.put('metro-totem', x+10.1, UP, east+20.6, SOUTH)
+    for k in range(4):
+        city.put('metro-train', x, 9.16, middle+(k-1.5)*12.05, EAST)
+
+
 def hill(city, x0, x1):
     rng = city.rng
     for row in range(9):
@@ -342,10 +370,10 @@ def make(known):
     # The metro. Its piers stand between the crossings.
     z = -39
     while z < end_z+40:
-        city.put('metro-track', avenue, 0, z, EAST)
+        if z not in STATION:
+            city.put('metro-track', avenue, 0, z, EAST)
         z += 12
-    for k in range(4):
-        city.put('metro-train', avenue, 9.16, 74+k*12.05, EAST)
+    station(city, avenue)
     # Poles and cables along the streets that run east, on the north side.
     for j, z in enumerate(across):
         for i, x in enumerate(blocks_x):
@@ -558,6 +586,8 @@ CAMERAS = {
     'Calle': ((46.5, 1.75, 113.2), (70, 2.9, 109.5), 24),
     'Corner': ((138, 1.7, 152.5), (150, 5.2, 139), 22),
     'Rooftops': ((101, 21, 186), (89, 6, 92), 26),
+    'Station': ((66, 3.6, 127), (91, 7.9, 108.5), 24),
+    'Platform': ((88.7, 11.15, 134), (91.2, 10.9, 100), 22),
     'Hill': ((66, 19, 42), (80, 17, -60), 30),
 }
 

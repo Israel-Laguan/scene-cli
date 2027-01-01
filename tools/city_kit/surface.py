@@ -574,3 +574,75 @@ def tyre(t):
 
 
 KINDS.update(train=train, leaf=leaf, bark=bark, solar=solar, lamp=lamp, tail=tail, tyre=tyre, car=painted_steel('#a9a79d'), moto=painted_steel('#9c2f2a'))
+
+
+def terrazzo(t):
+    """A platform floor, with the white edge and the yellow studs that warn of the track."""
+    grain, side = t.at('grain', 3), abs(t.d)
+    chip = smooth(t.at('chip', 3), .72, .8)
+    colour = mix(rgb('#8f8b82')*(.9+.15*t.at('blotch')[:, None]), rgb('#c4beb0'), chip*.5)
+    tile = np.minimum(abs(np.mod(t.a+.3, .6)-.3), abs(np.mod(t.b+.3, .6)-.3))
+    joint = 1-smooth(tile, .002, .005)
+    on = t.up*(t.z > 9.3)
+    studs = on*smooth(side, 1.795, 1.8)*(1-smooth(side, 2.2, 2.205))
+    knob = np.hypot(np.mod(t.a, .05)-.025, np.mod(t.b, .05)-.025)
+    colour = mix(colour, mix(CURB*(.85+.3*t.at('blotch')[:, None]), CONCRETE, smooth(t.at('chip', 2), .84, .95)*.7), studs)
+    colour = mix(colour, rgb('#bdb9ad'), on*(1-smooth(side, 1.6, 1.605))*(1-smooth(t.at('chip'), .7, .9)*.7))
+    colour = mix(colour, SOOT, joint*.5*(1-studs)+.25*(1-smooth(t.at('spot'), .6, 1)))
+    t.height += .004*(1-smooth(knob, .009, .013))*studs-.0012*joint+.0002*(grain-.5)
+    t.rough[:] = .45+.25*t.at('blotch')
+    return colour
+
+
+def ribbed(t):
+    """Roof sheet with folds every 25 cm."""
+    colour = zinc(t)
+    t.height += .02*smooth(np.cos(t.s*2*np.pi/.25), .6, .9)
+    return colour
+
+
+def tube(t):
+    t.glow = rgb('#eef3ff')*np.ones((len(t.s), 3))
+    return rgb('#cfd2d2')*np.ones((len(t.s), 3))
+
+
+def written(text, wide, high, size):
+    from PIL import Image, ImageDraw, ImageFont
+    image = Image.new('L', (wide, high))
+    draw, font = ImageDraw.Draw(image), ImageFont.load_default(size)
+    # The letters of Pillow have no accents, so the one of an O is drawn here.
+    plain = text.replace('Ó', 'O')
+    left = (wide-draw.textlength(plain, font))/2
+    draw.text((left, high/2), plain, 255, font, anchor='lm', stroke_width=2)
+    if 'Ó' in text:
+        before = text.index('Ó')
+        x = left+(draw.textlength(plain[:before], font)+draw.textlength(plain[:before+1], font))/2
+        top = high/2-size*.36
+        draw.line((x-size*.03, top-size*.07, x+size*.10, top-size*.20), 255, round(size*.09))
+    return np.asarray(image, float)/255
+
+
+def name_board(t):
+    """ESTACION MERCADO CENTRAL in white on the red of Linea 1, lit from inside."""
+    u, v = (t.s+4.5)/9, (t.z-.03)/.94
+    u = np.where(t.n[:, 1] < 0, u, 1-u)
+    text = ndimage.map_coordinates(written('ESTACIÓN MERCADO CENTRAL', 2304, 240, 138), [(1-v)*239, u*2303], order=1, mode='constant')
+    colour = mix(rgb('#8f2421')*(.9+.15*t.at('blotch')[:, None]), rgb('#e4e0d4'), np.maximum(text, smooth(abs(v-.5), .44, .45)))
+    front = abs(t.n[:, 1]) > .7
+    t.glow = colour*(front*(.55+.3*text))[:, None]
+    t.rough[:] = .35
+    return t.grime(colour, .3, .5)
+
+
+def roundel(t):
+    """A white M on red: here is the metro."""
+    u, v = t.s/.8+.5, (t.z-2.5)/.8
+    u = np.where(t.n[:, 1] < 0, u, 1-u)
+    text = ndimage.map_coordinates(written('M', 256, 256, 200), [(1-v)*255, u*255], order=1, mode='constant')
+    colour = mix(rgb('#9a2622')*np.ones((len(t.s), 3)), rgb('#e9e5da'), text)
+    t.glow = colour*((abs(t.n[:, 1]) > .7)*.8)[:, None]
+    t.rough[:] = .35
+    return colour
+
+
+KINDS.update(terrazzo=terrazzo, ribbed=ribbed, tube=tube, name=name_board, roundel=roundel, red=painted_steel('#8f2a27'))

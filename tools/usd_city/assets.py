@@ -17,6 +17,7 @@ from PIL import Image
 from pxr import Gf, Kind, Sdf, Usd, UsdGeom, UsdShade, Vt
 
 SIDE = 1024  # A city does not need the 2048 px of the kit.
+SHARP = {'metro-platform', 'metro-platform-roof', 'metro-access'}  # These are big, so they keep them.
 
 
 def identifier(name):
@@ -116,6 +117,7 @@ def asset(kit, out, rows, name):
     UsdShade.MaterialBindingAPI.Apply(prim)
     UsdGeom.Scope.Define(stage, root.AppendChild('Looks'))
     label = Path(rows[0]['file']).stem
+    full = 2*SIDE if name in SHARP else SIDE
 
     def look(where, stem, title, side, like=None):
         # A file name is used once in the whole city, so a reader that loses the folder of an asset still finds it.
@@ -127,7 +129,7 @@ def asset(kit, out, rows, name):
         return material(stage, root.AppendChild('Looks').AppendChild(identifier(title).capitalize()), put('colour', maps('colour'), title),
                         put('normal', base/f'{stem}-normal.png', shared), put('orm', base/f'{stem}-orm.png', shared),
                         put('glow', glow, shared) if glow.exists() else None)
-    plain = look(kit, label, 'turquoise', SIDE)
+    plain = look(kit, label, 'turquoise', full)
     # The first variant set is the strongest: a simpler shape brings its own material, whatever paint is chosen.
     lods, paints = prim.GetVariantSets().AddVariantSet('lod'), prim.GetVariantSets().AddVariantSet('paint')
     for row in rows:
@@ -135,7 +137,7 @@ def asset(kit, out, rows, name):
         choice = f'lod{level}' if level else 'full'
         lods.AddVariant(choice)
         lods.SetVariantSelection(choice)
-        m = look(kit, Path(row['file']).stem, choice, SIDE >> level) if level else None
+        m = look(kit, Path(row['file']).stem, choice, full >> level) if level else None
         with lods.GetVariantEditContext():
             shape(mesh, kit/row['file'])
             if m:
@@ -145,7 +147,7 @@ def asset(kit, out, rows, name):
         where = kit if paint == 'turquoise' else kit/paint
         if paint != 'turquoise' and not (where/'maps'/f'{label}-colour.png').exists():
             continue
-        m = plain if paint == 'turquoise' else look(where, label, paint, SIDE, 'turquoise')
+        m = plain if paint == 'turquoise' else look(where, label, paint, full, 'turquoise')
         paints.AddVariant(paint)
         paints.SetVariantSelection(paint)
         with paints.GetVariantEditContext():

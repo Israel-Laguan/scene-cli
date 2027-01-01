@@ -824,9 +824,177 @@ def mototaxi():
     return p
 
 
+def pier(p, top, reach):
+    """A round pier and the head that carries the deck. `reach` is how far the head goes to each side."""
+    ring = [(.66*cos(t), .66*sin(t)) for t in np.linspace(0, 2*pi, (21, 13, 9)[p.level])[:-1]]
+    p.prism(ring, (0, top-1.25), 'raw')
+    p.solid([(x, y, z) for z, w, d in ((top-1.25, .75, .75), (top-.25, .9, reach), (top, .9, reach)) for x, y in ((-w, -d), (w, -d), (w, d), (-w, d))],
+            [(3, 2, 1, 0), (8, 9, 10, 11), *[(a*4+k, a*4+(k+1) % 4, (a+1)*4+(k+1) % 4, (a+1)*4+k) for a in (0, 1) for k in range(4)]], 'raw')
+
+
+def screen(p, x0, x1, y, s):
+    """The side of a platform: red steel with a rail, and open above. `s` is the side of the track, 1 or -1."""
+    p.box((x0, x1), sorted((y, y+s*.06)), (9.52, 10.45), 'red')
+    p.box((x0, x1), sorted((y-s*.02, y+s*.08)), (10.45, 10.52), 'post')
+    for x in (x0, x1):
+        p.box(sorted((x, x+(.06 if x == x0 else -.06))), sorted((y-s*.012, y+s*.072)), (9.52, 10.45), 'post')
+
+
+def metro_platform():
+    """12 m of station on one pier: track, and a platform on each side 9.5 m above the street."""
+    p = Shape()
+    pier(p, 7.8, 4.7)
+    p.grid(spaced(-6, 6, 3), [-5.5, -1.6, -1.5, 1.5, 1.6, 5.5], [7.8, 8.9, 9.0, 9.5],
+           lambda x, y, z: abs(y) < 1.6 if z < 8.9 else z < 9 or abs(y) > 1.5, 'raw', back='raw', ground=True)
+    for x in (-4.5, -1.5, 1.5, 4.5):
+        for s in (-1, 1):
+            # Ribs below the platforms.
+            p.solid([(a, s*b, c) for a in (x-.12, x+.12) for b, c in ((1.6, 8.0), (1.6, 8.9), (5.4, 8.9), (5.4, 8.75))],
+                    [(0, 1, 2, 3), (7, 6, 5, 4), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)], 'raw')
+    for s in (-1, 1):
+        bar(p, spaced(-6, 6, 3), sorted((s*1.5, s*5.5)), (9.5, 9.52), 'terrazzo', back='terrazzo', ground=True)
+        p.box((-6, 6), sorted((s*.72, s*.79)), (9.0, 9.16), 'rebar')
+        screen(p, -4.4, 4.4, s*5.36, s)
+        p.box((-1.4, 1.4), sorted((s*4.75, s*5.2)), (9.93, 9.98), 'wood')
+        for x in (-1.1, 1.1):
+            p.box((x-.04, x+.04), sorted((s*4.8, s*5.15)), (9.52, 9.93), 'iron')
+    if p.level < 2:
+        for i in range(16):
+            x = -5.625+i*.75
+            p.box((x-.12, x+.12), (-1.1, 1.1), (9.0, 9.05), 'raw')
+    return p
+
+
+def metro_platform_roof():
+    """The arched roof of 12 m of station, with its posts, lamps and solar panels."""
+    p = Shape()
+    for s in (-1, 1):
+        p.box((-2.2, 2.2), sorted((s*3.3, s*3.42)), (12.55, 12.62), 'tube')
+        p.box((-2.3, 2.3), sorted((s*3.27, s*3.45)), (12.62, 12.68), 'box')
+        for x in (-2, 2):
+            p.rod((x, s*3.36, 12.66), (x, s*3.36, 14.0), .012, 'iron', 6)
+    # The roof is part of a circle of 10 m: 12 m wide, and 2 m higher in the middle than at the sides.
+    arch = lambda a, lift=0: ((10+lift)*sin(radians(a)), 4.65+(10+lift)*cos(radians(a)))
+    shell = lambda x, a, lift: (x, *arch(a, lift))
+    for a, b, kind in ((-36.8, -8, 'ribbed'), (-8, 8, 'clear'), (8, 36.8, 'ribbed')):
+        n = max(1, round((b-a)/(4.8*2**p.level)))
+        bar(p, spaced(-6, 6, 3), [a+(b-a)*i/n for i in range(n+1)], (0, .05), kind, shell, back=kind, ground=True)
+    for x in (-4.5, -1.5, 1.5, 4.5):
+        for s in (-1, 1):
+            p.rod((x, s*5.2, 9.52), (x, s*5.2, 13.1), .065, 'post', 10)
+        n = (14, 8, 5)[p.level]
+        line = [(x, *arch(-36+72*i/n, -.1)) for i in range(n+1)]
+        for a, b in zip(line, line[1:]):
+            p.rod(a, b, .06, 'post', 8)
+    for x in (-3, 0, 3):
+        bar(p, (x-1.3, x+1.3), (12, 18.5, 25), (.12, .16), 'solar', shell, back='box', ground=True)
+    return p
+
+
+def metro_platform_side():
+    """3.2 m of platform side, to close a gap where no footbridge starts. At +Y."""
+    p = Shape()
+    screen(p, -1.6, 1.6, 5.36, 1)
+    return p
+
+
+def metro_platform_end():
+    """The end of both platforms. It looks at +X, and x = 0 is where the station stops."""
+    p = Shape()
+    for s in (-1, 1):
+        screen(p, -1.6, 0, s*5.36, s)
+        p.box((-.07, -.01), sorted((s*1.62, s*5.34)), (9.52, 10.6), 'red')
+        p.box((-.08, 0), sorted((s*1.6, s*5.35)), (10.6, 10.66), 'post')
+    return p
+
+
+def metro_access():
+    """From the platform at +Y over the road to the sidewalk: a footbridge, stairs that go down to +X, and a lift."""
+    p = Shape()
+    y0, y1 = 9.25, 10.95
+    bar(p, (-1.5, 1.5), (5.5, y1+.05), (9.15, 9.5), 'raw', back='raw', ground=True)
+    bar(p, (-1.5, 1.5), (5.5, y1+.05), (9.5, 9.52), 'terrazzo', back='terrazzo', ground=True)
+
+    def side(x, a, b):
+        p.box((x-.03, x+.03), (a, b), (9.52, 10.5), 'red')
+        p.box((x-.045, x+.045), (a, b), (10.5, 10.56), 'post')
+    side(-1.47, 5.5, y0)
+    side(1.47, 5.5, y0)
+    p.box((-1.5, 1.5), (y1-.01, y1+.05), (9.52, 10.5), 'red')
+    p.box((-1.5, 1.5), (y1-.025, y1+.065), (10.5, 10.56), 'post')
+    bar(p, (-1.75, 1.75), (5.95, y1+.25), (12.35, 12.42), 'ribbed', back='ribbed', ground=True)
+    for x in (-1.4, 1.4):
+        for y in (6.2, y0-.1, y1):
+            p.rod((x, y, 9.52), (x, y, 12.35), .05, 'post', 8)
+        p.rod((x*.8, (y0+y1)/2, 0), (x*.8, (y0+y1)/2, 9.15), .2, 'raw', 14)
+    p.box((-.6, .6), (7.4, 7.5), (12.28, 12.35), 'tube')
+    # 55 steps of 17 x 28 cm in three flights.
+    x, z, rise, tread = 1.5, 9.52, .1703, .28
+    flights = []
+    for steps in (19, 18, 18):
+        start = (x, z)
+        for i in range(steps):
+            z -= rise
+            if i < steps-1:
+                p.box((x, x+tread+.02), (y0, y1), (z-.06, z), 'raw')
+                p.box((x-.005, x+.02), (y0, y1), (z, z+rise-.06), 'raw')
+                x += tread
+        flights.append((start, (x, z)))
+        if steps != 18 or len(flights) < 3:
+            p.box((x, x+1.3), (y0, y1), (z-.16, z), 'raw')
+            p.rod((x+.65, (y0+y1)/2, 0), (x+.65, (y0+y1)/2, z-.16), .17, 'raw', 14)
+            x += 1.3
+    for (xa, za), (xb, zb) in flights:
+        for y in (y0-.03, y1+.03):
+            for lift, r, kind in ((-.28, .11, 'post'), (.98, .03, 'post'), (.55, .016, 'iron')):
+                p.rod((xa, y, za+lift), (xb, y, zb+lift), r, kind, 8)
+            n = 6 if p.level == 0 else 3
+            for i in range(n+1):
+                u = (i+.02)/(n+.04)
+                a, b = xa+(xb-xa)*u, za+(zb-za)*u
+                p.rod((a, y, b-.25), (a, y, b+.98), .016, 'iron', 6)
+    # The lift.
+    a, b = -3.45, -1.62
+    for x in (a, b):
+        for y in (y0, y1):
+            p.box((x-.06, x+.06), (y-.06, y+.06), (0, 12.5), 'post')
+    for z in (0, 2.7, 5.8, 9.35, 12.4):
+        p.box((a, b), (y0-.05, y0+.05), (z, z+.15), 'post')
+        p.box((a, b), (y1-.05, y1+.05), (z, z+.15), 'post')
+        p.box((a-.05, a+.05), (y0+.06, y1-.06), (z, z+.15), 'post')
+    p.box((a+.06, b-.06), (y0-.01, y0+.01), (.15, 12.4), 'glass')
+    p.box((a+.06, b-.06), (y1-.01, y1+.01), (.15, 12.4), 'glass')
+    p.box((a-.01, a+.01), (y0+.06, y1-.06), (.15, 12.4), 'glass')
+    p.box((b-.01, b+.01), (y0+.06, y1-.06), (2.6, 9.35), 'glass')
+    p.box((a-.15, b+.15), (y0-.15, y1+.15), (12.55, 12.68), 'box')
+    p.box((a+.2, b-.2), (y0+.2, y1-.2), (3.6, 5.9), 'steel')
+    p.box((a+.25, b-.25), (y0+.19, y0+.2), (4.4, 5.6), 'tube')
+    return p
+
+
+def metro_name():
+    """A name board of 9 x 1 m. Its back is the wall line."""
+    p = Shape()
+    p.box((-4.5, 4.5), (-.16, -.04), (.03, .97), 'name')
+    for x in (-3.5, 0, 3.5):
+        p.box((x-.05, x+.05), (-.04, 0), (.1, .9), 'iron')
+    return p
+
+
+def metro_totem():
+    p = Shape()
+    p.rod((0, 0, 0), (0, 0, 2.5), .05, 'post', 10)
+    p.box((-.4, .4), (-.07, .07), (2.5, 3.3), 'roundel')
+    p.box((-.2, .2), (-.2, .2), (0, .06), 'post')
+    return p
+
+
 EXTRAS = {name: (26+i, make) for i, (name, make) in enumerate((
     ('metro-track', metro_track), ('metro-train', metro_train), ('street-lamp', street_lamp), ('utility-pole', utility_pole),
-    ('ficus', ficus), ('robotaxi', robotaxi), ('mototaxi', mototaxi)))}
+    ('ficus', ficus), ('robotaxi', robotaxi), ('mototaxi', mototaxi),
+    ('metro-platform', metro_platform), ('metro-platform-side', metro_platform_side), ('metro-platform-end', metro_platform_end),
+    ('metro-access', metro_access), ('metro-name', metro_name), ('metro-totem', metro_totem),
+    ('metro-platform-roof', metro_platform_roof)))}
 MAKE = dict(zip([name for name, *_ in blockout.PIECES], (
     road_straight, road_crossing, road_junction, sidewalk, sidewalk_corner, plaza_energy, shop_open, shop_shutter, shop_grille, street_door, corner_ground,
     wall_window, wall_balcony, wall_side, corner_upper, roof, parapet, parapet_corner, rebar_column, water_tank, market_stall, market_counter, market_roof, sign, roof_corner)))

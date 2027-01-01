@@ -534,14 +534,16 @@ def train(t):
 
 def leaf(t):
     """The dense crown of a pruned ficus. A few veins glow, as on the promenades of Las Flores."""
-    each, grain = t.p('blotch', t.s+.31*t.d, t.z+.17*t.d, 3), t.p('grain', t.s+.5*t.d, t.z+.5*t.d, 2)
+    # Seen from the side a crown is a tangle of small leaves, so the pattern follows the way each spot looks.
+    around = np.arctan2(t.n[:, 1], t.n[:, 0])*3/(2*np.pi)
+    each, grain = t.p('chip', around, t.z*.7, 3), t.p('grain', around, t.z, 3)
     light = smooth(t.n[:, 2], -.6, 1)
     colour = mix(rgb('#22331f')*np.ones((len(t.s), 3)), rgb('#5b7a3c'), np.clip(.15+.55*light*each+.3*grain, 0, 1))
-    colour = mix(colour, rgb('#141c12'), smooth(.45-each, 0, .3)*.7)
-    vein = 1-smooth(abs(t.p('crack', t.s+.31*t.d, t.z, 1)-.5), .004, .02)
+    colour = mix(colour, rgb('#10170e'), smooth(.42-each, 0, .2)*.8)
+    vein = 1-smooth(abs(t.p('crack', around, t.z*.7, 1)-.5), .002, .012)
     t.glow = rgb('#5fd0a8')*(.35*vein)[:, None]
-    t.height += .03*(each-.5)+.006*(grain-.5)
-    return mix(colour, DUST, .18*light)
+    t.height += .018*(each-.5)+.004*(grain-.5)
+    return mix(colour, DUST, .12*light)
 
 
 def bark(t):

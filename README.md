@@ -30,6 +30,8 @@ See [Model tools](crates/model-tools/README.md) for conversion and optimization,
 
 [Parts of a rig](docs/rig-modules.md) finds hands, tails, wings and more in a model, and says what it lacks. [Repair a rig](docs/rig-repair.md) is for what no option can fix, with Blender or by hand.
 
+[A street kit](tools/city_kit) makes modular pieces of a Latin American street in Blender, and [a neighbourhood in USD](tools/usd_city/README.md) puts them together.
+
 [Verification](docs/verification.md) says how the ten demo scenes are replayed, and which checks need a download.
 
 ## What is new

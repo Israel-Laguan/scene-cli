@@ -40,7 +40,7 @@ impl Library {
         let bytes = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
         let image = threers::utils::jpeg::decode_jpeg(&bytes).map_err(|e| format!("{}: {e:?}", file.display()))?;
         let format = if colour { TextureFormat::Rgba8UnormSrgb } else { TextureFormat::Rgba8Unorm };
-        let texture = Arc::new(Texture { anisotropy: 8, ..Texture::new(image.width, image.height, format, image.rgba) });
+        let texture = Arc::new(Texture::new(image.width, image.height, format, image.rgba));
         self.loaded.insert((file.to_path_buf(), colour), texture.clone());
         Ok(texture)
     }
@@ -129,6 +129,7 @@ fn main() -> Result<(), Fail> {
     }
     let mut ids = Vec::new();
     scene.arena.traverse(scene.root, &mut |id, _| ids.push(id));
+    let mut dome = None;
     let (mut pieces, mut kinds, mut triangles, mut lamps) = (0, 0, 0, 0);
     for id in ids {
         let Some(object) = scene.arena.get_mut(id) else { continue };
@@ -138,13 +139,27 @@ fn main() -> Result<(), Fail> {
         match &mut object.kind {
             ObjectKind::InstancedMesh(mesh) => {
                 let path = format!("/{}/Kit/{name}", root.name);
-                let prototype = layer.prim_at(&path).ok_or_else(|| format!("no prototype at {path}"))?;
+                // The lit windows of the night have a plain material, which threers already made.
+                let Some(prototype) = layer.prim_at(&path) else { continue };
                 let maps = library.maps(&layer, prototype, &path)?;
                 dress(&mut mesh.material, maps, if night { 1.5 } else { 0.25 });
                 mesh.instance_version = Some(1);
                 pieces += mesh.transforms.len();
                 triangles += mesh.transforms.len() * mesh.geometry.index.as_ref().map_or(0, |i| i.len() / 3);
                 kinds += 1;
+            }
+            ObjectKind::Mesh(mesh) if name == "SkyDome" => {
+                let file = library.files.get(&format!("sky-{title}.jpg")).cloned().ok_or("the stage has no sky picture")?;
+                let mut m = BasicMaterial::new(Color::WHITE);
+                m.map = Some(library.texture(&file, true)?);
+                m.side = 2;
+                m.render_state.depth_test = false;
+                m.render_state.depth_write = Some(false);
+                mesh.material = Arc::new(Material::Basic(m));
+                object.cast_shadow = false;
+                object.receive_shadow = false;
+                object.render_order = -1;
+                dome = Some(id);
             }
             ObjectKind::Light(light) => match light {
                 Light::Directional(sun) => {
@@ -167,22 +182,22 @@ fn main() -> Result<(), Fail> {
     }
     println!("{pieces} pieces of {kinds} kinds, {:.1} million triangles, {} textures, {lamps} lamps", triangles as f32 / 1e6, library.loaded.len());
 
-    let haze = if night { Color::new(0.010, 0.013, 0.030) } else { Color::new(0.56, 0.62, 0.68) };
+    let haze = if night { Color::new(0.030, 0.027, 0.034) } else { Color::new(0.56, 0.62, 0.68) };
     scene.background = haze;
     scene.fog.color = haze;
-    scene.fog.near = if night { 90.0 } else { 120.0 };
-    scene.fog.far = if night { 520.0 } else { 620.0 };
+    scene.fog.near = if night { 110.0 } else { 190.0 };
+    scene.fog.far = if night { 620.0 } else { 1150.0 };
     scene.fog.mode = 1;
     scene.add_light(HemisphereLight::new(
         if night { Color::new(0.20, 0.26, 0.45) } else { Color::new(0.80, 0.88, 1.0) },
         if night { Color::new(0.10, 0.07, 0.04) } else { Color::new(0.42, 0.36, 0.28) },
-        if night { 0.16 } else { 0.9 },
+        if night { 0.42 } else { 0.9 },
     ));
 
     let mut renderer = HeadlessRenderer::builder().size(size.0, size.1).build()?;
     println!("drawing on {}", renderer.adapter_info().name);
     renderer.set_msaa(4);
-    renderer.renderer().set_tone_mapping(ToneMapping::AcesFilmic, if night { 1.25 } else { 0.95 });
+    renderer.renderer().set_tone_mapping(ToneMapping::AcesFilmic, if night { 1.35 } else { 1.2 });
     renderer.renderer().set_shadow_type(ShadowType::PcfSoft);
     renderer.renderer().set_max_lights(1024, 8).ok();
     if night {
@@ -201,6 +216,12 @@ fn main() -> Result<(), Fail> {
         view.aspect = size.0 as f32 / size.1 as f32;
         view.position = eye;
         view.look_at(Vector3::new(eye.x - back.x, eye.y - back.y, eye.z - back.z));
+        // Haze hides everything as far as the dome, so a small one goes with the camera, behind the rest.
+        if let Some(sky) = dome.and_then(|id| scene.arena.get_mut(id)) {
+            let small = 0.04;
+            sky.scale = Vector3::new(small, small, small);
+            sky.position = Vector3::new(eye.x - 90.0 * small, eye.y, eye.z - 90.0 * small);
+        }
         let began = Instant::now();
         // Textures and light lists settle in the first frame.
         renderer.render(&mut scene, &view);

@@ -19,6 +19,7 @@ import random
 import sys
 
 import numpy as np
+from PIL import Image
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdLux, UsdShade, Vt
 
 G, UP = 3, .15
@@ -32,13 +33,15 @@ MARKET, SQUARE = (1, 2), (1, 3)
 class City:
     def __init__(self, known, seed=2077):
         self.known, self.rng = known, random.Random(seed)
-        self.placed, self.lamps, self.shops = [], [], []
+        self.placed, self.lamps, self.shops, self.windows = [], [], [], []
 
     def put(self, name, x, y, z, turn=0, paint='turquoise', lod=0, scale=1):
         if paint not in self.known[name]['paints']:
             paint = 'turquoise'
         lod = min(lod, self.known[name]['lods'][0]-1)
         self.placed.append(((name, lod, paint if lod == 0 else 'turquoise'), (x, y, z), turn, scale))
+        if name in ('wall-window', 'wall-balcony') and y > 1:
+            self.windows.append((name, (x, y, z), turn))
 
 
 def lots(rng, length):
@@ -128,7 +131,7 @@ def buildings(city, x0, z0, nx, nz, signs=False):
                     put('parapet', wx, UP+h*G, wz, turn)
                 elif rng.random() < .8:
                     city.put('rebar-column', wx-dx*.25+dz*1.3, UP+h*G, wz-dz*.25+dx*1.3, rng.random()*6, lod=1)
-                if signs and h > 1 and k not in signed and rng.random() < .5:
+                if signs and h > 1 and k not in signed and rng.random() < .22:
                     signed.add(k)
                     city.put('sign', wx+dz*1.2, UP+G, wz+dx*1.2, turn)
         if p['tank'] and k not in tanks and corner is None:
@@ -153,7 +156,7 @@ def sidewalks(city, x0, z0, nx, nz, trees=.25):
             if i % 5 == 2:
                 city.put('street-lamp', x, UP, z, turn+pi)
                 city.lamps.append((x, 6.1, z+s*1.6))
-            elif rng.random() < trees:
+            elif rng.random() < trees and not (s > 0 and i in (0, 4, 8, 9)):  # There are poles at those.
                 city.put('ficus', x, UP, z-s*.3, rng.random()*6, scale=rng.uniform(.75, 1))
     for j in range(nz):
         z = z0+(j+.5)*G
@@ -232,8 +235,9 @@ def hill(city, x0, x1):
                     if f < 0:
                         city.put('wall-side', cx, y, z+3, SOUTH, lod=2)
                         continue
-                    front = ('street-door' if i == 0 else rng.choice(('wall-window', 'shop-grille'))) if f == 0 else rng.choice(('wall-window', 'wall-window', 'wall-balcony', 'wall-side'))
-                    city.put(front, cx, y, z+3, SOUTH, paint, lod=0 if row < 3 and front != 'wall-side' else lod)
+                    front = ('street-door' if i == 0 else rng.choice(('wall-window', 'shop-grille'))) if f == 0 else rng.choice(('wall-window', 'wall-window', 'wall-window', 'wall-side'))
+                    # Only the full walls have other colours than turquoise.
+                    city.put(front, cx, y, z+3, SOUTH, paint, lod=lod if front == 'wall-side' else 0)
                     city.put('wall-side', cx, y, z-3, NORTH, lod=2)
                 for dz in (-1.5, 1.5):
                     city.put('roof', cx, base+floors*G, z+dz)
@@ -303,7 +307,7 @@ def make(known):
             elif (i, j) == SQUARE:
                 square(city, x, z, nx, nz)
             else:
-                buildings(city, x, z, nx, nz, signs=abs(i-1)+abs(j-2.5) < 2.6)
+                buildings(city, x, z, nx, nz, signs=abs(i-1)+abs(j-2.5) < 1.6)
     # Roads. Between the market and its square there are no cars: Calle del Mercado.
     for j, z in enumerate(across):
         for i, x in enumerate(blocks_x):
@@ -336,12 +340,12 @@ def make(known):
                 for k in (1.5, 4.5, 7.5):
                     city.put('ficus', c, UP, z-G+3*k+1.5, rng.random()*6, scale=rng.uniform(.8, 1))
     # The metro. Its piers stand between the crossings.
-    z = -30
-    while z < end_z+30:
+    z = -39
+    while z < end_z+40:
         city.put('metro-track', avenue, 0, z, EAST)
         z += 12
     for k in range(4):
-        city.put('metro-train', avenue, 9.16, 78+k*12.05, EAST)
+        city.put('metro-train', avenue, 9.16, 74+k*12.05, EAST)
     # Poles and cables along the streets that run east, on the north side.
     for j, z in enumerate(across):
         for i, x in enumerate(blocks_x):
@@ -417,6 +421,101 @@ def look_at(eye, target):
     return Gf.Matrix4d().SetLookAt(Gf.Vec3d(*eye), Gf.Vec3d(*target), Gf.Vec3d(0, 1, 0)).GetInverse()
 
 
+def sky_picture(path, day):
+    """The soft, dusty sky of the coast, or a dark one over the glow of a city. Left and right meet."""
+    h, w = 512, 2048
+    up = np.linspace(1, 0, h)[:, None]*np.ones((1, w))
+    rng = np.random.default_rng(3)
+    fx, fy = np.meshgrid(np.fft.fftfreq(w)*w, np.fft.fftfreq(h)*h*2.5)
+    f = np.hypot(fx, fy)
+    wave = np.fft.fft2(rng.standard_normal((h, w)))*np.where((f > 1) & (f < 160), np.maximum(f, 1)**-1.7, 0)
+    cloud = np.fft.ifft2(wave).real
+    cloud = np.clip((cloud-np.quantile(cloud, .45))/(cloud.max()*.55), 0, 1)*np.clip(up*4, 0, 1)
+    low, high, white = [np.array(c) for c in (((.80, .80, .76), (.42, .58, .76), (.90, .90, .87)) if day else ((.19, .175, .20), (.035, .05, .11), (.12, .12, .15)))]
+    t = np.clip(up, 0, 1)[..., None]**.55
+    colour = low*(1-t)+high*t
+    colour = colour+(white-colour)*(cloud*(.75 if day else .6))[..., None]
+    if not day:
+        y, x = rng.integers(0, int(h*.75), 700), rng.integers(0, w, 700)
+        colour[y, x] += (rng.random(700)**4*.8*(1-cloud[y, x]))[:, None]
+    Image.fromarray((np.clip(colour, 0, 1)*255).astype(np.uint8)).save(path, quality=92)
+
+
+def sky_dome(stage, out, name):
+    """A dome that shines by itself, for viewers that do not draw a DomeLight."""
+    (out/'sky').mkdir(exist_ok=True)
+    sky_picture(out/'sky'/f'sky-{name}.jpg', name == 'day')
+    r, n, m = 1500, 48, 12
+    points, uv, faces = [], [], []
+    for j in range(m+1):
+        a = -.06+(pi/2+.06)*j/m
+        for i in range(n+1):
+            t = 2*pi*i/n
+            points.append(Gf.Vec3f(90+r*cos(a)*cos(t), r*sin(a), 90+r*cos(a)*sin(t)))
+            uv.append(Gf.Vec2f(i/n, max(0, a)/(pi/2)))
+    for j in range(m):
+        for i in range(n):
+            k = j*(n+1)+i
+            faces += [k, k+n+1, k+n+2, k+1]
+    mesh = UsdGeom.Mesh.Define(stage, '/LasFlores/SkyDome')
+    mesh.GetPointsAttr().Set(Vt.Vec3fArray(points))
+    mesh.GetFaceVertexCountsAttr().Set(Vt.IntArray(len(faces)//4, 4))
+    mesh.GetFaceVertexIndicesAttr().Set(Vt.IntArray(faces))
+    mesh.GetSubdivisionSchemeAttr().Set(UsdGeom.Tokens.none)
+    mesh.GetDoubleSidedAttr().Set(True)
+    mesh.GetExtentAttr().Set(UsdGeom.PointBased.ComputeExtent(mesh.GetPointsAttr().Get()))
+    UsdGeom.PrimvarsAPI(mesh).CreatePrimvar('st', Sdf.ValueTypeNames.TexCoord2fArray, UsdGeom.Tokens.vertex).Set(Vt.Vec2fArray(uv))
+    look = Sdf.Path('/LasFlores/Looks/Sky')
+    m_ = UsdShade.Material.Define(stage, look)
+    s, t, st = [UsdShade.Shader.Define(stage, look.AppendChild(n)) for n in ('Surface', 'Glow', 'St')]
+    s.CreateIdAttr('UsdPreviewSurface')
+    t.CreateIdAttr('UsdUVTexture')
+    st.CreateIdAttr('UsdPrimvarReader_float2')
+    st.CreateInput('varname', Sdf.ValueTypeNames.String).Set('st')
+    st.CreateOutput('result', Sdf.ValueTypeNames.Float2)
+    t.CreateInput('file', Sdf.ValueTypeNames.Asset).Set(f'./sky/sky-{name}.jpg')
+    t.CreateInput('sourceColorSpace', Sdf.ValueTypeNames.Token).Set('sRGB')
+    t.CreateInput('wrapT', Sdf.ValueTypeNames.Token).Set('clamp')
+    t.CreateInput('st', Sdf.ValueTypeNames.Float2).ConnectToSource(st.ConnectableAPI(), 'result')
+    t.CreateOutput('rgb', Sdf.ValueTypeNames.Float3)
+    s.CreateInput('diffuseColor', Sdf.ValueTypeNames.Color3f).Set(Gf.Vec3f(0))
+    s.CreateInput('roughness', Sdf.ValueTypeNames.Float).Set(1)
+    s.CreateInput('emissiveColor', Sdf.ValueTypeNames.Color3f).ConnectToSource(t.ConnectableAPI(), 'rgb')
+    m_.CreateSurfaceOutput().ConnectToSource(s.ConnectableAPI(), 'surface')
+    UsdShade.MaterialBindingAPI.Apply(mesh.GetPrim()).Bind(m_)
+
+
+def lit_windows(stage, city):
+    """People are at home: a pane that shines, just in front of the glass, in a third of the windows."""
+    rng = random.Random(7)
+    root = UsdGeom.PointInstancer.Define(stage, '/LasFlores/Windows')
+    shapes = {'wall-window': (-.68, .68, .97, 2.13), 'wall-balcony': (-.43, .43, .17, 2.23)}
+    colours = {'Warm': (1.0, .62, .26), 'White': (.85, .88, .80), 'Screen': (.30, .45, .85)}
+    kinds = []
+    for shape, (x0, x1, y0, y1) in shapes.items():
+        for colour, value in colours.items():
+            mesh = UsdGeom.Mesh.Define(stage, root.GetPath().AppendChild(shape.replace('-', '_')+'_'+colour))
+            mesh.GetPointsAttr().Set(Vt.Vec3fArray([Gf.Vec3f(x0, y0, -.088), Gf.Vec3f(x1, y0, -.088), Gf.Vec3f(x1, y1, -.088), Gf.Vec3f(x0, y1, -.088)]))
+            mesh.GetFaceVertexCountsAttr().Set(Vt.IntArray([4]))
+            mesh.GetFaceVertexIndicesAttr().Set(Vt.IntArray([0, 1, 2, 3]))
+            mesh.GetSubdivisionSchemeAttr().Set(UsdGeom.Tokens.none)
+            mesh.GetExtentAttr().Set(UsdGeom.PointBased.ComputeExtent(mesh.GetPointsAttr().Get()))
+            look = f'/LasFlores/Looks/Window{colour}'
+            m, s = UsdShade.Material.Define(stage, look), UsdShade.Shader.Define(stage, look+'/Surface')
+            s.CreateIdAttr('UsdPreviewSurface')
+            s.CreateInput('diffuseColor', Sdf.ValueTypeNames.Color3f).Set(Gf.Vec3f(0))
+            s.CreateInput('emissiveColor', Sdf.ValueTypeNames.Color3f).Set(Gf.Vec3f(*value)*(.35 if colour == 'Screen' else .7))
+            m.CreateSurfaceOutput().ConnectToSource(s.ConnectableAPI(), 'surface')
+            UsdShade.MaterialBindingAPI.Apply(mesh.GetPrim()).Bind(m)
+            root.GetPrototypesRel().AddTarget(mesh.GetPath())
+            kinds.append((shape, colour))
+    lit = [(kinds.index((name, rng.choice(('Warm', 'Warm', 'Warm', 'White', 'White', 'Screen')))), at, turn) for name, at, turn in city.windows if rng.random() < .34]
+    root.GetProtoIndicesAttr().Set(Vt.IntArray([k for k, *_ in lit]))
+    root.GetPositionsAttr().Set(Vt.Vec3fArray([Gf.Vec3f(*map(float, at)) for _, at, _ in lit]))
+    root.GetOrientationsAttr().Set(Vt.QuathArray([Gf.Quath(cos(t/2), 0, sin(t/2), 0) for *_, t in lit]))
+    root.GetExtentAttr().Set(root.ComputeExtentAtTime(Usd.TimeCode.Default(), Usd.TimeCode.Default()))
+
+
 def write_light(out, name, city, blocks):
     stage = new_stage(out/f'{name}.usda')
     stage.GetRootLayer().subLayerPaths.append('./city.usda')
@@ -428,9 +527,10 @@ def write_light(out, name, city, blocks):
         c.CreateHorizontalApertureAttr(36.0)
         c.CreateVerticalApertureAttr(20.25)
         c.CreateFocalLengthAttr(float(lens))
-        c.CreateClippingRangeAttr(Gf.Vec2f(.1, 900))
+        c.CreateClippingRangeAttr(Gf.Vec2f(.15, 3200))
     lights = '/LasFlores/Lights'
     day = name == 'day'
+    sky_dome(stage, out, name)
     sun = UsdLux.DistantLight.Define(stage, f'{lights}/{"Sun" if day else "Moon"}')
     sun.CreateIntensityAttr(3.2 if day else .10)
     sun.CreateColorAttr(Gf.Vec3f(1, .91, .78) if day else Gf.Vec3f(.55, .66, 1))
@@ -446,16 +546,19 @@ def write_light(out, name, city, blocks):
                 l.CreateRadiusAttr(radius)
                 l.CreateColorAttr(Gf.Vec3f(*colour))
                 l.AddTranslateOp().Set(Gf.Vec3d(*map(float, at)))
+    if not day:
+        lit_windows(stage, city)
     stage.GetRootLayer().Save()
 
 
 CAMERAS = {
-    'Overview': ((232, 95, 262), (98, 0, 82), 30),
-    'Market': ((72, 2.2, 127), (60, 3.2, 92), 24),
-    'Avenue': ((90.5, 1.8, 168), (88, 6.5, 90), 26),
-    'Calle': ((20, 1.7, 148), (52, 4.0, 146), 24),
-    'Rooftops': ((66, 15.5, 150), (78, 9, 40), 26),
-    'Hill': ((45, 24, 60), (70, 17, -40), 32),
+    'Overview': ((228, 88, 258), (92, 2, 84), 30),
+    'Market': ((58, 1.8, 133), (68, 3.4, 100), 24),
+    'Avenue': ((99.6, 1.7, 158), (94.5, 6.2, 100), 24),
+    'Calle': ((46.5, 1.75, 113.2), (70, 2.9, 109.5), 24),
+    'Corner': ((138, 1.7, 152.5), (150, 5.2, 139), 22),
+    'Rooftops': ((101, 21, 186), (89, 6, 92), 26),
+    'Hill': ((66, 19, 42), (80, 17, -60), 30),
 }
 
 

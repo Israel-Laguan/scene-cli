@@ -682,6 +682,16 @@ pub struct RigProfile {
 }
 
 impl RigProfile {
+    /// Names the feet that `pose` leaves out, turned from the shin as the model has them at rest. The bone of a foot can slope down
+    /// to the toes over a flat sole, so the straight `+Z` of the canonical rig would lift them.
+    pub fn rest_feet(&self, pose: &mut CanonicalPose) {
+        for foot in [CanonicalBone::LeftFoot, CanonicalBone::RightFoot] {
+            if let Some(bp) = self.bones.get(&foot) {
+                pose.rotations.entry(foot).or_insert_with(|| Quat::from_array(bp.tpose_correction_world).normalize().inverse().to_array());
+            }
+        }
+    }
+
     /// Converts canonical local rotation `q` to raw glTF local rotation: `q_raw = R_parent^-1 * q * R_bone`.
     pub fn to_raw_local_rotation(&self, bone: CanonicalBone, q_canon: Quat) -> Option<Quat> {
         let bp = self.bones.get(&bone)?;

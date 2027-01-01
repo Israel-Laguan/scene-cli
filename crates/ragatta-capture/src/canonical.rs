@@ -516,6 +516,8 @@ pub fn check_canonical_fk(skel: &ExtractedSkeleton, profile: &RigProfile, pose: 
     if profile.bones.values().any(|bp| bp.node_index >= skel.nodes.len()) {
         return Err("RigProfile references nodes that are missing from the current asset; regenerate the profile".into());
     }
+    let mut pose = pose.clone();
+    profile.rest_feet(&mut pose);
     let mut nodes = skel.nodes.clone();
     for (bone, bp) in &profile.bones {
         let q_canon = pose.rotations.get(bone).map(|q| Quat::from_array(*q).normalize()).unwrap_or(Quat::IDENTITY);
@@ -526,7 +528,7 @@ pub fn check_canonical_fk(skel: &ExtractedSkeleton, profile: &RigProfile, pose: 
         }
     }
     let world_mats = compute_world_matrices(&nodes, &skel.scene_roots);
-    Ok(profile.fk_report(pose, threshold_deg, |bp| Some(strip_rotation_only(world_mats[bp.node_index]))))
+    Ok(profile.fk_report(&pose, threshold_deg, |bp| Some(strip_rotation_only(world_mats[bp.node_index]))))
 }
 
 /// Imports one glTF animation into a `CanonicalClip` by evaluating the source hierarchy at every keyframe timestamp.

@@ -43,6 +43,12 @@ q_raw = R_parent^-1 * q * R_bone
 
 Original meshes, skins, and `inverseBindMatrices` are never modified.
 
+### Bones that a pose does not name
+
+A shared pose or clip can leave bones out. Such a bone is straight, with `q` = identity. **Feet are the exception:** a foot without a rotation keeps the turn that the model has at rest, seen from a straight shin. So its sole stays flat when the leg stands straight, and it follows the shin when the leg bends. In a fade, a foot that one side leaves out goes to or from this turn.
+
+The reason is that `foot.L` and `foot.R` point to `+Z`, but the line from the ankle to the toes can slope down over a flat sole, by about 60 degrees on CesiumMan and RiggedFigure. Identity would lift the toes by that angle. To point the foot bone straight forward anyway, name it with `[0, 0, 0, 1]`.
+
 ## S-013 Euler XYZ Import Example
 
 ```json

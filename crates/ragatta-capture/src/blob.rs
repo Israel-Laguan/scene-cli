@@ -45,6 +45,36 @@ impl BlobStore {
     }
 }
 
+/// The licence files of a model: those next to it, and those that `keep_licences` stored for it. Links are not followed: they
+/// could lead outside the folder.
+pub fn licences(model: &Path) -> io::Result<Vec<PathBuf>> {
+    let beside = model.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let kept = model.with_extension("licences");
+    let kept = fs::symlink_metadata(&kept).is_ok_and(|m| m.is_dir()).then_some(kept);
+    let mut found = Vec::new();
+    for folder in [Some(beside.to_path_buf()), kept].into_iter().flatten() {
+        for entry in fs::read_dir(folder)? {
+            let entry = entry?;
+            let name = entry.file_name().to_string_lossy().to_lowercase();
+            if entry.file_type()?.is_file() && (name.starts_with("license") || name.starts_with("licence")) {
+                found.push(entry.path());
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// Stores the licence files of `model` for a copy that was made of it. Copies of several models share a folder, so each has its own
+/// `<copy>.licences`.
+pub fn keep_licences(model: &Path, copy: &Path) -> io::Result<()> {
+    let folder = copy.with_extension("licences");
+    for file in licences(model)? {
+        fs::create_dir_all(&folder)?;
+        fs::write(folder.join(file.file_name().expect("a listed file has a name")), fs::read(&file)?)?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

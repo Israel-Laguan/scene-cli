@@ -110,6 +110,39 @@ fn canonical_service_fk_check_and_file_roundtrip() {
     assert!(s1.active_scene().unwrap().placements[&pid].anim_time_sec.unwrap() > 0.0);
 }
 
+/// Two models with different licences: each stored copy, and the character made from one, is exported with its own.
+#[test]
+fn imported_and_rebaked_models_are_exported_with_their_own_licence() {
+    use ragatta_api::service::RebakeCharacterReq;
+    let (dir, svc) = setup_service();
+    svc.load_scene(serde_json::from_value(json!({"scene": {"schemaVersion": 2, "id": "s", "name": "s"}})).unwrap()).unwrap();
+    for (id, file) in [("A", "CesiumMan.glb"), ("B", "RiggedFigure.glb")] {
+        let folder = dir.path().join(id);
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/test").join(file), folder.join(file)).unwrap();
+        std::fs::write(folder.join("LICENSE.txt"), format!("terms of {id}")).unwrap();
+        std::fs::write(folder.join("notes.txt"), "private").unwrap();
+        let import = json!({"id": id, "path": folder.join(file), "kind": "Character"});
+        svc.import_asset(serde_json::from_value(import.clone()).unwrap()).unwrap();
+        svc.import_asset(serde_json::from_value(import).unwrap()).unwrap();
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+    svc.generate_rig_profile("A".into()).unwrap();
+    let made = svc.rebake_character("A".into(), RebakeCharacterReq { height: Some(1.1), arms: None, legs: None }).unwrap();
+    for id in ["A", "B", made["asset"]["id"].as_str().unwrap()] {
+        svc.add_placement(serde_json::from_value(json!({"id": id, "asset_id": id})).unwrap()).unwrap();
+    }
+    let exported = svc.export_scene(ExportSceneReq { out_dir: Some("licensed".into()) }).unwrap();
+    let assets = load_library_file(Path::new(exported["library"].as_str().unwrap())).unwrap();
+    assert_eq!(assets.len(), 3);
+    for asset in assets {
+        let folder = Path::new(&asset.source_uri).parent().unwrap();
+        let owner = if asset.id == "B" { "B" } else { "A" };
+        assert_eq!(std::fs::read_to_string(folder.join("LICENSE.txt")).unwrap(), format!("terms of {owner}"), "{}", asset.id);
+        assert_eq!(std::fs::read_dir(folder).unwrap().count(), 2, "only the model and its licence");
+    }
+}
+
 #[test]
 fn rebake_and_set_placement_asset_roundtrip() {
     let (dir, svc) = setup_service();

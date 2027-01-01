@@ -132,7 +132,7 @@ pub enum KnownBeat {
         extra: serde_json::Map<String, Value>,
     },
     /// Shows another pose or clip on a placement, from `startSec` of a clip at `startFrame`. Over the first `fadeFrames` frames it
-    /// fades in from what the placement showed, which keeps playing until then. Without them it switches at once (`blend.rs`).
+    /// fades in from what the placement showed before, which keeps playing until then. Without them it switches at once (`blend.rs`).
     #[serde(rename_all = "camelCase")]
     Pose {
         id: String,

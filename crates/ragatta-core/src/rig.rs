@@ -6,7 +6,7 @@
 
 use crate::beat::{CutBeat, KnownBeat};
 use crate::diff::ReconcileError;
-use crate::model::{AssetDef, AssetId, Placement, PlacementId, PlacementOverride, SceneDoc, Vec3Arr};
+use crate::model::{AssetDef, AssetId, CutAnchorMode, CutDef, Placement, PlacementId, PlacementOverride, SceneDoc, Vec3Arr};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -380,21 +380,42 @@ fn check(placements: &BTreeMap<&str, Placement>, library: &BTreeMap<AssetId, Ass
     order(placements.values()).map(drop).map_err(|e| format!("{e}{at}"))
 }
 
+/// Checks the contacts of `pose` beats together with what else holds while they are active.
+fn check_beats(cut: &CutDef, base: &BTreeMap<&str, Placement>, library: &BTreeMap<AssetId, AssetDef>) -> Result<(), String> {
+    let held: Vec<_> = cut
+        .beats
+        .iter()
+        .filter_map(|b| match b {
+            CutBeat::Known(b @ KnownBeat::Pose { placement_id, contacts: Some(contacts), .. }) => Some((b.range(), placement_id.as_str(), contacts)),
+            _ => None,
+        })
+        .collect();
+    if held.is_empty() {
+        return Ok(());
+    }
+    // Frames where something changes: a beat starts or has ended, or the end anchor takes over.
+    let middle = cut.duration_frames / 2;
+    let changes: BTreeSet<u32> = held.iter().flat_map(|((start, end), ..)| [*start, end.saturating_add(1)]).chain([middle]).collect();
+    for frame in changes.into_iter().filter(|f| *f < cut.duration_frames.max(1)) {
+        let mut merged = base.clone();
+        for (id, o) in &cut.anchor(if crate::sequence::late(cut, frame) { CutAnchorMode::End } else { CutAnchorMode::Start }).placements {
+            merged.entry(id.as_str()).and_modify(|p| o.apply_rig(p));
+        }
+        for (_, id, contacts) in held.iter().filter(|((start, end), ..)| (*start..=*end).contains(&frame)) {
+            merged.entry(id).and_modify(|p| p.contacts.clone_from(contacts));
+        }
+        check(&merged, library, &format!(" (cut `{}`, frame {frame})", cut.id))?;
+    }
+    Ok(())
+}
+
 /// Validates the base placements and every cut anchor's merged placements of `scene`.
 pub(crate) fn validate(scene: &SceneDoc, library: &BTreeMap<AssetId, AssetDef>) -> Result<(), ReconcileError> {
     let base: BTreeMap<&str, Placement> = scene.placements.iter().map(|(id, p)| (id.as_str(), p.clone())).collect();
     check(&base, library, "").map_err(ReconcileError::Invalid)?;
     for cut in &scene.cuts {
-        let held: Vec<_> = cut
-            .beats
-            .iter()
-            .filter_map(|b| match b {
-                CutBeat::Known(KnownBeat::Pose { id, placement_id, contacts: Some(contacts), .. }) => Some((id, placement_id, contacts)),
-                _ => None,
-            })
-            .collect();
         for (name, anchor) in [("start", &cut.start), ("end", &cut.end)] {
-            if held.is_empty() && !anchor.placements.values().any(PlacementOverride::has_rig) {
+            if !anchor.placements.values().any(PlacementOverride::has_rig) {
                 continue;
             }
             let mut merged = base.clone();
@@ -404,13 +425,8 @@ pub(crate) fn validate(scene: &SceneDoc, library: &BTreeMap<AssetId, AssetDef>) 
                 }
             }
             check(&merged, library, &format!(" (cut `{}` {name})", cut.id)).map_err(ReconcileError::Invalid)?;
-            for (beat, id, contacts) in &held {
-                let Some(before) = merged.get(id.as_str()).map(|p| p.contacts.clone()) else { continue };
-                merged.entry(id.as_str()).and_modify(|p| p.contacts.clone_from(contacts));
-                check(&merged, library, &format!(" (cut `{}` {name}, beat `{beat}`)", cut.id)).map_err(ReconcileError::Invalid)?;
-                merged.entry(id.as_str()).and_modify(|p| p.contacts = before);
-            }
         }
+        check_beats(cut, &base, library).map_err(ReconcileError::Invalid)?;
     }
     Ok(())
 }

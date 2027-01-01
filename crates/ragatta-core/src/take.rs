@@ -338,16 +338,11 @@ fn fit(state: &AppState, scene: &SceneDoc, cut: &mut CutDef, problems: &mut Vec<
         probe.cuts = vec![cut.clone()];
         crate::rig::validate(&probe, &state.library).is_ok()
     };
-    let mut beats_alone = cut.clone();
-    beats_alone.start.placements.clear();
-    beats_alone.end.placements.clear();
-    if !plays(&beats_alone) {
-        for beat in &mut cut.beats {
-            if let CutBeat::Known(KnownBeat::Pose { placement_id, contacts, .. }) = beat
-                && contacts.take().is_some()
-            {
-                lost.insert((placement_id.clone(), "contacts of a beat"));
-            }
+    // Contacts of beats come last, each on its own.
+    let mut held = vec![];
+    for (i, beat) in cut.beats.iter_mut().enumerate() {
+        if let CutBeat::Known(KnownBeat::Pose { placement_id, contacts: Some(contacts), .. }) = beat {
+            held.extend(std::mem::take(contacts).into_iter().map(|c| (i, placement_id.clone(), c)));
         }
     }
     if !plays(cut) {
@@ -398,6 +393,17 @@ fn fit(state: &AppState, scene: &SceneDoc, cut: &mut CutDef, problems: &mut Vec<
         lost.extend(left.into_iter().map(|(_, id, what, _)| (id, what)));
         for anchor in [&mut cut.start, &mut cut.end] {
             anchor.placements.retain(|_, o| *o != PlacementOverride::default());
+        }
+    }
+    for (i, id, contact) in held {
+        let mut with = cut.clone();
+        if let CutBeat::Known(KnownBeat::Pose { contacts: Some(contacts), .. }) = &mut with.beats[i] {
+            contacts.push(contact);
+        }
+        if plays(&with) {
+            *cut = with;
+        } else {
+            lost.insert((id, "contacts of a beat"));
         }
     }
     problems.extend(lost.into_iter().map(|(id, what)| format!("placement `{id}` cannot get all of its {what} back: what they need is gone or taken")));

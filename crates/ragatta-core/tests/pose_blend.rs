@@ -112,5 +112,49 @@ fn contacts_of_a_beat_hold_from_its_first_frame_to_its_last() {
     let wrong = state(stop(json!({"contacts":[{"limb":"leftFoot","target":"nobody:head"}]})));
     let scene = wrong.active_scene().unwrap().clone();
     let error = reconcile(&wrong, Diff::LoadScene { scene }).unwrap_err().to_string();
-    assert!(error.contains("beat `stop`") && error.contains("`nobody`"), "{error}");
+    assert!(error.contains("frame 2") && error.contains("`nobody`"), "{error}");
+}
+
+#[test]
+fn an_old_clip_plays_on_when_its_beat_or_its_anchor_ends_during_the_fade() {
+    let s = state(stop(json!({"fadeFrames":6})));
+    let arm = |s: &AppState, frame| {
+        let now = at(s, frame);
+        let id = parse_canonical_pose_id(subject(&now).pose_or_anim.as_deref().unwrap()).unwrap().to_owned();
+        now.active_scene().unwrap().canonical_poses[&id].clone()
+    };
+    // The end anchor has a pose that cannot fade. The cut goes to it at frame 5, in the middle of the fade.
+    let mut turns = s.clone();
+    let scene = turns.scenes.values_mut().next().unwrap();
+    let cut = scene.cuts.iter_mut().find(|c| c.id == CUT).unwrap();
+    cut.end.placements.entry("pl_subject".into()).or_default().pose_or_anim = Some("seated".into());
+    assert_eq!([3, 5, 7].map(|f| arm(&turns, f)), [3, 5, 7].map(|f| arm(&s, f)));
+
+    // The walk is itself a beat, which ends right before the fade or in it.
+    for end in [1, 4] {
+        let mut beats = s.clone();
+        let scene = beats.scenes.values_mut().next().unwrap();
+        scene.placements.get_mut("pl_subject").unwrap().pose_or_anim = Some("seated".into());
+        let walk = json!({"kind":"pose","id":"walk","startFrame":0,"endFrame":end,"placementId":"pl_subject","poseOrAnim":"canonical:clip/walk"});
+        scene.cuts.iter_mut().find(|c| c.id == CUT).unwrap().beats.insert(0, serde_json::from_value(walk).unwrap());
+        assert_eq!([3, 5, 7].map(|f| arm(&beats, f)), [3, 5, 7].map(|f| arm(&s, f)), "the walk ends at {end}");
+    }
+}
+
+#[test]
+fn contacts_of_beats_that_overlap_cannot_wait_for_each_other() {
+    let mut s = state(stop(json!({})));
+    let scene = s.scenes.values_mut().next().unwrap();
+    let asset = scene.placements["pl_subject"].asset_id.clone();
+    s.library.get_mut(&asset).unwrap().legacy_map.insert("hook".into(), serde_json::from_value(json!("hook")).unwrap());
+    let other = Placement { id: "other".into(), ..scene.placements["pl_subject"].clone() };
+    scene.placements.insert("other".into(), other);
+    let add = |s: &AppState, id: &str, start: u32, who: &str, target: &str| {
+        let more = json!({"id":id,"startFrame":start,"endFrame":start + 4,"placementId":who,"contacts":[{"limb":"leftHand","target":target}]});
+        reconcile(s, Diff::UpsertBeat { cut_id: CUT.into(), beat: serde_json::from_value(stop(more)).unwrap() }).map(|r| r.0)
+    };
+    let one = add(&s, "a", 0, "pl_subject", "other:hook").unwrap();
+    assert!(add(&one, "b", 3, "other", "pl_subject:hook").unwrap_err().to_string().contains("cycle"));
+    assert!(add(&one, "b", 5, "other", "pl_subject:hook").is_ok(), "one after the other is fine");
+    assert!(add(&s, "a", 0, "pl_subject", "nobody:hook").is_err());
 }

@@ -419,15 +419,21 @@ fn a_pose_beat_says_why_it_cannot_show_and_a_take_drops_contacts_with_what_is_go
     svc.dispatch(Diff::UpsertCanonicalPose { pose }).unwrap();
     assert!(!beat(json!({})).contains("pose"), "a switch needs nothing else");
     assert!(beat(json!({"fadeFrames": 2})).contains("poseCannotFade"), "the actor has no shared pose to fade from");
+    let copy = |svc: &Service| svc.clone_cut("wide".into(), req(json!({}))).unwrap()["warnings"].to_string();
+    assert!(copy(&svc).contains("poseCannotFade"));
+    beat(json!({}));
+    assert!(!copy(&svc).contains("pose"), "a copy is judged like its original");
 
     let asset = serde_json::from_value(json!({"id": "RAIL", "name": "rail", "sourceUri": "builtin:box", "legacyMap": {"top": "top"}})).unwrap();
     svc.dispatch(Diff::ImportAsset { asset }).unwrap();
     svc.add_placement(req(json!({"id": "rail", "asset_id": "RAIL"}))).unwrap();
-    beat(json!({"contacts": [{"limb": "leftHand", "target": "rail:top"}]}));
+    beat(json!({"contacts": [{"limb": "leftHand", "target": "rail:top"}, {"limb": "leftFoot", "target": [0, 0, 1]}]}));
     assert!(svc.remove_placement("rail".into()).is_err(), "the beat still needs it");
     photo(&svc, "wide", json!({})).unwrap();
     beat(json!({}));
     svc.remove_placement("rail".into()).unwrap();
     let back = svc.load_take("wide".into(), req(json!({"take": 1}))).unwrap().to_string();
     assert!(back.contains("contacts of a beat"), "{back}");
+    let beats = svc.list_beats("wide").unwrap()["beats"].clone();
+    assert_eq!(beats[beats.as_array().unwrap().len() - 1]["contacts"].as_array().unwrap().len(), 1, "the foot still has its place");
 }

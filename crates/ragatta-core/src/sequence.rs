@@ -46,6 +46,16 @@ fn camera_at(cut: &CutDef, t: f32) -> CameraDef {
     }
 }
 
+/// How far `frame` is from the start of the cut to its end.
+fn part(cut: &CutDef, frame: u32) -> f32 {
+    if cut.duration_frames <= 1 { 0.0 } else { frame as f32 / (cut.duration_frames - 1) as f32 }
+}
+
+/// Whether what cannot be in between has the value of the end anchor at `frame`.
+pub(crate) fn late(cut: &CutDef, frame: u32) -> bool {
+    part(cut, frame) >= 0.5
+}
+
 /// `samples`: the start and end anchor clip samples that apply (see `state_at`).
 pub(crate) fn canonical_morph_weights(weights: &std::collections::BTreeMap<String, f32>, targets: &[String]) -> std::collections::BTreeMap<String, f32> {
     let mut resolved = std::collections::BTreeMap::<String, (bool, f32)>::new();
@@ -153,7 +163,7 @@ pub fn state_at(state: &AppState, cut_id: &str, frame: u32) -> Result<AppState, 
     if frame >= frames {
         return Err(ReconcileError::Invalid(format!("frame {frame} is outside cut `{cut_id}` (0..{frames})")));
     }
-    let t = if frames == 1 { 0.0 } else { frame as f32 / (frames - 1) as f32 };
+    let t = part(cut, frame);
     let mut s = state.clone();
     s.sampled_scene = true;
     s.active_camera = camera_at(cut, t);
@@ -191,6 +201,7 @@ pub fn state_at(state: &AppState, cut_id: &str, frame: u32) -> Result<AppState, 
             score.authored_rot = src.world_transform(&p.id).map(|t| t.rot);
         }
     }
+    crate::blend::play(src, library, &cut, &sampled, frame, scene)?;
     for (id, light) in &mut scene.lights {
         cut.apply_light(id, light, t);
     }
@@ -208,7 +219,6 @@ pub fn state_at(state: &AppState, cut_id: &str, frame: u32) -> Result<AppState, 
             }
         }
         crate::clip::play(&src.object_clips, b, frame, fps, &mut scene.placements);
-        crate::blend::play(scene, &s.library, b, frame, fps)?;
         b.apply(frame, fps, cut.deterministic_seed, &mut s.active_camera, &mut scene.lights, &mut scene.placements);
         b.emit_limited(frame, fps, cut.deterministic_seed, &mut s.particles, crate::particles::MAX_LIVE as usize);
     }

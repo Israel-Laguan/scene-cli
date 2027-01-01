@@ -101,7 +101,7 @@ Between the anchors, the focal length changes evenly. With `"zoom": "angle"` the
 ```
 
 - From `startFrame` to `endFrame` the actor shows `poseOrAnim`. A clip starts at `startSec`. After the beat, the actor is as without it.
-- Over the first `fadeFrames` frames the new pose fades in, while the old clip plays on. 0 switches at once.
+- Over the first `fadeFrames` frames the new pose fades in over what the actor showed before `startFrame`. An old clip plays on, even if its own beat or the first half of the cut ends meanwhile. 0 switches at once.
 - **Only shared poses and clips can fade**, `canonical:pose/<id>` and `canonical:clip/<id>`, and only without keys, bone overrides and a `rootOffset`. Import a model's own clip with `import_canonical_clip` first. Without a fade, every pose and clip works.
 - `contacts` replace those of the actor while the beat is active, and `[]` turns them off.
 - Pose variation, scores, `lookAt`, `aimAt`, contacts and face weights come after the fade.

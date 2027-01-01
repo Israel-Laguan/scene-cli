@@ -113,8 +113,18 @@ fn pose_warnings(state: &AppState, scene: &SceneDoc, cut: &CutDef) -> Vec<Value>
         let Some(asset) = state.library.get(&p.asset_id) else { continue };
         if !shared && !scene.pose_ids(asset).any(|known| known == pose_or_anim) {
             warn("poseMissing", "The model and the scene have no such pose or clip.");
-        } else if *start_frame < cut.duration_frames
-            && let Err(e) = ragatta_core::state_at(state, &cut.id, *start_frame)
+            continue;
+        }
+        // Alone with the other pose beats of the placement. The cut can be one that is not in the scene yet.
+        let same = |b: &CutBeat| matches!(b, CutBeat::Known(KnownBeat::Pose { placement_id: other, .. }) if other == placement_id);
+        let mut alone = state.clone();
+        if let Some(scene) = alone.scenes.get_mut(&scene.id) {
+            scene.cuts = vec![CutDef { beats: cut.beats.iter().filter(|b| same(b)).cloned().collect(), ..cut.clone() }];
+        }
+        // The error names its beat, which can be another one that starts later in the list.
+        if *start_frame < cut.duration_frames
+            && let Err(e) = ragatta_core::state_at(&alone, &cut.id, *start_frame)
+            && e.to_string().contains(&format!("beat `{id}`:"))
         {
             warn("poseCannotFade", &e.to_string());
         }

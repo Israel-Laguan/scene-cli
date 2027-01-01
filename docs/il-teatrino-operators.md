@@ -59,7 +59,7 @@ Il Teatrino 1.1.1 has its commands as operators of the Jackdaw editor. This page
 | `character.select` | Not needed |
 | `pose.set_bone`, `pose.apply_preset`, `pose.preset_seated`, `pose.preset_wave`, `pose.reset` | `upsert_pose`, `update_placement` with `pose_or_anim` |
 | `pose.set_variation` | `update_placement` with `pose_variation` |
-| `animation.set`, `animation.travel` | `update_placement` with `pose_or_anim`, `anim_time_sec` and `transform`, or `change_cut` with `poseOrAnim`, `animTimeSec` and `transform` at both anchors. `upsert_pose` has the speed, the start and once. A crossfade is not supported |
+| `animation.set`, `animation.travel` | `update_placement` with `pose_or_anim`, `anim_time_sec` and `transform`, or `change_cut` with `poseOrAnim`, `animTimeSec` and `transform` at both anchors. `upsert_pose` has the speed, the start and once. A [`pose` beat](cuts.md#changing-a-pose-inside-a-cut) fades between shared poses and clips |
 | `animation.play`, `animation.pause` | Not needed: `render_sequence` draws every frame |
 | `animation.layer`, `animation.upper_wave`, `animation.wave` | Not supported: layers. A `pose` beat fades from one shared clip to another. See [#3](https://github.com/Israel-Laguan/scene-cli/issues/3) |
 | `canonical.apply_pose`, `canonical.apply_pose_json`, `canonical.play_clip`, `canonical.pose_aim`, `canonical.pose_idle`, `canonical.pose_seated`, `canonical.pose_tpose` | `upsert_canonical_pose` and `import_canonical_clip`, then `update_placement` with `canonical:pose/ID` or `canonical:clip/ID`. The poses are in `assets/poses` |

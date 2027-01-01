@@ -1,0 +1,475 @@
+"""Propose a neighbourhood of Las Flores and write it as a USD stage.
+
+From the repository root, after assets.py:
+    python tools/usd_city/city.py target/usd_city_stage
+
+    city.usda    the place: one PointInstancer for the kit, and the ground and hills
+    day.usda     city.usda with sun, sky and cameras
+    night.usda   city.usda with street lamps, shop light, the moon and the same cameras
+
+The plan, from content/lore/city_map_layout.md of las_flores_city: Avenida de las Naciones runs north to south with the raised
+metro (Linea 1) over its middle. Mercado Central is next to it, with Calle del Mercado, free of cars, and a square in front.
+Houses climb the first hill in the north. X is east, Z is south, and everything stands on the 3 m grid of the kit.
+"""
+from collections import Counter
+import json
+from math import cos, pi, sin
+from pathlib import Path
+import random
+import sys
+
+import numpy as np
+from pxr import Gf, Sdf, Usd, UsdGeom, UsdLux, UsdShade, Vt
+
+G, UP = 3, .15
+SOUTH, EAST, NORTH, WEST = 0, pi/2, pi, -pi/2  # Which way a front looks.
+STEP = {SOUTH: (0, 1), NORTH: (0, -1), EAST: (1, 0), WEST: (-1, 0)}
+STREET, AVENUE, WIDE, DEEP = 6, 18, 30, 24
+PAINTS = ('turquoise', 'rose', 'ochre', 'lime', 'sky')
+MARKET, SQUARE = (1, 2), (1, 3)
+
+
+class City:
+    def __init__(self, known, seed=2077):
+        self.known, self.rng = known, random.Random(seed)
+        self.placed, self.lamps, self.shops = [], [], []
+
+    def put(self, name, x, y, z, turn=0, paint='turquoise', lod=0, scale=1):
+        if paint not in self.known[name]['paints']:
+            paint = 'turquoise'
+        lod = min(lod, self.known[name]['lods'][0]-1)
+        self.placed.append(((name, lod, paint if lod == 0 else 'turquoise'), (x, y, z), turn, scale))
+
+
+def lots(rng, length):
+    """Cut a street front of `length` modules into plots of 1 to 3."""
+    out = []
+    while sum(out) < length:
+        out.append(min(rng.choice((1, 2, 2, 2, 3)), length-sum(out)))
+    return out
+
+
+def plan(rng, nx, nz):
+    """Plots around an open yard: for every cell which plot it belongs to, and the floors, paint and roof of each plot."""
+    cell = {}
+    plots = []
+
+    def plot(cells, low, high):
+        plots.append(dict(floors=rng.choice(range(low, high+1)), paint=rng.choice(PAINTS), parapet=rng.random() < .55, tank=rng.random() < .7))
+        for c in cells:
+            cell[c] = len(plots)-1
+    for x, z in ((0, 0), (nx-2, 0), (0, nz-2), (nx-2, nz-2)):
+        plot([(x+i, z+j) for i in (0, 1) for j in (0, 1)], 3, 5)
+    for z in (0, nz-2):
+        x = 2
+        for w in lots(rng, nx-4):
+            plot([(x+i, z+j) for i in range(w) for j in (0, 1)], 1, 4)
+            x += w
+    for x in (0, nx-2):
+        z = 2
+        for w in lots(rng, nz-4):
+            plot([(x+j, z+i) for i in range(w) for j in (0, 1)], 1, 4)
+            z += w
+    for i in range(1, len(plots)):
+        if plots[i]['paint'] == plots[i-1]['paint']:
+            plots[i]['paint'] = PAINTS[(PAINTS.index(plots[i]['paint'])+1+i % 3) % len(PAINTS)]
+    return cell, plots
+
+
+def buildings(city, x0, z0, nx, nz, signs=False):
+    """A block of houses. (x0, z0) is its north-west corner."""
+    rng = city.rng
+    cell, plots = plan(rng, nx, nz)
+    floors = lambda c: plots[cell[c]]['floors'] if c in cell else 0
+    turn_of_corner = {(nx-1, nz-1): SOUTH, (nx-1, 0): EAST, (0, 0): NORTH, (0, nz-1): WEST}
+    doors, signed, tanks = set(), set(), set()
+    for (i, j), k in cell.items():
+        p = plots[k]
+        x, z, h = x0+(i+.5)*G, z0+(j+.5)*G, p['floors']
+        corner = turn_of_corner.get((i, j))
+        put = lambda name, *at, **more: city.put(name, *at, paint=p['paint'], **more)
+        if corner is not None:
+            for f in range(h):
+                put('corner-upper' if f else 'corner-ground', x, UP+f*G, z, corner)
+            put('roof-corner', x, UP+h*G, z, corner)
+            put('roof', x, UP, z)
+            if p['parapet']:
+                put('parapet-corner', x, UP+h*G, z, corner)
+        else:
+            put('roof', x, UP+h*G, z)
+        for turn, (dx, dz) in STEP.items():
+            near = (i+dx, j+dz)
+            outside = not (0 <= near[0] < nx and 0 <= near[1] < nz)
+            wx, wz = x+dx*G/2, z+dz*G/2
+            if outside and corner is not None:
+                continue
+            for f in range(floors(near), h):
+                y = UP+f*G
+                if not outside:
+                    if near in cell or rng.random() < .7:
+                        city.put('wall-side', wx, y, wz, turn, lod=1)
+                    else:
+                        put('wall-window', wx, y, wz, turn)
+                elif f:
+                    put(rng.choice(('wall-window', 'wall-window', 'wall-balcony')), wx, y, wz, turn)
+                elif (k, turn) not in doors:
+                    doors.add((k, turn))
+                    put('street-door', wx, y, wz, turn)
+                else:
+                    kind = rng.choice(('shop-open', 'shop-open', 'shop-shutter', 'shop-shutter', 'shop-grille'))
+                    put(kind, wx, y, wz, turn)
+                    if kind == 'shop-open':
+                        # A back wall and a floor, because people can see in.
+                        city.put('wall-side', x-dx*G/2, UP, z-dz*G/2, turn, lod=1)
+                        put('roof', x, UP, z)
+                        city.shops.append((x, 2.3, z))
+            if outside:
+                if p['parapet']:
+                    put('parapet', wx, UP+h*G, wz, turn)
+                elif rng.random() < .8:
+                    city.put('rebar-column', wx-dx*.25+dz*1.3, UP+h*G, wz-dz*.25+dx*1.3, rng.random()*6, lod=1)
+                if signs and h > 1 and k not in signed and rng.random() < .5:
+                    signed.add(k)
+                    city.put('sign', wx+dz*1.2, UP+G, wz+dx*1.2, turn)
+        if p['tank'] and k not in tanks and corner is None:
+            tanks.add(k)
+            city.put('water-tank', x+rng.uniform(-.5, .5), UP+h*G, z+rng.uniform(-.5, .5), rng.choice(list(STEP)), lod=1)
+    # The yard: bare cement and a tree or two.
+    for i in range(2, nx-2):
+        for j in range(2, nz-2):
+            city.put('roof', x0+(i+.5)*G, UP, z0+(j+.5)*G)
+    for _ in range(2):
+        city.put('ficus', x0+rng.uniform(9, nx*G-9), UP, z0+rng.uniform(9, nz*G-9), rng.random()*6, lod=1, scale=rng.uniform(.7, 1))
+
+
+def sidewalks(city, x0, z0, nx, nz, trees=.25):
+    """A ring of sidewalk around a block, with lamps and trees."""
+    rng = city.rng
+    for i in range(nx):
+        x = x0+(i+.5)*G
+        city.put('sidewalk', x, 0, z0+nz*G+1.5, SOUTH)
+        city.put('sidewalk', x, 0, z0-1.5, NORTH)
+        for z, turn, s in ((z0+nz*G+2.5, SOUTH, 1), (z0-2.5, NORTH, -1)):
+            if i % 5 == 2:
+                city.put('street-lamp', x, UP, z, turn+pi)
+                city.lamps.append((x, 6.1, z+s*1.6))
+            elif rng.random() < trees:
+                city.put('ficus', x, UP, z-s*.3, rng.random()*6, scale=rng.uniform(.75, 1))
+    for j in range(nz):
+        z = z0+(j+.5)*G
+        city.put('sidewalk', x0+nx*G+1.5, 0, z, EAST)
+        city.put('sidewalk', x0-1.5, 0, z, WEST)
+    for x, z, turn in ((nx*G+1.5, nz*G+1.5, SOUTH), (nx*G+1.5, -1.5, EAST), (-1.5, -1.5, NORTH), (-1.5, nz*G+1.5, WEST)):
+        city.put('sidewalk-corner', x0+x, 0, z0+z, turn)
+
+
+def market(city, x0, z0, nx, nz):
+    """Mercado Central: a hall of steel bays over rows of tiled counters."""
+    rng = city.rng
+    for i in range(nx):
+        for j in range(nz):
+            city.put('roof', x0+(i+.5)*G, UP, z0+(j+.5)*G)
+    for i in range(nx//2):
+        for j in range(nz):
+            city.put('market-roof', x0+(2*i+1)*G, UP, z0+(j+.5)*G, lod=0 if j >= nz-3 else 1)
+    for i in range(nx//2):
+        for j in range(1, nz-1):
+            if j == nz//2:
+                continue
+            x, z = x0+(2*i+1)*G, z0+(j+.5)*G
+            city.put('market-counter', x-.45, UP, z, WEST)
+            city.put('market-counter', x+.45, UP, z, EAST)
+    for i in range(nx//2):
+        if i != nx//4:
+            city.put('market-stall', x0+(2*i+1)*G, UP, z0+nz*G-1.2, SOUTH)
+    city.lamps += [(x0+(2*i+1)*G, 4.2, z0+(j+.5)*G) for i in range(0, nx//2, 2) for j in (1, 4, 6)]
+
+
+def square(city, x0, z0, nx, nz):
+    """The square in front of the market: energy floors in the middle, trees around, stalls on the side of the hall."""
+    rng = city.rng
+    for i in range(nx):
+        for j in range(nz):
+            x, z = x0+(i+.5)*G, z0+(j+.5)*G
+            if 2 <= i < nx-2 and 3 <= j < nz-2 and (i+j) % 2 == 0:
+                city.put('plaza-energy', x, 0, z, rng.choice(list(STEP)))
+            else:
+                city.put('roof', x, UP, z)
+    for i in range(nx):
+        if i not in (nx//2-1, nx//2):
+            city.put('market-stall', x0+(i+.5)*G, UP, z0+1.4, NORTH if i % 2 else SOUTH)
+    for i in range(0, nx, 2):
+        city.put('ficus', x0+(i+.9)*G, UP, z0+nz*G-1.6, rng.random()*6, scale=rng.uniform(.95, 1.15))
+    for j in range(3, nz-1, 2):
+        for x in (x0+1.5, x0+nx*G-1.5):
+            city.put('ficus', x, UP, z0+(j+.2)*G, rng.random()*6, scale=rng.uniform(.95, 1.15))
+    for x, z in ((6, 9), (24, 9), (6, 18), (24, 18)):
+        city.put('street-lamp', x0+x, UP, z0+z, SOUTH)
+        city.lamps.append((x0+x, 6.1, z0+z+1.6))
+
+
+def terrace(x, z):
+    """How high the hill is behind the city."""
+    away = max(0, -z-14)
+    rise = 1-np.exp(-away/85)
+    return float(rise*(44+11*sin(x/37+1)+7*sin(x/17+z/29)))
+
+
+def hill(city, x0, x1):
+    rng = city.rng
+    for row in range(9):
+        z = -24-row*12
+        x = x0-rng.uniform(0, 20)
+        while x < x1:
+            wide = rng.choice((1, 2, 2, 3))
+            floors, paint = rng.choice((1, 1, 2, 2, 3)), rng.choice(PAINTS)
+            base = round(min(terrace(x+i*G, z+3) for i in range(wide+1))*2)/2
+            lod = 1 if row < 4 else 2
+            for i in range(wide):
+                cx = x+(i+.5)*G
+                for f in range(-2, floors):
+                    y = base+f*G
+                    if f < 0:
+                        city.put('wall-side', cx, y, z+3, SOUTH, lod=2)
+                        continue
+                    front = ('street-door' if i == 0 else rng.choice(('wall-window', 'shop-grille'))) if f == 0 else rng.choice(('wall-window', 'wall-window', 'wall-balcony', 'wall-side'))
+                    city.put(front, cx, y, z+3, SOUTH, paint, lod=0 if row < 3 and front != 'wall-side' else lod)
+                    city.put('wall-side', cx, y, z-3, NORTH, lod=2)
+                for dz in (-1.5, 1.5):
+                    city.put('roof', cx, base+floors*G, z+dz)
+                if rng.random() < .5:
+                    city.put('rebar-column', cx+1.2, base+floors*G, z+2.7, rng.random()*6, lod=2)
+            for side, turn in ((x, WEST), (x+wide*G, EAST)):
+                for f in range(-1, floors):
+                    for dz in (-1.5, 1.5):
+                        city.put('wall-side', side, base+f*G, z+dz, turn, lod=2)
+            if rng.random() < .6:
+                city.put('water-tank', x+1.5, base+floors*G, z-1.5, 0, lod=2)
+            if rng.random() < .16:
+                city.lamps.append((x+1, base+4.5, z+5))
+            x += wide*G+rng.choice((.3, .3, .6, 3, 6))
+
+
+def traffic(city, across, along, avenue, end_x, end_z):
+    rng = city.rng
+    for z in across[1:]:
+        if z == across[MARKET[1]+1]:
+            continue
+        for lane, turn in ((-1.5, pi), (1.5, 0)):
+            x = rng.uniform(0, 14)
+            while x < end_x:
+                if all(abs(x-c) > w/2+4 for c, w in along):
+                    kind = 'mototaxi' if rng.random() < .45 else 'robotaxi'
+                    city.put(kind, x, 0, z-lane, turn)
+                x += rng.uniform(13, 38)
+    for c, w in along:
+        for middle in ((c-6, c+6) if w == AVENUE else (c,)):
+            for lane, turn in ((-1.5, pi/2), (1.5, -pi/2)):
+                z = rng.uniform(4, 20)
+                while z < end_z:
+                    if all(abs(z-a) > 7 for a in across):
+                        city.put('robotaxi' if rng.random() < .7 else 'mototaxi', middle-lane, 0, z, turn)
+                    z += rng.uniform(12, 34)
+
+
+def make(known):
+    city = City(known)
+    rng = city.rng
+    # Streets and blocks from west to east, and from north to south.
+    along, blocks_x, x = [], [], 0
+    for i in range(5):
+        w = AVENUE if i == 2 else STREET
+        along.append((x+w/2, w))
+        x += w
+        if i < 4:
+            blocks_x.append(x+G)
+            x += WIDE+2*G
+    end_x = x
+    across, blocks_z, z = [], [], 0
+    for j in range(6):
+        across.append(z+STREET/2)
+        z += STREET
+        if j < 5:
+            blocks_z.append(z+G)
+            z += DEEP+2*G
+    end_z = z
+    avenue = along[2][0]
+    nx, nz = WIDE//G, DEEP//G
+    for i, x in enumerate(blocks_x):
+        for j, z in enumerate(blocks_z):
+            sidewalks(city, x, z, nx, nz, .12 if (i, j) in (MARKET, SQUARE) else .28)
+            if (i, j) == MARKET:
+                market(city, x, z, nx, nz)
+            elif (i, j) == SQUARE:
+                square(city, x, z, nx, nz)
+            else:
+                buildings(city, x, z, nx, nz, signs=abs(i-1)+abs(j-2.5) < 2.6)
+    # Roads. Between the market and its square there are no cars: Calle del Mercado.
+    for j, z in enumerate(across):
+        for i, x in enumerate(blocks_x):
+            quiet = (i, j) == (MARKET[0], MARKET[1]+1)
+            for k in range(6):
+                at = x-G+3+6*k
+                if quiet:
+                    for dx in (-1.5, 1.5):
+                        for dz in (-1.5, 1.5):
+                            city.put('plaza-energy' if k in (1, 4) and dz*dx > 0 else 'roof', at+dx, UP if not (k in (1, 4) and dz*dx > 0) else 0, z+dz)
+                else:
+                    city.put('road-crossing' if k in (0, 5) else 'road-straight', at, 0, z, pi*(k % 2))
+            if quiet:
+                for k in range(8):
+                    city.put('market-stall', x+1+k*4, UP, z+(-1.3 if k % 2 else 1.3), SOUTH if k % 2 else NORTH)
+    for c, w in along:
+        for middle in ((c-6, c+6) if w == AVENUE else (c,)):
+            for z in across:
+                city.put('road-junction', middle, 0, z, rng.choice(list(STEP)))
+            for z in blocks_z:
+                for k in range(5):
+                    city.put('road-crossing' if k in (0, 4) else 'road-straight', middle, 0, z-G+3+6*k, EAST if k % 2 else WEST)
+        if w == AVENUE:
+            for z in across:
+                city.put('road-junction', c, 0, z, NORTH)
+            for z in blocks_z:
+                for k in range(10):
+                    for s, turn in ((-1, WEST), (1, EAST)):
+                        city.put('sidewalk', c+s*1.5, 0, z-G+1.5+3*k, turn)
+                for k in (1.5, 4.5, 7.5):
+                    city.put('ficus', c, UP, z-G+3*k+1.5, rng.random()*6, scale=rng.uniform(.8, 1))
+    # The metro. Its piers stand between the crossings.
+    z = -30
+    while z < end_z+30:
+        city.put('metro-track', avenue, 0, z, EAST)
+        z += 12
+    for k in range(4):
+        city.put('metro-train', avenue, 9.16, 78+k*12.05, EAST)
+    # Poles and cables along the streets that run east, on the north side.
+    for j, z in enumerate(across):
+        for i, x in enumerate(blocks_x):
+            if (i, j) in ((MARKET[0], MARKET[1]+1),):
+                continue
+            for k in range(3):
+                # The last one looks back, so that its cables do not end in the air.
+                city.put('utility-pole', x+1.5+12*k+(0 if k < 2 else 2.9), UP, z-3.6, 0 if k < 2 else pi)
+    traffic(city, across, along, avenue, end_x, end_z)
+    for x in (blocks_x[1]+4, blocks_x[1]+9, blocks_x[1]+21):
+        city.put('mototaxi', x, 0, across[2]+1.9, 0)
+    hill(city, -70, end_x+70)
+    return city, end_x, end_z
+
+
+def ground(stage, root, end_x, end_z):
+    """Dust around the blocks, and the hill."""
+    xs, zs = np.arange(-260, end_x+261, 10.0), np.concatenate([np.arange(-330, 0, 8.0), np.arange(0, end_z+301, 30.0)])
+    points = np.array([(x, terrace(x, z)-.12, z) for z in zs for x in xs], np.float32)
+    n = len(xs)
+    faces = [(j*n+i, (j+1)*n+i, (j+1)*n+i+1, j*n+i+1) for j in range(len(zs)-1) for i in range(n-1)]
+    mesh = UsdGeom.Mesh.Define(stage, root.AppendChild('Ground'))
+    mesh.GetPointsAttr().Set(Vt.Vec3fArray.FromNumpy(points))
+    mesh.GetFaceVertexCountsAttr().Set(Vt.IntArray(len(faces), 4))
+    mesh.GetFaceVertexIndicesAttr().Set(Vt.IntArray([i for f in faces for i in f]))
+    mesh.GetSubdivisionSchemeAttr().Set(UsdGeom.Tokens.none)
+    mesh.GetExtentAttr().Set(Vt.Vec3fArray([Gf.Vec3f(*map(float, points.min(0))), Gf.Vec3f(*map(float, points.max(0)))]))
+    m = UsdShade.Material.Define(stage, root.AppendPath('Looks/Dust'))
+    s = UsdShade.Shader.Define(stage, root.AppendPath('Looks/Dust/Surface'))
+    s.CreateIdAttr('UsdPreviewSurface')
+    s.CreateInput('diffuseColor', Sdf.ValueTypeNames.Color3f).Set(Gf.Vec3f(.33, .27, .20))
+    s.CreateInput('roughness', Sdf.ValueTypeNames.Float).Set(.95)
+    m.CreateSurfaceOutput().ConnectToSource(s.ConnectableAPI(), 'surface')
+    UsdShade.MaterialBindingAPI.Apply(mesh.GetPrim()).Bind(m)
+
+
+def new_stage(path):
+    path.unlink(missing_ok=True)
+    stage = Usd.Stage.CreateNew(str(path))
+    UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.y)
+    UsdGeom.SetStageMetersPerUnit(stage, 1)
+    return stage
+
+
+def write_city(city, end_x, end_z, out):
+    stage = new_stage(out/'city.usda')
+    root = Sdf.Path('/LasFlores')
+    stage.SetDefaultPrim(UsdGeom.Xform.Define(stage, root).GetPrim())
+    stage.GetRootLayer().documentation = 'A proposed neighbourhood around Mercado Central. Made by tools/usd_city/city.py from the Las Flores street kit.'
+    UsdGeom.Scope.Define(stage, root.AppendChild('Looks'))
+    ground(stage, root, end_x, end_z)
+    kit = UsdGeom.PointInstancer.Define(stage, root.AppendChild('Kit'))
+    kinds = sorted({p[0] for p in city.placed})
+    for name, lod, paint in kinds:
+        plain = name.replace('-', '_')
+        mesh = stage.DefinePrim(kit.GetPath().AppendChild(f'{plain}_{f"lod{lod}" if lod else paint}'), 'Mesh')
+        mesh.GetReferences().AddReference(f'./assets/{name}/{name}.usdc')
+        mesh.GetVariantSets().GetVariantSet('lod').SetVariantSelection(f'lod{lod}' if lod else 'full')
+        mesh.GetVariantSets().GetVariantSet('paint').SetVariantSelection(paint)
+        kit.GetPrototypesRel().AddTarget(mesh.GetPath())
+    index = {k: i for i, k in enumerate(kinds)}
+    kit.GetProtoIndicesAttr().Set(Vt.IntArray([index[p[0]] for p in city.placed]))
+    kit.GetPositionsAttr().Set(Vt.Vec3fArray([Gf.Vec3f(*map(float, p[1])) for p in city.placed]))
+    kit.GetOrientationsAttr().Set(Vt.QuathArray([Gf.Quath(cos(p[2]/2), 0, sin(p[2]/2), 0) for p in city.placed]))
+    kit.GetScalesAttr().Set(Vt.Vec3fArray([Gf.Vec3f(float(p[3])) for p in city.placed]))
+    kit.GetExtentAttr().Set(kit.ComputeExtentAtTime(Usd.TimeCode.Default(), Usd.TimeCode.Default()))
+    stage.GetRootLayer().Save()
+    return kinds
+
+
+def look_at(eye, target):
+    """A camera matrix. USD cameras look along -Z."""
+    return Gf.Matrix4d().SetLookAt(Gf.Vec3d(*eye), Gf.Vec3d(*target), Gf.Vec3d(0, 1, 0)).GetInverse()
+
+
+def write_light(out, name, city, blocks):
+    stage = new_stage(out/f'{name}.usda')
+    stage.GetRootLayer().subLayerPaths.append('./city.usda')
+    stage.SetDefaultPrim(stage.GetPrimAtPath('/LasFlores'))
+    stage.GetRootLayer().defaultPrim = 'LasFlores'
+    for camera, (eye, target, lens) in blocks.items():
+        c = UsdGeom.Camera.Define(stage, f'/LasFlores/Cameras/{camera}')
+        c.AddTransformOp().Set(look_at(eye, target))
+        c.CreateHorizontalApertureAttr(36.0)
+        c.CreateVerticalApertureAttr(20.25)
+        c.CreateFocalLengthAttr(float(lens))
+        c.CreateClippingRangeAttr(Gf.Vec2f(.1, 900))
+    lights = '/LasFlores/Lights'
+    day = name == 'day'
+    sun = UsdLux.DistantLight.Define(stage, f'{lights}/{"Sun" if day else "Moon"}')
+    sun.CreateIntensityAttr(3.2 if day else .10)
+    sun.CreateColorAttr(Gf.Vec3f(1, .91, .78) if day else Gf.Vec3f(.55, .66, 1))
+    sun.AddTransformOp().Set(look_at((60, 75, 85) if day else (-50, 90, 40), (0, 0, 0)))
+    sky = UsdLux.DomeLight.Define(stage, f'{lights}/Sky')
+    sky.CreateIntensityAttr(.85 if day else .05)
+    sky.CreateColorAttr(Gf.Vec3f(.78, .86, 1) if day else Gf.Vec3f(.35, .45, .8))
+    if not day:
+        for kind, places, power, colour, radius in (('Lamp', city.lamps, 60, (1, .70, .36), .15), ('Shop', city.shops, 9, (.93, .96, 1), .1)):
+            for i, at in enumerate(places):
+                l = UsdLux.SphereLight.Define(stage, f'{lights}/{kind}{i:03}')
+                l.CreateIntensityAttr(power)
+                l.CreateRadiusAttr(radius)
+                l.CreateColorAttr(Gf.Vec3f(*colour))
+                l.AddTranslateOp().Set(Gf.Vec3d(*map(float, at)))
+    stage.GetRootLayer().Save()
+
+
+CAMERAS = {
+    'Overview': ((232, 95, 262), (98, 0, 82), 30),
+    'Market': ((72, 2.2, 127), (60, 3.2, 92), 24),
+    'Avenue': ((90.5, 1.8, 168), (88, 6.5, 90), 26),
+    'Calle': ((20, 1.7, 148), (52, 4.0, 146), 24),
+    'Rooftops': ((66, 15.5, 150), (78, 9, 40), 26),
+    'Hill': ((45, 24, 60), (70, 17, -40), 32),
+}
+
+
+def main(out):
+    known = json.loads((out/'assets.json').read_text())
+    city, end_x, end_z = make(known)
+    kinds = write_city(city, end_x, end_z, out)
+    for name in ('day', 'night'):
+        write_light(out, name, city, CAMERAS)
+    count = Counter(p[0][0] for p in city.placed)
+    triangles = sum(known[n]['triangles'][lod] for (n, lod, _), *_ in city.placed)
+    print(f'{len(city.placed)} pieces of {len(kinds)} kinds, {triangles/1e6:.1f} million triangles, {end_x} x {end_z} m, {len(city.lamps)} lamps, {len(city.shops)} open shops')
+    print(dict(count.most_common(12)))
+
+
+if __name__ == '__main__':
+    main(Path(sys.argv[1]))

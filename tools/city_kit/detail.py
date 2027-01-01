@@ -672,6 +672,161 @@ def sign():
     return p
 
 
+def metro_track():
+    """12 m of raised track on one pier, along X. The deck is 9 m above the street."""
+    p = Shape()
+    round_pier = [(.62*cos(t), .62*sin(t)) for t in np.linspace(0, 2*pi, (21, 13, 9)[p.level])[:-1]]
+    p.prism(round_pier, (0, 6.6), 'raw')
+    p.solid([(x, y, z) for z, w, d in ((6.6, .75, .75), (7.6, .9, 2.3), (7.8, .9, 2.3)) for x, y in ((-w, -d), (w, -d), (w, d), (-w, d))],
+            [(3, 2, 1, 0), (8, 9, 10, 11), *[(a*4+k, a*4+(k+1) % 4, (a+1)*4+(k+1) % 4, (a+1)*4+k) for a in (0, 1) for k in range(4)]], 'raw')
+    bar(p, spaced(-6, 6, 3), (-1.6, 1.6), (7.8, 8.7), 'raw', back='raw')
+    bar(p, spaced(-6, 6, 3), (-2.4, 2.4), (8.7, 9.0), 'raw', back='raw', ground=True)
+    for s in (-1, 1):
+        bar(p, spaced(-6, 6, 3), sorted((s*2.25, s*2.4)), (9.0, 9.9), 'trim', back='trim', ground=True)
+        p.box((-6, 6), sorted((s*.72, s*.79)), (9.0, 9.16), 'rebar')
+    if p.level < 2:
+        for i in range(16):
+            x = -5.625+i*.75
+            p.box((x-.12, x+.12), (-1.1, 1.1), (9.0, 9.05), 'raw')
+    return p
+
+
+def metro_train():
+    """One car of 11.8 m. Its wheels stand on z = 0."""
+    p = Shape()
+    w, lo, hi, e = 1.35, .32, 3.45, .28
+    side = [(-w, lo), (w, lo), (w, hi-e), (w-e*.35, hi-e*.3), (w-e, hi), (-w+e, hi), (-w+e*.35, hi-e*.3), (-w, hi-e)]
+    ring = lambda x, k: [(x, y*k, lo+(z-lo)*(.5+.5*k)) for y, z in side]
+    p.solid([q for x, k in ((-5.9, .86), (-5.55, 1), (5.55, 1), (5.9, .86)) for q in ring(x, k)],
+            [tuple(reversed(range(8))), tuple(range(24, 32)), *[(a*8+k, a*8+(k+1) % 8, (a+1)*8+(k+1) % 8, (a+1)*8+k) for a in range(3) for k in range(8)]], 'train')
+    for x in (-3.8, 3.8):
+        p.box((x-1.1, x+1.1), (-.95, .95), (.12, .42), 'iron')
+        for d in (-.7, .7):
+            p.rod((x+d, -.85, .3), (x+d, .85, .3), .3, 'iron', 16)
+    p.box((-2, 2), (-.8, .8), (3.45, 3.68), 'box')
+    return p
+
+
+def street_lamp():
+    """A lamp that fills its battery by day. The arm looks at -Y."""
+    p = Shape()
+    p.box((-.2, .2), (-.2, .2), (0, .25), 'raw')
+    p.rod((0, 0, .2), (0, 0, 6.2), .06, 'post', 12)
+    p.rod((0, 0, 5.9), (0, -1.5, 6.25), .035, 'post', 10)
+    p.box((-.13, .13), (-1.95, -1.35), (6.22, 6.3), 'box')
+    p.box((-.1, .1), (-1.9, -1.42), (6.2, 6.22), 'lamp')
+    lean = lambda x, y, z: (x, y*cos(.35)-z*sin(.35), 6.45+y*sin(.35)+z*cos(.35))
+    bar(p, (-.5, .5), (-.35, .35), (0, .04), 'solar', lean, back='box', ground=True)
+    p.rod((0, 0, 6.1), (0, 0, 6.45), .03, 'post', 8)
+    bar(p, (-.16, .16), (.05, .25), (2.6, 3.1), 'box', back='box')
+    return p
+
+
+def utility_pole():
+    """A concrete pole with the cables to the next one, 12 m further along X."""
+    p = Shape()
+    p.lathe([(.17, 0), (.1, 9.2)], 'raw', 14)
+    for z, w in ((8.7, .9), (7.5, .6)):
+        p.box((-.05, .05), (-w, w), (z-.05, z+.05), 'raw')
+    p.rod((0, .42, 6.1), (0, .42, 7.0), .24, 'box', 16)
+    p.box((-.05, .05), (.08, .3), (6.3, 6.4), 'iron')
+    bar(p, (-.14, .14), (-.24, -.1), (2.2, 2.7), 'box', back='box')
+    n = (10, 5, 3)[p.level]
+    lines = [(y, 8.8, .45, .012) for y in (-.8, -.3, .3, .8)]+[(y, 7.55, .6+.12*i, .011+.004*(i % 3)) for i, y in enumerate((-.55, -.5, -.42, -.35, .4, .5))]
+    for y, z, sag, r in lines:
+        at = lambda u: (12*u, y, z-sag*4*u*(1-u))
+        for i in range(n):
+            super(Shape, p).rod(at(i/n), at((i+1)/n), r, 'rubber', (5, 4, 3)[p.level])
+        if p.level == 0 and z > 8:
+            p.rod((0, y, 8.72), (0, y, 8.82), .035, 'trim', 8)
+    return p
+
+
+def ficus():
+    """A street ficus, pruned round as gardeners do all along the coast."""
+    p = Shape()
+    p.rod((0, 0, 0), (.05, .02, 1.3), .11, 'bark', 12)
+    for x, y in ((.45, .2), (-.35, .35), (.05, -.45)):
+        p.rod((.05, .02, 1.2), (x, y, 2.2), .06, 'bark', 8)
+    n, m = ((28, 16), (14, 8), (8, 5))[p.level]
+    points = []
+    for j in range(1, m):
+        a = pi*j/m
+        for i in range(n):
+            t = 2*pi*i/n
+            x, y, z = sin(a)*cos(t), sin(a)*sin(t), -cos(a)
+            r = 1+.09*sin(5*x+3*z+1)*cos(4*y-2*z)+.06*sin(9*y+7*x)+.04*sin(15*z+11*x+5*y)
+            points.append((1.35*r*x, 1.35*r*y, 2.95+1.05*r*z))
+    rows = m-1
+    faces = [(a*n+k, a*n+(k+1) % n, (a+1)*n+(k+1) % n, (a+1)*n+k) for a in range(rows-1) for k in range(n)]
+    p.solid(points, [tuple(reversed(range(n))), *faces, tuple(range((rows-1)*n, rows*n))], 'leaf')
+    return p
+
+
+def wheel(p, x, y, r, w):
+    p.rod((x, y-w/2, r), (x, y+w/2, r), r, 'tyre', 18)
+    if p.level < 2:
+        p.rod((x, y-w/2-.006, r), (x, y+w/2+.006, r), r*.58, 'steel', 12)
+
+
+def body(p, rows, width, kind):
+    """A car body: an outline in X and Z that gets narrower towards the top."""
+    n = len(rows)
+    half = [(x, width(z), z) for x, z in rows]
+    points = [(x, -w, z) for x, w, z in half]+[(x, w, z) for x, w, z in half]
+    p.solid(points, [tuple(range(n)), tuple(reversed(range(n, 2*n))), *[(i, i+n, (i+1) % n+n, (i+1) % n) for i in range(n)]], kind)
+
+
+def robotaxi():
+    """A boxy taxi without a driver, 3.9 m long. It drives to +X."""
+    p = Shape()
+    body(p, [(-1.9, .28), (1.85, .28), (1.95, .5), (1.9, .85), (1.72, .98), (-1.92, .98), (-1.95, .5)], lambda z: .86, 'car')
+    wide = lambda z: .86-.13*(z-.98)
+    body(p, [(-1.86, .98), (1.66, .98), (1.2, 1.72), (-1.72, 1.72)], wide, 'glass')
+    body(p, [(-1.76, 1.72), (1.24, 1.72), (1.12, 1.8), (-1.66, 1.8)], lambda z: .78, 'car')
+    for s in (-1, 1):
+        for x0, x1 in ((-1.86, -1.7), (-.28, -.14), (1.1, 1.24)):
+            y = s*.84
+            p.box((x0, x1), sorted((y-.03*s, y+.012*s)), (.98, 1.74) if x1 < 1 else (.98, 1.5), 'car')
+        for x in (-1.25, 1.22):
+            wheel(p, x, s*.78, .31, .2)
+        p.box((1.88, 1.955), sorted((s*.45, s*.75)), (.62, .72), 'lamp')
+        p.box((-1.955, -1.9), sorted((s*.5, s*.8)), (.66, .84), 'tail')
+    p.box((-.5, -.2), (-.35, .35), (1.8, 1.98), 'box')
+    p.box((-.512, -.19), (-.3, .3), (1.84, 1.94), 'lamp')
+    p.rod((.6, 0, 1.8), (.6, 0, 1.95), .09, 'iron', 12)
+    return p
+
+
+def mototaxi():
+    """Three wheels, a canvas roof and a bench. It drives to +X."""
+    p = Shape()
+    wheel(p, 1.05, 0, .25, .1)
+    for s in (-1, 1):
+        wheel(p, -.75, s*.55, .25, .12)
+        p.rod((1.05, s*.08, .25), (.72, s*.08, .95), .02, 'iron', 8)
+        p.rod((-.1, s*.56, .45), (.05, s*.56, 1.6), .018, 'moto', 8)
+        p.rod((-1.2, s*.56, .45), (-1.2, s*.56, 1.6), .018, 'moto', 8)
+        bar(p, (-1.22, -.35), sorted((s*.55, s*.6)), (.4, .95), 'moto', back='moto')
+        p.box((-1.235, -1.22), sorted((s*.35, s*.52)), (.5, .6), 'tail')
+    bar(p, (-1.2, .3), (-.55, .55), (.36, .42), 'iron', back='iron', ground=True)
+    bar(p, (-1.22, -1.17), (-.55, .55), (.42, 1.25), 'moto', back='moto')
+    p.box((-1.12, -.65), (-.5, .5), (.42, .75), 'cloth')
+    p.box((-1.17, -1.05), (-.5, .5), (.75, 1.15), 'cloth')
+    top = lambda x, y, z: (x, y, z+.16*(1-(y/.62)**2))
+    bar(p, (-1.3, -.5, .15), np.linspace(-.62, .62, (9, 5, 3)[p.level]), (1.58, 1.61), 'tarp', top, back='tarp', ground=True)
+    bar(p, (.1, .78), (-.1, .1), (.38, .72), 'iron', back='iron', ground=True)
+    bar(p, (-.05, .5), (-.14, .14), (.72, .82), 'rubber', back='rubber', ground=True)
+    bar(p, (.5, .8), (-.12, .12), (.72, .92), 'moto', back='moto', ground=True)
+    p.rod((.72, -.34, 1.02), (.72, .34, 1.02), .014, 'iron', 8)
+    p.rod((.86, 0, .86), (.95, 0, .86), .075, 'lamp', 12)
+    bar(p, (.9, 1.2), (-.07, .07), (.5, .53), 'moto', back='moto', ground=True)
+    return p
+
+
+EXTRAS = {name: (26+i, make) for i, (name, make) in enumerate((
+    ('metro-track', metro_track), ('metro-train', metro_train), ('street-lamp', street_lamp), ('utility-pole', utility_pole),
+    ('ficus', ficus), ('robotaxi', robotaxi), ('mototaxi', mototaxi)))}
 MAKE = dict(zip([name for name, *_ in blockout.PIECES], (
     road_straight, road_crossing, road_junction, sidewalk, sidewalk_corner, plaza_energy, shop_open, shop_shutter, shop_grille, street_door, corner_ground,
     wall_window, wall_balcony, wall_side, corner_upper, roof, parapet, parapet_corner, rebar_column, water_tank, market_stall, market_counter, market_roof, sign, roof_corner)))
@@ -899,7 +1054,7 @@ def build(out, name, level, patterns):
     global TEXTURE
     began = time.monotonic()
     Shape.level, TEXTURE = level, 2048 >> level
-    number, make = PIECES[name]
+    number, make = {**PIECES, **EXTRAS}[name]
     bpy.ops.wm.read_factory_settings(use_empty=True)
     p = make()
     mesh = solid_mesh(name, p)
@@ -916,7 +1071,7 @@ def build(out, name, level, patterns):
     torn = sum(not e.is_manifold for e in b.edges)
     b.free()
     low, high = np.min(p.points, 0), np.max(p.points, 0)
-    box = dict((n, b) for n, _, b in blockout.PIECES)[name]
+    box = dict((n, b) for n, _, b in blockout.PIECES).get(name, ((-np.inf, np.inf),)*3)
     wide = [i for i in range(3) if i == 0 and (low[i] < box[i][0]-1e-5 or high[i] > max(box[i][1], 1.6 if 'corner' in name else 0)+1e-5)]
     if torn or wide:
         raise SystemExit(f'{name}: {torn} open edges, x is {low[0]:.4f} to {high[0]:.4f}')
@@ -942,7 +1097,7 @@ def build(out, name, level, patterns):
 def main():
     about = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     about.add_argument('out', type=Path)
-    about.add_argument('names', nargs='*', choices=[[], *PIECES], metavar='NAME')
+    about.add_argument('names', nargs='*', choices=[[], *PIECES, *EXTRAS], metavar='NAME')
     about.add_argument('--paint', default='turquoise', choices=surface.PAINTS)
     about.add_argument('--levels', type=int, default=3, choices=(1, 2, 3))
     a = about.parse_args()

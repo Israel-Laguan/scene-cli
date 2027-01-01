@@ -1,0 +1,15 @@
+# Its own workspace: threers brings its own wgpu, and nothing else here needs it.
+[workspace]
+
+[package]
+name = "usd-city"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+threers = { version = "=0.1.8", default-features = false, features = ["render", "jpeg", "usd"] }
+
+[profile.release]
+debug = false

@@ -219,6 +219,8 @@ PAINTS = {
     'turquoise': ('#7c9c96', '#aaa08a', '#4f2422', '#3a5560', '#a87020', '#2c5073'),
     'rose': ('#a8807a', '#a79f84', '#2f4656', '#7a6a4a', '#2f567c', '#7d7a70'),
     'ochre': ('#b08f4e', '#8c9a90', '#4b5a4a', '#7c3c30', '#3f6b5c', '#a8763a'),
+    'lime': ('#b9b5a4', '#9fb0b0', '#7a4a34', '#4b5f66', '#6b3a35', '#8f8a78'),
+    'sky': ('#7f9fb8', '#b5a78c', '#3c4a5c', '#8a6a3e', '#8a8f92', '#3f5f7a'),
 }
 
 
@@ -512,3 +514,61 @@ KINDS.update(ramp=ramp, asphalt=asphalt, raw=raw, screed=screed, brick=brick, pa
              post=painted_steel('#2f6f72'), truss=painted_steel('#3b6b4b'), box=painted_steel('#5f5d57'), rebar=rebar, zinc=zinc, clear=clear,
              plastic=plastic, pvc=pvc, rubber=rubber, rope=rope, wood=wood, door=door, tarp=tarp, cloth=cloth,
              orange=produce('#b8641f', '#c98a2e'), green=produce('#5d7a33', '#8a8f3c'), sign=sign)
+
+
+def train(t):
+    """A metro car: white over red, with a band of windows that are lit at night."""
+    t.rough[:] = .35+.2*t.at('blotch')
+    side = abs(t.n[:, 1]) > .7
+    colour = mix(rgb('#b9b8b0')*np.ones((len(t.s), 3)), rgb('#9a2b28'), smooth(t.z, 1.02, 1.0)+smooth(t.z, 2.72, 2.74)*(1-smooth(t.z, 2.9, 2.92)))
+    bay = np.mod(t.s+6, 2.0)
+    window = side*smooth(t.z, 1.28, 1.3)*(1-smooth(t.z, 2.38, 2.4))*smooth(bay, .14, .16)*(1-smooth(bay, 1.84, 1.86))
+    door = side*(np.mod(t.s+6, 4.0) < 2)*(1-smooth(abs(np.mod(t.s+6, 4.0)-1), .006, .014))*smooth(t.z, .35, .36)*(1-smooth(t.z, 2.5, 2.52))
+    front = (abs(t.n[:, 0]) > .6)*smooth(t.z, 1.3, 1.32)*(1-smooth(t.z, 2.5, 2.52))*(abs(t.d) < 1.1)
+    window = np.maximum(window, front)
+    colour = mix(colour, rgb('#1d2628'), window)
+    colour = mix(colour, SOOT, np.maximum(door*.8, .35*np.exp(-np.maximum(t.z-.3, 0)/.25)))
+    t.glow = rgb('#d9d2b4')*(.5*window*(1-front))[:, None]
+    return mix(colour, DUST, .2*t.up+.12*t.at('streak'))
+
+
+def leaf(t):
+    """The dense crown of a pruned ficus. A few veins glow, as on the promenades of Las Flores."""
+    each, grain = t.p('blotch', t.s+.31*t.d, t.z+.17*t.d, 3), t.p('grain', t.s+.5*t.d, t.z+.5*t.d, 2)
+    light = smooth(t.n[:, 2], -.6, 1)
+    colour = mix(rgb('#22331f')*np.ones((len(t.s), 3)), rgb('#5b7a3c'), np.clip(.15+.55*light*each+.3*grain, 0, 1))
+    colour = mix(colour, rgb('#141c12'), smooth(.45-each, 0, .3)*.7)
+    vein = 1-smooth(abs(t.p('crack', t.s+.31*t.d, t.z, 1)-.5), .004, .02)
+    t.glow = rgb('#5fd0a8')*(.35*vein)[:, None]
+    t.height += .03*(each-.5)+.006*(grain-.5)
+    return mix(colour, DUST, .18*light)
+
+
+def bark(t):
+    t.height += .008*(t.at('streak')-.5)
+    return rgb('#7d766a')*(.65+.5*t.at('streak')[:, None])
+
+
+def solar(t):
+    """Cells of 12 cm behind glass."""
+    line = np.minimum(abs(np.mod(t.a+.06, .12)-.06), abs(np.mod(t.b+.06, .12)-.06))
+    t.rough[:] = .2
+    return mix(mix(rgb('#1b2740')*np.ones((len(t.s), 3)), rgb('#8b9097'), 1-smooth(line, .0015, .004)), DUST, .2+.3*t.at('blotch'))
+
+
+def lamp(t):
+    t.rough[:] = .4
+    t.glow = rgb('#ffcf8a')*np.ones((len(t.s), 3))
+    return rgb('#c9c2ae')*np.ones((len(t.s), 3))
+
+
+def tail(t):
+    t.glow = rgb('#a3201c')*.7*np.ones((len(t.s), 3))
+    return rgb('#7c1f1c')*np.ones((len(t.s), 3))
+
+
+def tyre(t):
+    return mix(rgb('#1c1c1c')*np.ones((len(t.s), 3)), DUST, .2+.25*t.at('blotch'))
+
+
+KINDS.update(train=train, leaf=leaf, bark=bark, solar=solar, lamp=lamp, tail=tail, tyre=tyre, car=painted_steel('#a9a79d'), moto=painted_steel('#9c2f2a'))

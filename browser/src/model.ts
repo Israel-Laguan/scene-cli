@@ -24,7 +24,7 @@ export function dispose(model: Object3D) {
   model.removeFromParent()
 }
 
-/** `missing` says that some textures cannot be shown, such as KTX2. */
+/** `missing` says that some textures or materials cannot be shown, such as KTX2 and specular-glossiness. */
 export async function parse([model, ...others]: Files, textures?: KTX2Loader): Promise<{ gltf: GLTF, missing: boolean }> {
   const manager = new LoadingManager()
   const blobs = new Map(others.map(([name, bytes]) => [name, URL.createObjectURL(new Blob([bytes]))]))
@@ -37,7 +37,11 @@ export async function parse([model, ...others]: Files, textures?: KTX2Loader): P
     // The plain loader cannot read KTX2 either, but then only the texture is missing. Without a loader, a model that requires KTX2 is refused.
     const loader = new GLTFLoader(manager).setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(textures ?? new TextureLoader(manager) as unknown as KTX2Loader)
     const data = isText ? new TextDecoder().decode(bytes) : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
-    return { gltf: await loader.parseAsync(data, ''), missing: missing.size > 0 }
+    const gltf = await loader.parseAsync(data, '')
+    const { json, extensions, plugins } = gltf.parser
+    // The loader only warns about these on the console.
+    const unknown = ((json.extensionsRequired ?? []) as string[]).some(name => !extensions[name] && !plugins[name])
+    return { gltf, missing: missing.size > 0 || unknown }
   } finally {
     for (const url of blobs.values()) URL.revokeObjectURL(url)
   }

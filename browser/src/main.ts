@@ -1,5 +1,6 @@
 import { zipSync } from 'three/addons/libs/fflate.module.js'
 import { type Converted, type Files, run } from './job'
+import { beside as around, isModel } from './names'
 import { Preview } from './preview'
 
 function element<T extends HTMLElement>(id: string, type: new () => T): T {
@@ -15,7 +16,6 @@ const [work, result, controls] = [element('work', HTMLDivElement), element('resu
 const text = (id: string, value: string) => { element(id, HTMLElement).textContent = value }
 const views = { before: new Preview(element('before-view', HTMLCanvasElement)), after: new Preview(element('after-view', HTMLCanvasElement)) }
 
-const isModel = (path: string) => /\.(glb|gltf)$/i.test(path)
 const megabytes = (parts: Files) => `${(parts.reduce((sum, [, bytes]) => sum + bytes.length, 0) / 1e6).toFixed(2)} MB`
 
 /** Everything in the last selection, by path. */
@@ -78,9 +78,8 @@ function choose(input: HTMLInputElement) {
 function open() {
   forgetModel()
   return attempt('Reading the model…', async current => {
-    const directory = model.value.slice(0, model.value.lastIndexOf('/') + 1)
-    const beside = new Map([...chosen].filter(([path]) => path.startsWith(directory)).map(([path, file]) => [path.slice(directory.length), file]))
-    const name = model.value.slice(directory.length)
+    const beside = around(model.value, chosen)
+    const name = model.value.slice(model.value.lastIndexOf('/') + 1)
     const bytes = new Uint8Array(await beside.get(name)!.arrayBuffer())
     if (!current()) return ''
     const opened = await run([[name, bytes]], { kind: 'open', beside })

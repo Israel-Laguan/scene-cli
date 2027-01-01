@@ -105,6 +105,16 @@ impl Source {
             Refused::Stale(e) | Refused::Failed(e) => e,
             Refused::Stopped(plan) => plan.stops.iter().map(|s| format!("{}: {}", s.message, s.fix)).collect::<Vec<_>>().join("\n"),
         })?;
+        if !made.converted {
+            let body = found.manifest.module("body").into_iter().flat_map(|b| &b.checks);
+            let wrong: Vec<_> = body.filter(|c| !c.passed).map(|c| c.detail.as_str()).collect();
+            if !wrong.is_empty() {
+                return Err(format!(
+                    "the body was not recognized: {}. Name its joints in the options of `scene-cli rig`, and choose the copy that it writes",
+                    wrong.join("; ")
+                ));
+            }
+        }
         Ok(Output::new(made.export, json!({"converted": made.converted, "repairs": made.plan.repairs})))
     }
 

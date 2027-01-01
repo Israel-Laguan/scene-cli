@@ -22,8 +22,14 @@
         <label>GLB file with the files beside it
           <input id="files" type="file" multiple>
         </label>
+        <label>Or a folder, if the textures are in subfolders
+          <input id="folder" type="file" webkitdirectory>
+        </label>
         <label>Take clips from another character
           <input id="more" type="file" multiple disabled>
+        </label>
+        <label>Or from its folder
+          <input id="more-folder" type="file" webkitdirectory disabled>
         </label>
       </div>
       <p id="status" role="status">No model chosen.</p>

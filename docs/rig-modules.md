@@ -19,7 +19,7 @@ plan 87b90d49939621ae, ready
 `scene-cli rig dragon.glb --plan 87b90d49939621ae --out-dir made` writes the copy. Over MCP, `plan_rig` returns the same as JSON, and `import_asset` with `"rig": {"plan_id": "…", "options": {…}}` imports the copy.
 
 - **A plan is for one file, one set of options and one version of this program.** If any of them changed, its id is refused with 409.
-- **The source is never changed.** The copy is written, read again and compared: every vertex at rest and with each face shape within 0.1 mm, every vertex at and between all keys of the clips within 0.5 mm, and the same names and weights of face shapes, skin weights, materials and pictures. Otherwise nothing is imported.
+- **The source is never changed.** The copy is written, read again and compared: every vertex at rest and with each face shape within 0.1 mm, every vertex at and between all keys of the clips within 0.5 mm, and the same names and weights of face shapes, skin weights, materials and pictures. Otherwise nothing is imported. The controls rest in a T pose, so arms and legs that it straightened are bent back for the comparison.
 - A humanoid without a tag gets the 17 controls, as with [`canonicalize`](../crates/model-tools/README.md), and metres.
 - The same plan always gives the same bytes.
 

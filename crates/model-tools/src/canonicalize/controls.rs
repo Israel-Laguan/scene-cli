@@ -16,6 +16,8 @@ pub struct Controls {
     pub drivers: Vec<(usize, usize)>,
     /// Joint names per finger, as `rig.fingers` wants them.
     pub fingers: BTreeMap<String, [String; 3]>,
+    /// The rotations of the controls that show the rest pose of the source, before the T pose made arms and legs straight.
+    pub before: Vec<(Bone, DQuat)>,
 }
 
 /// The next joint and the direction the T pose gives it.
@@ -149,7 +151,9 @@ pub fn add(model: &mut Model, tree: &Tree, worlds: &[DMat4], rig: &Rig) -> Resul
     }
     let mut drivers: Vec<_> = Bone::CORE_BONES.iter().map(|b| (nodes[b], joint(*b))).collect();
     let fingers = fingers(doc, rig, &mut drivers)?;
-    Ok(Controls { root: root.unwrap_or(holder), drivers, fingers })
+    let above = |b: Bone| b.parent().map_or(DQuat::IDENTITY, |p| corrections[&p]);
+    let before = Bone::CORE_BONES.map(|b| (b, above(b) * corrections[&b].inverse())).to_vec();
+    Ok(Controls { root: root.unwrap_or(holder), drivers, fingers, before })
 }
 
 /// Use native finger joints where they already bend around local Z with X along the bone. Put an aligned control above the others.

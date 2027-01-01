@@ -11,6 +11,7 @@ use crate::document::{Model, index};
 use crate::files::Export;
 use crate::scene::Tree;
 use detect::Rig;
+use glam::DQuat;
 use il_teatrino_model::ModelReport;
 use il_teatrino_model::tag::actor_tag;
 use normalize::Space;
@@ -29,6 +30,8 @@ pub struct Summary {
     pub aliases: usize,
     /// Each clip with its largest joint error in metres.
     pub clips: Vec<(String, f64)>,
+    /// The rotations of the controls that show the rest pose of the source again.
+    pub before: Vec<(Bone, DQuat)>,
 }
 
 fn claimed(doc: &Value) -> Option<String> {
@@ -80,7 +83,7 @@ pub fn canonicalize(model: &mut Model, overrides: &[(Bone, String)]) -> Result<S
     model.prune();
     let finger_controls = controls.drivers.len() - Bone::CORE_BONES.len();
     let (convention, decoded, fingers) = (rig.convention, model.decoded.clone(), controls.fingers.len());
-    Ok(Summary { convention, joints, space, decoded, fingers, finger_controls, aliases, clips })
+    Ok(Summary { convention, joints, space, decoded, fingers, finger_controls, aliases, clips, before: controls.before })
 }
 
 fn tag(model: &mut Model, tree: &Tree, rig: &Rig, worlds: &[glam::DMat4], controls: &controls::Controls) -> Result<usize> {

@@ -5,7 +5,7 @@ use crate::canonicalize::{self, detect, normalize};
 use crate::document::{Model, index, list, list_mut};
 use crate::files::{Export, beside};
 use crate::scene::{Clip, Tree, local};
-use glam::{DMat3, DMat4, DVec3, DVec4};
+use glam::{DMat3, DMat4, DQuat, DVec3, DVec4};
 use il_teatrino_model::modules::{Evidence, Options, Plan, Rest, Stop, Tolerances, plan, plan_id};
 use il_teatrino_model::rig::RigProfile;
 use il_teatrino_model::tag::{CANONICAL_SKELETON_V1, actor_tag, tag_value};
@@ -323,8 +323,9 @@ fn shape_weights(model: &Model) -> Result<Vec<(Value, Vec<f32>)>> {
     Ok(out)
 }
 
-/// Compares what two models show. `space` takes the source to the metres and axes of the other one.
-pub fn compare(source: &Model, derived: &Model, space: DMat4) -> Result<Comparison> {
+/// Compares what two models show. `space` takes the source to the metres and axes of the other one, and with the rotations of `before`, its
+/// controls stand like the source at rest.
+pub fn compare(source: &Model, derived: &Model, space: DMat4, before: &[(Bone, DQuat)]) -> Result<Comparison> {
     let (old, new) = (Tree::new(&source.doc)?, Tree::new(&derived.doc)?);
     let mut out = Comparison::default();
     let apart = |a: &BTreeMap<usize, Vec<DVec3>>, b: &BTreeMap<usize, Vec<DVec3>>| {
@@ -334,7 +335,13 @@ pub fn compare(source: &Model, derived: &Model, space: DMat4) -> Result<Comparis
         let far = |(a, b): (&DVec3, &DVec3)| Some(space.transform_point3(*a).distance(*b)).filter(|d| d.is_finite()).unwrap_or(f64::INFINITY);
         a.iter().flat_map(|(i, p)| p.iter().zip(&b[i])).map(far).fold(0., f64::max)
     };
-    let (still, again) = (old.rest(&source.doc), new.rest(&derived.doc));
+    let still = old.rest(&source.doc);
+    let mut locals: Vec<_> = list(&derived.doc, "nodes").iter().map(local).collect();
+    for (bone, turn) in before {
+        let i = named(&derived.doc, &new, bone.crosswalk_name()).ok_or_else(|| format!("{} is not in the export", bone.crosswalk_name()))?;
+        locals[i] *= DMat4::from_quat(*turn);
+    }
+    let again = new.worlds(locals);
     let rest = positions(source, &still, None);
     out.vertices = rest.values().map(Vec::len).sum();
     out.rest_vertex_m = apart(&rest, &positions(derived, &again, None));
@@ -442,9 +449,10 @@ pub fn derive_from(source: &Source, name: &str, options: &Options, expected: &st
     let (_, space) = look(source, &options)?;
     let body = first.manifest.module("body").is_some_and(|b| b.checks.iter().all(|c| c.passed));
     let converted = humanoid(&source.model.doc).is_none() && body;
+    let mut before = vec![];
     if converted {
         let (chosen, _) = overrides(&options);
-        canonicalize::canonicalize(&mut made.model, &chosen)?;
+        before = canonicalize::canonicalize(&mut made.model, &chosen)?.before;
         // The controls have their own names now.
         options.body.clear();
     }
@@ -479,7 +487,7 @@ pub fn derive_from(source: &Source, name: &str, options: &Options, expected: &st
     if ragatta_core::modules::Manifest::from_tag(tag)?.as_ref() != Some(&plan.manifest) {
         return Err(Refused::Failed("the tag of the export is not the one of the plan".into()));
     }
-    let comparison = compare(&source.model, &again, if converted { space } else { DMat4::IDENTITY })?;
+    let comparison = compare(&source.model, &again, if converted { space } else { DMat4::IDENTITY }, &before)?;
     comparison.check(Tolerances::default()).map_err(|e| Refused::Failed(format!("the export would not look like the source: {e}")))?;
     Ok(Derived { export, plan, comparison, converted })
 }

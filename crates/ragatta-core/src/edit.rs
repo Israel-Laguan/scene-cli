@@ -404,7 +404,7 @@ pub fn copy_in_cuts(scene: &SceneDoc, id: &str, copy: &str, offset: Vec3Arr) -> 
         for beat in &cut.beats {
             // Their places are the same for everyone, so the copy would stand in the first one.
             let shared = match beat {
-                CutBeat::Known(KnownBeat::ObjectClip { placement_id, .. }) => placement_id == id,
+                CutBeat::Known(KnownBeat::ObjectClip { placement_id, .. } | KnownBeat::Pose { placement_id, .. }) => placement_id == id,
                 CutBeat::Known(KnownBeat::ActionRef { action_id, .. }) => scene
                     .actions
                     .get(action_id)

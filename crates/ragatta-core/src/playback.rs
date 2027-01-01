@@ -38,8 +38,7 @@ impl PoseKey {
         if away.abs() >= fade {
             return 0.0;
         }
-        let x = 1.0 - away.abs() / fade;
-        x * x * (3.0 - 2.0 * x)
+        smooth(1.0 - away.abs() / fade)
     }
 }
 
@@ -48,6 +47,11 @@ impl PoseKey {
 pub struct FaceBlend {
     pub keep: f32,
     pub add: f32,
+}
+
+/// From 0 to 1 without a jolt at either end.
+pub(crate) fn smooth(x: f32) -> f32 {
+    x * x * (3.0 - 2.0 * x)
 }
 
 pub(crate) fn one() -> f32 {

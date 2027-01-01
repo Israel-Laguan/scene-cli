@@ -3,6 +3,7 @@
 pub mod action;
 pub mod assembly;
 pub mod beat;
+pub mod blend;
 pub mod canonical;
 pub mod channels;
 pub mod character;

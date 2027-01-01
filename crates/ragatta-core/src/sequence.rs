@@ -208,6 +208,7 @@ pub fn state_at(state: &AppState, cut_id: &str, frame: u32) -> Result<AppState, 
             }
         }
         crate::clip::play(&src.object_clips, b, frame, fps, &mut scene.placements);
+        crate::blend::play(scene, &s.library, b, frame, fps)?;
         b.apply(frame, fps, cut.deterministic_seed, &mut s.active_camera, &mut scene.lights, &mut scene.placements);
         b.emit_limited(frame, fps, cut.deterministic_seed, &mut s.particles, crate::particles::MAX_LIVE as usize);
     }

@@ -190,8 +190,12 @@ pub fn freeze(state: &AppState, cut_id: &str) -> Result<Take, ReconcileError> {
                 rest.insert(what, value);
             }
         };
-        for p in [start, end] {
-            let (asset, pose) = (&p.asset_id, p.pose_or_anim.as_deref().unwrap_or_default());
+        let later = cut.beats.iter().filter_map(|b| match b {
+            CutBeat::Known(KnownBeat::Pose { placement_id, pose_or_anim, .. }) if placement_id == *id => Some(pose_or_anim.as_str()),
+            _ => None,
+        });
+        for pose in [start, end].into_iter().map(|p| p.pose_or_anim.as_deref().unwrap_or_default()).chain(later) {
+            let asset = &base.asset_id;
             let named = match state.library.get(asset) {
                 Some(a) => scene.pose(a, pose),
                 None => scene.pose_overrides.get(asset).and_then(|m| m.get(pose)),

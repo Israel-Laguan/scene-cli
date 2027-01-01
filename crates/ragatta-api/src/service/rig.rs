@@ -85,6 +85,7 @@ impl Service {
             // The draft goes away by itself if another import was faster.
             std::fs::rename(draft.path(), &folder).or_else(|e| if folder.join(&name).is_file() { Ok(()) } else { Err(e) }).map_err(io)?;
         }
+        ragatta_capture::blob::keep_licences(path, &folder.join(&name)).map_err(io)?;
         let about = json!({"planId": made.plan.plan_id, "converted": made.converted, "comparison": made.comparison, "repairs": made.plan.repairs, "text": text(&made.plan)});
         Ok((folder.join(name), about))
     }

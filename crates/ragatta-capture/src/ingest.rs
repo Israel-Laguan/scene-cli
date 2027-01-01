@@ -81,12 +81,14 @@ pub fn asset_from_gltf_selecting(path: &Path, blobs: &BlobStore, source_node: Op
 pub struct PreparedImport {
     pub asset: AssetDef,
     glb: Option<Vec<u8>>,
+    source: std::path::PathBuf,
 }
 
 impl PreparedImport {
     pub fn commit(mut self, blobs: &BlobStore) -> Result<AssetDef, IngestError> {
         if let Some(bytes) = self.glb {
             let (_, path) = blobs.put_bytes(&bytes, "glb").map_err(|e| IngestError::Io(e.to_string()))?;
+            crate::blob::keep_licences(&self.source, &path).map_err(|e| IngestError::Io(e.to_string()))?;
             self.asset.source_uri = path.display().to_string();
         }
         Ok(self.asset)
@@ -169,7 +171,7 @@ pub fn prepare_import(path: &Path, blobs: &BlobStore, source_node: Option<&str>)
         modules: None,
         tags: doc.scenes().flat_map(|s| s.nodes().filter_map(|n| n.name().map(str::to_owned)).collect::<Vec<_>>()).collect(),
     };
-    Ok(PreparedImport { asset, glb: stored.then_some(bytes) })
+    Ok(PreparedImport { asset, glb: stored.then_some(bytes), source: path.to_path_buf() })
 }
 
 /// Reads rendered scene-0 geometry bounds and hierarchy metadata using glTF accessor bounds; absent accessor bounds stay unknown.

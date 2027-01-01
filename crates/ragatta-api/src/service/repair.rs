@@ -405,6 +405,7 @@ impl Service {
                 let copy = tempfile::Builder::new().prefix(".draft-").tempdir_in(self.blobs.root()).map_err(io)?;
                 let made = copy.path().join("repaired.glb");
                 fs::write(&made, bytes).map_err(io)?;
+                ragatta_capture::blob::keep_licences(Path::new(&state.path), &made).map_err(io)?;
                 let own = by_names(&source, &options(state.options.clone()).map_err(ApiError::bad)?).map_err(ApiError::bad)?;
                 let plan = Source::read(&made).and_then(|s| inspect(&s, &own)).map_err(ApiError::bad)?;
                 let name = r.name.unwrap_or_else(|| Path::new(&state.path).file_stem().unwrap_or_default().to_string_lossy().into_owned());

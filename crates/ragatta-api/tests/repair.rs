@@ -61,6 +61,7 @@ impl Stage {
 #[test]
 fn a_loose_wing_is_attached_reviewed_and_only_then_imported() {
     let s = Stage::new("good", "winged_loose", 60.);
+    std::fs::write(s.model.with_file_name("LICENCE"), "terms").unwrap();
     let before = s.now();
     let job = s.start("wing.L.0").unwrap();
     assert_eq!((&job["adapter"], &job["proposal"]["request"]["failed"][0]["name"]), (&json!(true), &json!("attached")));
@@ -90,6 +91,9 @@ fn a_loose_wing_is_attached_reviewed_and_only_then_imported() {
     assert!(asset.modules.as_ref().unwrap().module("wing.L.0").unwrap().is_on() && asset.legacy_map.contains_key("wing.L.0.0"));
     assert_eq!(std::fs::read(&s.model).unwrap(), before.1);
     // The registered model stays when the job goes.
+    // The repair and the rig import each made a copy, and the licence came along.
+    let licences = ragatta_capture::blob::licences(Path::new(&asset.source_uri)).unwrap();
+    assert_eq!(licences.iter().map(|l| std::fs::read_to_string(l).unwrap()).collect::<Vec<_>>(), ["terms"]);
     s.finish(&job, "discard", &Value::Null).unwrap();
     assert!(Path::new(&asset.source_uri).is_file() && s.finish(&job, "discard", &Value::Null).unwrap_err().status == 404);
 }

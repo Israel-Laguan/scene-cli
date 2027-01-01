@@ -200,7 +200,17 @@ pub fn rebake_character(
     proportions: Proportions,
     assembly_override: Option<&CharacterAssemblyDef>,
 ) -> Result<RebakeResult, RebakeError> {
-    compile(blobs, blob_dir, asset, proportions, assembly_override, &[])
+    let made = compile(blobs, blob_dir, asset, proportions, assembly_override, &[])?;
+    let skins = |a: Option<&CharacterAssemblyDef>| -> Vec<String> {
+        let parts = a.into_iter().flat_map(|a| a.slots.values()).flat_map(|s| s.variants.values());
+        parts.filter_map(|p| if let Component::Skin { source_uri, .. } = p { Some(source_uri.clone()) } else { None }).collect()
+    };
+    let sources = std::iter::once(asset.source_uri.clone()).chain(skins(assembly_override.or(asset.assembly.as_ref())));
+    let copies = std::iter::once(made.asset.source_uri.clone()).chain(skins(made.asset.assembly.as_ref()));
+    for (source, copy) in sources.zip(copies) {
+        crate::blob::keep_licences(Path::new(&source), Path::new(&copy)).map_err(|e| RebakeError::Storage(e.to_string()))?;
+    }
+    Ok(made)
 }
 
 pub(crate) fn compile(

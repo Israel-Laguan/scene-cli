@@ -36,6 +36,7 @@ mod effects;
 mod files;
 mod gltf_apply;
 mod grip;
+mod motion;
 pub use effects::apply_effects;
 mod particles;
 mod performance;
@@ -79,6 +80,8 @@ pub struct Studio {
     timeout: Duration,
     /// While set, only this placement is projected (T-060 silhouette pass).
     only: Option<String>,
+    /// Spike: where everything was before, for Bevy's motion blur.
+    before: Option<motion::Places>,
     /// T-085: disabled for the cel PBR input pass to avoid ±1 dither speckling near SHADE_THRESHOLD.
     dither: bool,
 }
@@ -152,7 +155,7 @@ impl Studio {
         // Bevy sizes its light lists from the readback of earlier frames when it sorts lights on the GPU, so the first picture
         // could miss a light. On the CPU they depend on this frame only.
         app.world_mut().resource_mut::<bevy::light::cluster::GlobalClusterSettings>().gpu_clustering = None;
-        Self { apps: std::mem::take(app.sub_apps_mut()), resident: HashMap::new(), read: Default::default(), timeout, only: None, dither: true }
+        Self { apps: std::mem::take(app.sub_apps_mut()), resident: HashMap::new(), read: Default::default(), timeout, only: None, before: None, dither: true }
     }
 
     fn update(&mut self) {
@@ -173,7 +176,12 @@ impl Studio {
 
     /// Deterministic capture, written to `req.out_path`. CelOutline is composed from three renders of the same frame.
     pub fn seek_and_settle(&mut self, state: &AppState, req: &CaptureRequest) -> Result<CaptureResult, RuntimeError> {
-        let png = if req.pass == RenderPassMode::CelOutline { self.render_cel(state, req)? } else { self.render(state, req)? };
+        let png = match req.pass {
+            RenderPassMode::CelOutline => self.render_cel(state, req)?,
+            // The other passes stay sharp: their colours are data, and cel draws its lines from them.
+            RenderPassMode::PbrLit if !state.moments.is_empty() => self.render_moments(state, req)?,
+            _ => self.render(state, req)?,
+        };
         if let Some(dir) = req.out_path.parent().filter(|d| !d.as_os_str().is_empty()) {
             std::fs::create_dir_all(dir)?;
         }
@@ -368,6 +376,9 @@ impl Studio {
             self.update();
         }
 
+        if let Some(before) = self.before.take() {
+            self.move_from(&before);
+        }
         let captured: Captured = Arc::default();
         let slot = captured.clone();
         let depth = req.pass == RenderPassMode::Depth;
@@ -442,6 +453,11 @@ impl Studio {
         if let Some(post) = state.post_process().filter(|_| !mask) {
             let finish = post.finish().map_err(RuntimeError::Asset)?;
             finish_picture(&mut camera, &finish, Vec3::from(cam.pos).distance(Vec3::from(cam.target)));
+            if motion::by_bevy()
+                && let Some(shutter) = finish.shutter
+            {
+                camera.insert(motion::bevy_blur(shutter));
+            }
         }
 
         spawn_content(world, &mut self.resident, state, scene, req.pass, self.only.as_deref())?;

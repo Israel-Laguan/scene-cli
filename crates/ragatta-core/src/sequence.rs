@@ -72,14 +72,13 @@ pub(crate) fn canonical_morph_weights(weights: &std::collections::BTreeMap<Strin
     resolved.into_iter().map(|(key, (_, weight))| (key, weight)).collect()
 }
 
-fn placement_at(base: &Placement, cut: &CutDef, t: f32, samples: (Option<f32>, Option<f32>), targets: &[String]) -> Placement {
+fn placement_at(base: &Placement, cut: &CutDef, (t, late): (f32, bool), samples: (Option<f32>, Option<f32>), targets: &[String]) -> Placement {
     let (a, b) = (cut.start.placements.get(&base.id), cut.end.placements.get(&base.id));
     let transform = |o: Option<&crate::model::PlacementOverride>| o.and_then(|o| o.transform.clone()).unwrap_or_else(|| base.transform.clone());
     let (ta, tb) = (transform(a), transform(b));
     let pick = |s: Option<&crate::model::PlacementOverride>| s.map(|o| (o.visible, o.pose_or_anim.clone()));
     let (va, pa) = pick(a).unwrap_or((None, None));
     let (vb, pb) = pick(b).unwrap_or((None, None));
-    let late = t >= 0.5;
     let anim_time_sec = if samples.0.is_some() || samples.1.is_some() {
         let base_time = base.anim_time_sec.unwrap_or(0.0);
         // f64: finite f32 samples far apart (e.g. -3e38 and 3e38) would overflow `b - a` in f32.
@@ -156,8 +155,20 @@ pub fn state_at_anchor(state: &AppState, cut_id: &str, anchor: CutAnchorMode) ->
 }
 
 /// The state to render for `frame` of `cut_id` in the active scene. The input is not modified; the result has no active cut,
-/// so its placements already carry the interpolated values (nothing is re-applied on top).
+/// so its placements already carry the interpolated values (nothing is re-applied on top). With motion blur, `moments` has the
+/// states around the frame that the picture averages.
 pub fn state_at(state: &AppState, cut_id: &str, frame: u32) -> Result<AppState, ReconcileError> {
+    let mut s = moment_at(state, cut_id, frame, 0.0)?;
+    let shutter = s.post_process().and_then(|p| p.finish().ok()).and_then(|f| f.shutter);
+    let frames = state.active_scene().and_then(|scene| scene.cuts.iter().find(|c| c.id == cut_id)).map_or(1, |c| c.duration_frames);
+    let parts = shutter.map(|shutter| shutter.moments(frame, frames)).unwrap_or_default();
+    s.moments = parts.into_iter().map(|part| moment_at(state, cut_id, frame, part)).collect::<Result<_, _>>()?;
+    Ok(s)
+}
+
+/// `state_at`, but `part` of a frame later, or earlier below 0. Only what moves evenly does so. What switches at a frame (a
+/// selection, a beat that starts or ends) is as in `frame` itself, so that no picture shows both sides of a switch.
+fn moment_at(state: &AppState, cut_id: &str, frame: u32, part: f32) -> Result<AppState, ReconcileError> {
     // The input scene: its pose overrides decide what plays a clip (they do not change below).
     let src = state.active_scene().ok_or(ReconcileError::NoActiveScene)?;
     let cut = src.cuts.iter().find(|c| c.id == cut_id).ok_or_else(|| ReconcileError::UnknownCut(cut_id.to_string()))?;
@@ -165,8 +176,9 @@ pub fn state_at(state: &AppState, cut_id: &str, frame: u32) -> Result<AppState, 
     if frame >= frames {
         return Err(ReconcileError::Invalid(format!("frame {frame} is outside cut `{cut_id}` (0..{frames})")));
     }
-    let t = part(cut, frame);
-    let mut s = state.clone();
+    let t = if frames == 1 { 0.0 } else { (frame as f32 + part) / (frames - 1) as f32 };
+    let late = late(cut, frame);
+    let mut s = AppState { moments: vec![], ..state.clone() };
     s.sampled_scene = true;
     s.active_camera = camera_at(cut, t);
     s.active_cut_id = None;
@@ -174,6 +186,7 @@ pub fn state_at(state: &AppState, cut_id: &str, frame: u32) -> Result<AppState, 
     let scene = s.scenes.get_mut(&scene_id).ok_or(ReconcileError::NoActiveScene)?;
     let cut = cut.clone();
     let fps = scene.fps.max(1) as f32;
+    let now = frame as f32 + part;
     let library = &s.library;
     let mut sampled = std::collections::HashSet::new();
     for p in scene.placements.values_mut() {
@@ -189,25 +202,25 @@ pub fn state_at(state: &AppState, cut_id: &str, frame: u32) -> Result<AppState, 
             sampled.insert(p.id.clone());
         }
         let targets = library.get(&p.asset_id).map_or(&[][..], |asset| asset.morph_targets.as_slice());
-        *p = placement_at(p, &cut, t, samples, targets);
+        *p = placement_at(p, &cut, (t, late), samples, targets);
     }
     // A placement showing a baked clip plays it through the cut: its clip time is the requested time plus the elapsed cut time.
     for p in scene.placements.values_mut() {
         // A baked clip, or a pose on a clip without `sampleTimeSec` (T-051): both keep playing through the cut.
         let is_clip = p.pose_or_anim.as_ref().is_some_and(|id| library.get(&p.asset_id).is_some_and(|a| src.plays_clip(a, id)));
         if is_clip && !sampled.contains(&p.id) {
-            p.anim_time_sec = Some(p.anim_time_sec.unwrap_or(0.0) + frame as f32 / fps);
+            p.anim_time_sec = Some(p.anim_time_sec.unwrap_or(0.0) + now / fps);
         }
         if let Some(face) = &mut p.face_clip {
-            face.time_sec += frame as f32 / fps;
+            face.time_sec += now / fps;
         }
         if let Some(score) = &mut p.score {
-            score.time_sec += frame as f32 / fps;
+            score.time_sec += now / fps;
             score.authored_rot = src.world_transform(&p.id).map(|t| t.rot);
         }
     }
-    crate::blend::play(src, library, &cut, &sampled, frame, scene)?;
-    scene.placements.values_mut().for_each(|p| crate::rig::hold(&mut p.contacts, Some(frame)));
+    crate::blend::play(src, library, &cut, &sampled, (frame, part), scene)?;
+    scene.placements.values_mut().for_each(|p| crate::rig::hold(&mut p.contacts, Some((frame, part))));
     for (id, light) in &mut scene.lights {
         cut.apply_light(id, light, t);
     }
@@ -221,19 +234,19 @@ pub fn state_at(state: &AppState, cut_id: &str, frame: u32) -> Result<AppState, 
         // A shared action plays its paths here, at the ref's source frame (T-061).
         if let Some((source_frame, paths)) = crate::action::active(&src.actions, b, frame) {
             for p in paths.iter().filter_map(|p| if let CutBeat::Known(k) = p { Some(k) } else { None }) {
-                p.apply(source_frame, fps, cut.deterministic_seed, &mut s.active_camera, &mut scene.lights, &mut scene.placements);
+                p.apply((source_frame, part), fps, cut.deterministic_seed, &mut s.active_camera, &mut scene.lights, &mut scene.placements);
             }
         }
-        crate::clip::play(&src.object_clips, b, frame, fps, &mut scene.placements);
-        b.apply(frame, fps, cut.deterministic_seed, &mut s.active_camera, &mut scene.lights, &mut scene.placements);
-        b.emit_limited(frame, fps, cut.deterministic_seed, &mut s.particles, crate::particles::MAX_LIVE as usize);
+        crate::clip::play(&src.object_clips, b, (frame, part), fps, &mut scene.placements);
+        b.apply((frame, part), fps, cut.deterministic_seed, &mut s.active_camera, &mut scene.lights, &mut scene.placements);
+        b.emit_limited((frame, part), fps, cut.deterministic_seed, &mut s.particles, crate::particles::MAX_LIVE as usize);
     }
     if let Some((pos, target)) = known().rev().find_map(|b| follow_at(scene, b, frame)) {
         s.active_camera.pos = pos;
         s.active_camera.target = target;
     }
     for b in known().filter(|b| matches!(b, KnownBeat::CameraShake { .. })) {
-        b.apply(frame, fps, cut.deterministic_seed, &mut s.active_camera, &mut scene.lights, &mut scene.placements);
+        b.apply((frame, part), fps, cut.deterministic_seed, &mut s.active_camera, &mut scene.lights, &mut scene.placements);
     }
     // Each beat is capped on its own; this bounds overlapping beats too (deterministic: list order wins).
     crate::diff::validate_camera(&s.active_camera)?;

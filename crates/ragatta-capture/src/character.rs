@@ -119,6 +119,9 @@ pub fn dress(mut at: AppState, blobs: &BlobStore) -> Result<AppState, ReconcileE
     };
     if at.active_scene().is_some_and(chooses) {
         prepare(&mut at, blobs)?;
+        // Clothes switch with the frame, so they are the same in all its moments.
+        let compiled = &at.compiled;
+        at.moments.iter_mut().for_each(|m| m.compiled.clone_from(compiled));
     }
     Ok(at)
 }

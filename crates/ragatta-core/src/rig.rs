@@ -167,17 +167,18 @@ impl ContactConstraint {
 
 /// Keeps the contacts that hold at `frame` of a cut, with the weight that they have there and without their range. Outside of
 /// a cut there are no frames, so only contacts without a range hold.
-pub(crate) fn hold(contacts: &mut Vec<ContactConstraint>, frame: Option<u32>) {
+pub(crate) fn hold(contacts: &mut Vec<ContactConstraint>, frame: Option<(u32, f32)>) {
     contacts.retain_mut(|c| {
         if !c.has_range() {
             return true;
         }
         let (start, end, fade) = (c.start_frame.take(), c.end_frame.take(), std::mem::take(&mut c.fade_frames));
-        let Some(frame) = frame.filter(|f| (start.unwrap_or(0)..=end.unwrap_or(u32::MAX)).contains(f)) else { return false };
+        let Some((frame, part)) = frame.filter(|(f, _)| (start.unwrap_or(0)..=end.unwrap_or(u32::MAX)).contains(f)) else { return false };
         // Frames to the nearer edge. An edge that is not given does not fade.
-        let inside = start.map(|s| frame - s).into_iter().chain(end.map(|e| e - frame)).min().unwrap_or(u32::MAX);
-        if inside < fade {
-            c.weight = c.weight.clamp(0.0, 1.0) * crate::playback::smooth((inside + 1) as f32 / (fade as f32 + 1.0));
+        let edges = start.map(|s| (frame - s) as f32 + part).into_iter().chain(end.map(|e| (e - frame) as f32 - part));
+        let inside = edges.fold(f32::INFINITY, f32::min).max(0.0);
+        if inside < fade as f32 {
+            c.weight = c.weight.clamp(0.0, 1.0) * crate::playback::smooth((inside + 1.0) / (fade as f32 + 1.0));
         }
         true
     });
@@ -490,7 +491,7 @@ fn check_frames(cut: &CutDef, base: &BTreeMap<&str, Placement>, library: &BTreeM
         merged
     };
     let settled = |mut merged: BTreeMap<&str, Placement>, frame, at: &str| {
-        merged.values_mut().for_each(|p| hold(&mut p.contacts, Some(frame)));
+        merged.values_mut().for_each(|p| hold(&mut p.contacts, Some((frame, 0.0))));
         order(merged.values()).map(drop).map_err(|e| format!("{e}{at}"))
     };
     // A selected anchor shows without its beats, so they cannot hide a cycle there.

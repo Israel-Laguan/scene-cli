@@ -333,13 +333,13 @@ def grading(y, s, most):
     return (low+high)/2
 
 
-def build_roads(height, lines, water):
+def build_roads(height, lines, water, mountain):
     roads, bridges, tunnels = [], [], []
     close = distance_transform_edt(~water) < 7
     for name, title, kind, free, points in plan.ROADS:
         width, most = plan.CLASSES[kind]
         if free:
-            line, busy = np.array(points[:1], float), close.copy()
+            line, busy = np.array(points[:1], float), close | (~mountain & (GRID[0] > 4200) if name == 'camino_de_la_vina' else False)  # Its east end stays in Los Andes.
             for a, b in zip(points, points[1:]):
                 leg = route(height, busy, a, b, most)
                 line = np.vstack([line, leg[1:]])
@@ -435,7 +435,9 @@ def cover(height, x, z, shore, water, lakes, lines, zones):
                 continue
             g[np.hypot(x-px, z-pz) < size*(1+.35*t)] = NAMES['urban']
     a, b = plan.RUNWAY['a'], plan.RUNWAY['b']
-    g[(x > a[0]-260) & (x < b[0]+260) & (abs(z-a[1]+40) < 270+50*t2)] = NAMES['scrub']
+    off = np.hypot(np.maximum(0, abs(x-(a[0]+b[0])/2)-(b[0]-a[0])/2), np.maximum(0, abs(z-a[1])-40))
+    g[off < 190+230*t2+90*t] = NAMES['scrub']
+    g[off < 60] = NAMES['scrub']
     for id_ in ('parque_de_las_montanas', 'sierra_verde_park'):
         px, pz = next((p[1], p[2]) for q in plan.PLACES.values() for p in q if p[0] == id_)
         g[np.hypot((x-px)/1.5, z-pz) < 270*(1+.4*t)] = NAMES['forest']
@@ -496,16 +498,17 @@ def main(out):
     coast = wobble(curve(plan.COAST), 14, 5)
     coast = coast[np.argsort(coast[:, 0], kind='stable')]
     lines = rivers(coast)
+    shapes = borders(coast)
     height, solid, shore = relief(x, z, coast)
     height = valleys(height, lines)
 
     a, b, run = plan.RUNWAY['a'], plan.RUNWAY['b'], plan.RUNWAY
     height = level(height, 0, a[1]+150, 1750, 380, run['height'], 420)
-    scene = plan.SCENES[0]
-    height = level(height, scene[3][0]+93, scene[3][1]+98, 110, 96, 11, 40)
+    flat, half = plan.OLD_SCENE, plan.OLD_SCENE['size']/2
+    height = level(height, flat['x']+half, flat['z']+half, half+60, half+45, flat['height'], 60)
     for places in plan.PLACES.values():
         for id_, px, pz, kind, _, _ in places:
-            if kind not in ('nature', 'transport') and id_ not in plan.ON_WATER and id_ != 'mercado_central':
+            if kind not in ('nature', 'transport') and id_ not in plan.ON_WATER:
                 high = float(sample(gaussian_filter(height[window(px, pz)], 4), np.array([[px, pz]])-corner(px, pz))[0])
                 height = level(height, px, pz, 40, 40, high, 110)
     height, water = beds(height, lines)
@@ -517,13 +520,20 @@ def main(out):
         edge = outline(flood)
         lakes.append(dict(id=item['id'], name=item['name'], dam=item['dam'], level=item['level'], area_km2=round(flood.sum()*STEP**2/1e6, 2),
                           depth=round(float(item['level']-height[flood].min()), 1), wall=dict(points=rounded(item['wall']), crest=item['level']+4), polygon=rounded(edge+edge[:1])))
-    height, roads, bridges, tunnels = build_roads(height, lines, water | lake_masks)
+    height, roads, bridges, tunnels = build_roads(height, lines, water | lake_masks, next(mask([ring]) for d, ring, _ in shapes if d[0] == 'los_andes'))
+    # The roads moved the level ground of the old scene a little. It is the stage that fixes the height here.
+    height = level(height, flat['x']+half, flat['z']+half, half+5, half+5, flat['height'], 20)
+    for r in roads:
+        p = r['line']
+        off = np.hypot(*(np.maximum(0, abs(p[:, :2]-(flat['x']+half, flat['z']+half))-half-5)).T)
+        p[:, 2] += (flat['height']-p[:, 2])*(1-smooth(off, 0, 20))
+    _, hx, hz, rx, rz, high = plan.OLD_HILL  # Last, because the valley and the streets would flatten it.
+    height = height+high*(1-smooth(np.hypot((x-hx)/rx, (z-hz)/rz), .15, 1.05))
     height, _ = beds(height, lines)
     height = np.where((shore > 0) & ~water, np.maximum(height, .4), height)
     Image.fromarray(np.rint((height-LOWEST)/UNIT).clip(0, 65535).astype('u2')).save(out/'height.png', optimize=True)
     height = (np.rint((height-LOWEST)/UNIT)*UNIT+LOWEST).astype('f4')  # From here on, the heights that the file has.
 
-    shapes = borders(coast)
     zones = {d[0]: mask([ring], holes) for d, ring, holes in shapes}
     isle = curve(plan.ISLAND+plan.ISLAND[:1])
     ground, slope = cover(height, x, z, shore, water, lake_masks, lines, zones)
@@ -571,7 +581,7 @@ def main(out):
         height=dict(file='height.png', step=STEP, lowest=LOWEST, unit=UNIT, note=f'height = {LOWEST} + grey * {UNIT}. The centre of the first pixel is at x0 + {STEP/2:g}, z0 + {STEP/2:g}. Beds of rivers and lakes are ground, not water.'),
         ground=dict(file='ground.png', step=STEP, kinds=GROUND),
         districts=districts, sectors=sectors, places=places, rivers=streams, lakes=lakes, coast=rounded(shore_line), islands=[dict(id='isla_de_oro', name='Isla de Oro', area_km2=round(area(isle)/1e6, 2), polygon=rounded(isle))],
-        beaches=beaches, peaks=[dict(name=n, x=px, z=pz, **spot(px, pz)) for n, px, pz, _ in plan.PEAKS], hills=[dict(name=n, x=hx, z=hz, **spot(hx, hz)) for n, hx, hz, *_ in plan.HILLS],
+        beaches=beaches, peaks=[dict(name=n, x=px, z=pz, **spot(px, pz)) for n, px, pz, _ in plan.PEAKS], hills=[dict(name=n, x=hx, z=hz, **spot(hx, hz)) for n, hx, hz, *_ in plan.HILLS+[plan.OLD_HILL]],
         port=dict(piers=[dict(id=i, name=n, a=list(p), b=list(q), width=w, water_depth=round(-float(sample(height, np.array([[q[0], q[1]+40]], float))[0]), 1)) for i, n, p, q, w in plan.PIERS]),
         runway={**plan.RUNWAY, 'a': list(a), 'b': list(b), 'length': b[0]-a[0]},
         roads=[dict(id=r['id'], name=r['name'], kind=r['kind'], width=r['width'], closed=r['closed'], columns=['x', 'z', 'y'], points=rounded(r['line'])) for r in roads],
@@ -580,7 +590,9 @@ def main(out):
         rail=[dict(id=i, name=n, columns=['x', 'z', 'ground'], points=rounded(track(p)), stations=[dict(name=s, x=sx, z=sz, **spot(sx, sz)) for s, sx, sz in stops]) for i, n, p, stops in plan.RAIL],
         ferries=[dict(id=plan.FERRY[0], name=plan.FERRY[1], points=rounded(curve(plan.FERRY[2], 60)))],
         scenes=[dict(id=i, name=n, place=p, origin=list(o), size=list(s), height=spot(o[0]+s[0]/2, o[1]+s[1]/2)['height'], ground=g, why=w) for i, n, p, o, s, g, w in plan.SCENES])
-    data['scenes'][0].update(stage='target/usd_city_stage', note='Scene (sx, sy, sz) is map (x + sx, height + sy, z + sz). Nothing is turned.')
+    for s in data['scenes']:
+        s.update({'kit': kit for kit, ids in plan.KITS.items() if s['id'] in ids})
+    data['scenes'][0].update(station='Terminal Vieja Las Flores', market=[plan.OLD_SCENE['x']+66, plan.OLD_SCENE['z']+93], stage='target/usd_city_stage', note='Scene (sx, sy, sz) is map (x + sx, height + sy, z + sz). Nothing is turned.')
     rows = [f'{json.dumps(k)}: '+('[\n  '+',\n  '.join(json.dumps(v, ensure_ascii=False) for v in value)+'\n]' if isinstance(value, list) and value and isinstance(value[0], dict) else json.dumps(value, ensure_ascii=False)) for k, value in data.items()]
     (out/'map.json').write_text('{\n'+',\n'.join(rows)+'\n}\n')
     draw.main(out)

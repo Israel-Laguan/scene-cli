@@ -18,11 +18,13 @@ CLIFFS = [(-11300, -8900, 28), (6300, 12400, 42)]  # From x, to x, metres high.
 PROFILE = [(0, 1.5), (300, 4), (1000, 7), (2000, 13), (3500, 19), (5000, 23), (7000, 27), (8500, 31), (10400, 40), (11500, 78), (12500, 165), (14000, 460),
            (15500, 900), (17000, 1420), (19000, 2080), (21000, 2480), (22500, 2640)]
 HILLS = [  # name, x, z, radius in x, radius in z, metres high
-    ('Cerro del Mercado', -2400, -1832, 250, 165, 50),
     ('Cerro Dorado', -9350, 2330, 800, 480, 112),
     ('Loma del Sol', -6450, -10750, 900, 600, 70),
     ('Cerro San Miguel Norte', 5900, -5230, 380, 330, 45),
     ('Cerro San Miguel Sur', 6000, -4010, 420, 330, 45)]
+# The scene that exists: corner, size and height of its level ground, and the hill of houses behind it.
+OLD_SCENE = dict(x=3507, z=-5010, size=186, height=16)
+OLD_HILL = ('Loma Vieja', 3600, -5192, 260, 157, 41)
 PEAKS = [('Las Tres Montañas, oeste', -380, -17620, 560), ('Las Tres Montañas, centro', 80, -17800, 760), ('Las Tres Montañas, este', 540, -17620, 380)]
 
 # ---- Water: (x, z, water level, width), from the source down to the sea.
@@ -178,14 +180,14 @@ PLACES = {
 ON_WATER = ('rio_grande_dam', 'san_miguel_dam', 'rio_de_las_flores')
 
 # ---- Roads. The class sets the width and the steepest grade. 'route' finds its own way over the hills between the points.
-CLASSES = {'highway': (28, .07), 'artery': (26, .09), 'road': (14, .11), 'mountain': (9, .14)}
+CLASSES = {'highway': (28, .07), 'artery': (26, .09), 'road': (14, .11), 'mountain': (9, .14), 'street': (6, .09)}
 RING = [(-3900, -2170), (-2400, -2150), (-1900, -2200), (-1570, -2600), (-1540, -3900), (-1530, -5200), (-1560, -7000), (-1950, -7530), (-3300, -7570), (-5500, -7560), (-6080, -7200), (-6130, -5900),
         (-6120, -4150), (-6080, -2700), (-5700, -2230), (-3900, -2170)]
 ROADS = [
     ('avenida_de_las_naciones', 'Avenida de las Naciones', 'artery', False, [(-3300, -12300), (-3300, -11300), (-3300, -9400), (-3300, -7570), (-3300, -6300), (-3300, -4700), (-3130, -3950), (-2700, -3050),
-                                                                            (-2420, -2450), (-2400, -2150), (-2400, -1640), (-2400, -1400), (-2400, -900), (-2400, -330)]),
+                                                                            (-2420, -2450), (-2400, -2150), (-2400, -1400), (-2400, -900), (-2400, -330)]),
     ('avenida_independencia', 'Avenida Independencia', 'artery', False, [(-5900, -7850), (-5870, -6900), (-5600, -5700), (-5000, -4850), (-4300, -4700), (-3300, -4700), (-1530, -4700), (350, -4745), (2400, -4820),
-                                                                         (3500, -4870), (4250, -4800)]),
+                                                                         (3180, -4863), (3290, -4863), (3440, -4863), (3600, -4863), (3740, -4863), (3800, -4863), (4250, -4800)]),
     ('circunvalacion_las_flores', 'Circunvalación de Las Flores', 'artery', False, RING),
     ('bulevar_progreso', 'Bulevar Progreso', 'artery', False, [(-5730, -2240), (-4850, -3300), (-4000, -4200), (-3300, -4700), (-2300, -5600), (-1540, -6250), (-900, -6480)]),
     ('avenida_esperanza', 'Avenida Esperanza', 'artery', False, [(-5730, -2240), (-4600, -2650), (-3200, -2830), (-2050, -3150), (-1540, -3650), (-820, -4020)]),
@@ -196,7 +198,7 @@ ROADS = [
     ('avenida_del_puerto', 'Avenida del Puerto', 'artery', False, [(-1570, -2600), (-1000, -1960), (-500, -1350), (0, -620)]),
     ('corredor_logistico', 'Corredor Logístico', 'highway', False, [(0, -230), (0, -620), (60, -1800), (150, -3200), (60, -4740), (40, -6500), (0, -8200), (0, -9700)]),
     ('carretera_del_aeropuerto', 'Carretera del Aeropuerto', 'artery', False, [(-1560, -7000), (-1180, -7900), (-900, -8900), (-600, -9500), (0, -9700)]),
-    ('carretera_del_valle', 'Carretera del Valle', 'road', False, [(3500, -4870), (3330, -5700), (3330, -7000), (3500, -8400), (3650, -9800), (3950, -11300), (3300, -12480)]),
+    ('carretera_del_valle', 'Carretera del Valle', 'road', False, [(3290, -4863), (3275, -5250), (3310, -5700), (3330, -7000), (3500, -8400), (3650, -9800), (3950, -11300), (3300, -12480)]),
     ('avenida_bilingue', 'Avenida Bilingüe', 'road', False, [(-3300, -9400), (-4200, -9230), (-5000, -9130), (-5700, -9400), (-6150, -10200), (-6500, -10380)]),
     ('camino_del_parque', 'Camino del Parque', 'road', False, [(-9200, -7500), (-8600, -7780), (-7750, -7820), (-6900, -7700), (-6080, -7900), (-5900, -7850), (-5870, -7480)]),
     ('calle_de_las_fabricas', 'Calle de las Fábricas', 'road', False, [(150, -3200), (900, -3300), (1700, -3800), (1750, -4795), (1400, -6000), (1230, -7300), (1500, -8600), (1500, -9350), (0, -9700)]),
@@ -217,7 +219,14 @@ ROADS = [
     ('calle_del_noreste', 'Calle del Noreste', 'road', False, [(-3300, -10600), (-4200, -10350), (-5200, -10300), (-6150, -10200)]),
     ('camino_del_sureste', 'Camino del Sureste', 'road', True, [(0, -12480), (900, -11350)]),
 ]
-TUNNELS = [('tunel_del_mercado', 'Túnel del Mercado', 'avenida_de_las_naciones', -2400, -2060, -1645)]  # road, x, from z, to z
+# The avenue under the raised end of Línea 1, and the streets that leave the scene at its own crossings.
+TERMINAL = [(1750, -4100), (2500, -4250), (3150, -4430), (3460, -4550), (3580, -4650), (3600, -4730), (3600, -4775), (3600, -4890), (3600, -5025)]
+ROADS.append(('avenida_de_la_terminal', 'Avenida de la Terminal', 'artery', False, TERMINAL))
+for k, (name, z) in enumerate((('Primera', 3), ('Segunda', 39), ('Tercera', 75), ('Cuarta', 183)), 1):
+    ROADS.append((f'calle_{k}', f'Calle {name}', 'street', False, [(3290, OLD_SCENE['z']+z), (3500, OLD_SCENE['z']+z), (3760, OLD_SCENE['z']+z)]))
+for k, (name, x) in enumerate((('Primero', 3), ('Segundo', 45), ('Tercero', 141), ('Cuarto', 183)), 1):
+    ROADS.append((f'pasaje_{k}', f'Pasaje {name}', 'street', False, [(OLD_SCENE['x']+x, -5025), (OLD_SCENE['x']+x, -4900), (OLD_SCENE['x']+x, -4750)]))
+TUNNELS = []  # id, name, road, x, from z, to z
 TRAIL = [(2250, -16620), (1400, -16950), (620, -16900), (80, -17330), (80, -17600)]
 BRIDGE_NAMES = {('avenida_independencia', 'rio_de_las_flores'): 'Puente Viejo', ('autopista_exterior', 'rio_de_las_flores'): 'Puente del Valle'}
 
@@ -225,9 +234,9 @@ BRIDGE_NAMES = {('avenida_independencia', 'rio_de_las_flores'): 'Puente Viejo', 
 METRO = [
     ('linea_1_roja', 'Línea 1 Roja', '#d22f2f',
      [(-9200, -7500), (-8600, -7600), (-7600, -7560), (-6700, -7560), (-5900, -7850), (-4800, -7990), (-3800, -7900), (-3300, -7570), (-3300, -6300), (-3300, -4700), (-3130, -3950), (-2700, -3050), (-2420, -2450), (-2400, -2150),
-      (-2400, -1640), (-2400, -1400), (-2150, -1130), (-1500, -1300), (-700, -2150), (300, -3050), (1750, -4100), (2700, -4550), (3650, -4870)],
+      (-2400, -1400), (-2150, -1130), (-1500, -1300), (-700, -2150), (300, -3050)]+TERMINAL[:-1]+[(3600, -5050)],
      [('Terminal Norte Las Flores', -9200, -7500), ('Zona Rosa', -6700, -7560), ('Parque de las Montañas', -5900, -7850), ('Naciones Norte', -3300, -6300), ('Centro Financiero', -3300, -4700), ('Teatro Nacional', -2850, -3400),
-      ('Mercado Central', -2400, -1529), ('Zona Franca', 300, -3050), ('Mercado Popular', 1750, -4100), ('Terminal Vieja Las Flores', 3650, -4870)]),
+      ('Mercado Central', -2400, -1529), ('Zona Franca', 300, -3050), ('Mercado Popular', 1750, -4100), ('Terminal Vieja Las Flores', 3600, -4899)]),
     ('linea_2_azul', 'Línea 2 Azul', '#2457c5',
      [(-5900, -7850), (-5870, -6900), (-5600, -5700), (-5000, -4850), (-4300, -4700), (-3300, -4700), (-1530, -4700), (350, -4745), (1000, -4760), (1180, -4200), (1050, -3000), (700, -1700), (300, -700)],
      [('Parque de las Montañas', -5900, -7850), ('Hospital', -5000, -4850), ('Centro Financiero', -3300, -4700), ('Independencia Este', -1530, -4700), ('Fábricas I', -250, -4725), ('Fábricas II', 350, -4745), ('Fábricas III', 1000, -4760),
@@ -248,7 +257,8 @@ RUNWAY = dict(id='pista', name='Pista 09/27', a=(-1400, -10350), b=(1400, -10350
 
 # ---- Scenes: id, name, place, north-west corner, size, ground, why.
 SCENES = [
-    ('mercado_central', 'Mercado Central y Av. de las Naciones', 'mercado_central', (-2493, -1640), (186, 186), 'urban', 'It exists: target/usd_city_stage, with Línea 1 over the avenue, the market and the first hill of houses north of it.'),
+    ('terminal_vieja_las_flores', 'Terminal Vieja Las Flores', 'old_las_flores', (3507, -5010), (186, 186), 'urban', 'It exists: target/usd_city_stage, with the last stop of Línea 1 over the avenue, the street market and the first hill of houses.'),
+    ('mercado_central', 'Mercado Central', 'mercado_central', (-2560, -1700), (320, 300), 'urban', 'A market with a front of glass and steel under Línea 1, and the first street to build with the new kit.'),
     ('centro_financiero', 'Plaza de la Constitución', 'plaza_de_la_constitucion', (-3800, -5250), (800, 620), 'urban', 'The towers, the palace and the square where the three metro lines meet show the new city at its richest.'),
     ('vieja_las_flores', 'Puente Viejo', 'old_las_flores', (3780, -5130), (480, 480), 'urban', 'Adobe houses on both banks of the river are the oldest place of the story and the opposite of the centre.'),
     ('muelles', 'Muelles del puerto', 'puerto_de_las_flores', (-450, -350), (900, 1000), 'ocean', 'Ships, cranes and containers at the end of the central axis, with the sea on three sides.'),
@@ -305,3 +315,6 @@ LORE_NAMES = {
     'sierra_verde_park': 'Sierra Verde Park',
     'southeast': 'Southeast',
 }
+
+# The street kit of a scene in town. A scene in nature has none.
+KITS = dict(vieja=('terminal_vieja_las_flores', 'vieja_las_flores', 'muelles', 'bahia', 'fabricas', 'san_pedro'), nueva=('mercado_central', 'centro_financiero', 'terminal_aerea'))

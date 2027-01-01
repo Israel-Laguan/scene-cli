@@ -55,7 +55,16 @@ For a scene, add a line to `SCENES` with its north-west corner and its size.
 
 ## The scene that exists
 
-`target/usd_city_stage` has its corner at map (-2493, -1640). Scene (sx, sy, sz) is map (sx - 2493, sy + 11, sz - 1640). Mercado Central is then at (-2427, -1547), and the avenue of the scene, at sx = 93, is Avenida de las Naciones at x = -2400. The hill of houses is the Cerro del Mercado. The avenue, which ends at the hill in the scene, goes on through a tunnel of 415 m on the map.
+`target/usd_city_stage` stands in Vieja Las Flores, at the last stop of Línea 1. Its corner is at map (3507, -5010) and its ground at 16 m, 5 m above the river. Scene (sx, sy, sz) is map (sx + 3507, sy + 16, sz - 5010).
+
+- Its avenue, at sx = 93, is the Avenida de la Terminal at x = 3600. The lore has no name for it, so this one is made up.
+- The street at sz = 147 is Avenida Independencia, which goes on to Puente Viejo. The others are Calle Primera to Cuarta and Pasaje Primero to Cuarto, names made up too.
+- The track of Línea 1 ends 40 m north of the scene. The hill behind it is the Loma Vieja.
+- Its market is a street market at (3573, -4917), not Mercado Central.
+
+To move it, change `OLD_SCENE`, `OLD_HILL`, `TERMINAL`, the point of the station and the line in `SCENES` of `plan.py` together. `check.py` fails if one of them stays behind.
+
+`kit` in `scenes` is `vieja` for the worn street kit and `nueva` for the kit of the [new city](../city_kit/NEW_CITY.md). Scenes in nature have none.
 
 ## Names that point the wrong way now
 
@@ -125,7 +134,7 @@ Three rules of the brief make most of the difference. The mountains are 20 km fr
 
 ## Limits
 
-- Streets of houses are not on the map, only the roads with a name and those that reach a place.
-- Mountain roads go up to 15%. Their bends are found by a program, and some are tight.
+- Streets of houses are on the map only around the scene of Vieja Las Flores. Elsewhere there are the roads with a name and those that reach a place.
+- Mountain roads go up to 16%. Their bends are found by a program, and some are tight.
 - The metro lines have the height of the ground. The data does not say how high or deep the track is.
 - Ground is 10 m for a pixel. A scene needs its own finer ground near the camera.

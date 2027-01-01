@@ -3,7 +3,7 @@
     target/venv/bin/python tools/las_flores_map/site.py mercado_central
     target/venv/bin/python tools/las_flores_map/site.py bahia --size 800 --step 10 --out target/bahia.json
 
-The place is the id of a place or of a scene, or a point as x,z. Of a scene, the grid starts at its north-west corner and has its size.
+The place is the id of a place or of a scene, or a point as x,z. Of a scene it looks from the middle, and the grid starts at its north-west corner and has its size.
 """
 import argparse
 import json
@@ -115,7 +115,9 @@ def main():
     places = {p['id']: p for p in m.data['places']}
     scene = next((s for s in m.data['scenes'] if s['id'] == a.place), None)
     place = places.get(scene['place'] if scene else a.place)
-    if place:
+    if scene:
+        x, z = (o+s/2 for o, s in zip(scene['origin'], scene['size']))  # Its middle.
+    elif place:
         x, z = place['x'], place['z']
     else:
         try:
@@ -125,10 +127,10 @@ def main():
     h = float(m.height(x, z))
     gx, gz = (float(m.height(x+20, z)-m.height(x-20, z))/40, float(m.height(x, z+20)-m.height(x, z-20))/40)
     d = m.district(x, z)
-    if place:
+    if place and not scene:
         print(f"{place['name_es']} ({place['id']}), {place['kind']}, front to the {place['front']}")
     if scene:
-        print(f"Scene {scene['id']}: corner {scene['origin']}, size {scene['size']} m. {scene['why']}")
+        print(f"{scene['name']} (scene {scene['id']}, kit {scene.get('kit', 'none')}): corner {scene['origin']}, size {scene['size']} m. {scene['why']}")
     print(f'Position    x {x:g}, z {z:g}, height {h:.1f} m')
     steep = hypot(gx, gz)
     print(f'Slope       {steep:.1%}'+(f', falls to the {way(bearing(-gx, -gz))}' if steep > .005 else ', flat'))

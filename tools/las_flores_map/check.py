@@ -17,7 +17,7 @@ height = np.array(Image.open(folder/H['file'])).astype(float)*H['unit']+H['lowes
 ground = np.array(Image.open(folder/data['ground']['file']))
 places = {p['id']: p for p in data['places']}
 STEP = H['step']
-MOST = dict(highway=.12, artery=.12, road=.14, mountain=.18)
+MOST = dict(highway=.12, artery=.12, road=.14, street=.12, mountain=.18)
 ON_WATER = {'rio_grande_dam', 'san_miguel_dam', 'rio_de_las_flores', 'isla_de_oro'}
 WILD = {'forest_and_swamps', 'rio_de_las_flores'}  # Nature, in no district.
 failed = []
@@ -258,17 +258,61 @@ for s in data['scenes']:
     (x, z), (w, d) = s['origin'], s['size']
     rows_, cols = np.s_[int((z-F['z0'])//STEP):int((z+d-F['z0'])//STEP)], np.s_[int((x-F['x0'])//STEP):int((x+w-F['x0'])//STEP)]
     p = places[s['place']]
+    stops = {q['name']: q for m in data['metro'] for q in m['stations']}
+    p, named = (stops[s['station']], s['station']) if 'station' in s else (p, s['place'])
     holds = x <= p['x'] <= x+w and z <= p['z'] <= z+d
-    check(holds and share(rows_, cols, s['ground']) > .15, f"{s['id']}: holds {s['place']}, and {share(rows_, cols, s['ground']):.0%} of it is {s['ground']}")
-s = data['scenes'][0]
-market = places['mercado_central']
-x = [q[0] for q in naciones.tolist() if s['origin'][1] <= q[1] <= s['origin'][1]+186]
-flat = height[int((s['origin'][1]-F['z0'])//STEP)+1:int((s['origin'][1]+186-F['z0'])//STEP), int((s['origin'][0]-F['x0'])//STEP):int((s['origin'][0]+186-F['x0'])//STEP)]
-check((market['x']-s['origin'][0], market['z']-s['origin'][1]) == (66, 93), 'Mercado Central is at (66, 0, 93) of its scene')
-check(max(abs(np.array(x)-s['origin'][0]-93)) < 3, 'Avenida de las Naciones runs through the scene at x = 93')
-check(np.ptp(flat) < 3, f'the ground of the scene varies by {np.ptp(flat):.1f} m')
-hill = at(s['origin'][0]+93, s['origin'][1]-200)-s['height']
-check(hill > 30, f'the hill 200 m north of the scene is {hill:.0f} m high')
+    check(holds and share(rows_, cols, s['ground']) > .15, f"{s['id']}: holds {named}, and {share(rows_, cols, s['ground']):.0%} of it is {s['ground']}")
+    wild = p.get('kind') == 'nature' or s['place'] in ('rio_grande_dam',)
+    check(s.get('kit') in ((None,) if wild else ('vieja', 'nueva')), f"{s['id']}: kit {s.get('kit')}")
+boxes = [(s['id'], *s['origin'], *np.add(s['origin'], s['size'])) for s in data['scenes']]
+over = [(a[0], b[0]) for i, a in enumerate(boxes) for b in boxes[:i] if a[1] < b[3] and b[1] < a[3] and a[2] < b[4] and b[2] < a[4]]
+check(not over, f'no scene overlaps another {over}')
+
+# The scene that exists, with the numbers of its stage.
+s = next(s for s in data['scenes'] if s['id'] == 'terminal_vieja_las_flores')
+(x, z), size = s['origin'], s['size'][0]
+check(s['size'] == [186, 186] and s['kit'] == 'vieja' and within(x+93, z+93, by_id['south']) and inside(x+93, z+93, data['sectors'][0]['polygon']), f'the scene that exists is at ({x}, {z}) in Vieja Las Flores')
+
+
+def off_line(line, along, value, low, high):
+    """How far a line strays from axis `along` = value between low and high, or a lot if it is not there all the way."""
+    p = np.array(line, float)[:, :2]
+    t = p[:, 1-along]
+    if t[0] > t[-1]:
+        p, t = p[::-1], t[::-1]
+    if t.min() > low+1 or t.max() < high-1:
+        return 999
+    u = np.linspace(low, high, 60)
+    return min(abs(np.interp(u, t, p[:, along])-value).max(), 999) if (np.diff(t) >= 0).all() else near_part(p, along, value, low, high)
+
+
+def near_part(p, along, value, low, high):
+    """The same for a line that turns back elsewhere: each step of the axis needs a point of the line near it."""
+    return max(line_distance(*((value, u) if along == 0 else (u, value)), p) for u in np.linspace(low, high, 60))
+
+
+lines = {r['id']: r['points'] for r in data['roads']}
+d = off_line(lines['avenida_de_la_terminal'], 0, x+93, z, z+size)
+check(d < 2, f'Avenida de la Terminal runs through it at scene x = 93 (at most {d:.1f} m off)')
+d = off_line(red['points'], 0, x+93, z-40, z+size+40)
+check(d < 2, f'Línea 1 runs over it, and 40 m past both edges (at most {d:.1f} m off)')
+stop = red['stations'][-1]
+check(stop['name'] == s['station'] and 87 <= stop['z']-z <= 135 and abs(stop['x']-x-93) < 2, f"the last stop of Línea 1 is at scene ({stop['x']-x}, {stop['z']-z}), between z = 87 and 135")
+for v in (3, 39, 75, 147, 183):
+    best = min((off_line(q, 1, z+v, x-30, x+size+30), i) for i, q in lines.items())
+    check(best[0] < 2, f'a road leaves to the east and west at scene z = {v}: {best[1]} ({best[0]:.1f} m off)')
+for v in (3, 45, 141, 183):
+    best = min((off_line(q, 0, x+v, z-10, z+size+30), i) for i, q in lines.items())
+    check(best[0] < 2, f'a road leaves to the north and south at scene x = {v}: {best[1]} ({best[0]:.1f} m off)')
+u, v = np.meshgrid(np.arange(0, size+1, 6), np.arange(0, size+1, 6))
+flat = at(x+u, z+v)
+check(np.ptp(flat) < 1 and abs(flat.mean()-s['height']) < .5, f"its ground varies by {np.ptp(flat):.2f} m, at {s['height']} m")
+across = x+np.arange(33, size, 20)
+foot, top = at(across, np.full(len(across), z-15.))-s['height'], at(across, np.full(len(across), z-150.))-s['height']
+check(abs(foot).max() < 2 and at(x+93, z-35)-s['height'] > .3 and top.min() > 30 and 40 <= at(x+93, z-150)-s['height'] <= 52, f"the hill begins 20 m north of it, and 150 m north of it is {at(x+93, z-150)-s['height']:.0f} m above it ({top.min():.0f} m at the sides)")
+k = np.hypot(*(main[:, :2]-(x+93, z+93)).T).argmin()
+check(flat.min() > main[k, 2]+2, f'it stands {flat.min()-main[k, 2]:.1f} m above the river, which is {hypot(*(main[k, :2]-(x+93, z+93))):.0f} m from its middle')
+check(not any(hypot(h['x']+2400, h['z']+1800) < 600 for h in data['hills']) and not data['tunnels'], 'no hill and no tunnel at Mercado Central')
 
 print(f'\n{len(failed)} failed' if failed else '\nEverything is right.')
 sys.exit(bool(failed))

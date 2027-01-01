@@ -16,14 +16,15 @@ COLOURS = dict(ocean=(126, 178, 204), beach=(242, 226, 176), river=(104, 164, 20
 GROUND_ES = dict(ocean='Océano', beach='Playa', river='Agua dulce', swamp='Pantano', forest='Bosque', farmland='Cultivos', scrub='Matorral', desert='Desierto', rock='Roca', snow='Nieve', urban='Zona urbana')
 KINDS = dict(landmark=('Hito', (178, 34, 52)), neighbourhood=('Barrio', (120, 78, 60)), transport=('Transporte', (40, 60, 90)), nature=('Naturaleza', (38, 110, 60)), industry=('Industria', (105, 105, 112)),
              commerce=('Comercio', (214, 110, 20)), culture=('Cultura', (140, 50, 150)), government=('Gobierno', (25, 85, 160)), education=('Educación', (0, 130, 140)), leisure=('Ocio', (220, 60, 120)))
-ROADS = dict(highway=((232, 150, 50), (150, 84, 20), 7), artery=((255, 222, 120), (150, 110, 40), 5.4), road=((255, 255, 255), (130, 120, 110), 4), mountain=((255, 255, 255), (130, 90, 60), 3.2))
-ROADS_ES = dict(highway='Autopista', artery='Avenida', road='Calle o carretera', mountain='Camino de montaña')
+ROADS = dict(highway=((232, 150, 50), (150, 84, 20), 7), artery=((255, 222, 120), (150, 110, 40), 5.4), road=((255, 255, 255), (130, 120, 110), 4), mountain=((255, 255, 255), (130, 90, 60), 3.2), street=((255, 255, 255), (150, 138, 130), 1))
+ROADS_ES = dict(highway='Autopista', artery='Avenida', road='Calle o carretera', mountain='Camino de montaña', street='Calle del barrio viejo')
 INK, PAPER, WATER_INK = (44, 40, 38), (250, 247, 240), (28, 78, 120)
 FONTS = {'plain': 'opentype/inter/Inter-Medium.otf', 'bold': 'opentype/inter/Inter-Bold.otf', 'title': 'truetype/dejavu/DejaVuSerif-Bold.ttf', 'water': 'truetype/liberation/LiberationSerif-Italic.ttf'}
 CENTRE = ('city', 'central')  # Their places are numbered, and have names in the list.
 EDGE, PANEL = 56, 1480
 # Names that need a place by hand, where many points are close together: pixels from the point to the middle of the name.
-SHIFT = dict(van_der_meer_group_northern_mine=(-80, 100), resort_del_bosque=(40, 76), luz_del_rio_energy_plant=(105, 50), vinicola_la_hacienda=(195, 82), sendero_del_puma=(-175, 92), puerto_de_las_flores=(-148, 62))
+SHIFT = dict(van_der_meer_group_northern_mine=(-80, 100), resort_del_bosque=(40, 76), luz_del_rio_energy_plant=(105, 50), vinicola_la_hacienda=(195, 82), sendero_del_puma=(-175, 92), puerto_de_las_flores=(-148, 62),
+             community_center_south=(-60, 62))
 
 
 def font(kind, size):
@@ -221,7 +222,7 @@ def main(folder):
     sheet = Image.new('RGB', (EDGE+wide+EDGE+PANEL+EDGE-10, EDGE+tall+EDGE), PAPER)
     whole = View(frame['x0'], frame['z0'], 1/step, (wide, tall), (EDGE, EDGE))
     left, top = EDGE+wide+EDGE, EDGE+150
-    close = View(-7480, -8960, .205, (PANEL, 1810), (left, top))
+    close = View(-7480, -8870, .205, (PANEL, 1790), (left, top))
     for view, thick in ((whole, 1), (close, 1.5)):
         part = land(height, ground, step, frame, view)
         over = features(data, view, thick)
@@ -319,7 +320,7 @@ def main(folder):
     for road, x, z, text, off in (
             ('autopista_exterior', -8600, -11600, 'Autopista de Circunvalación Exterior', 20), ('autopista_exterior', 10500, -6000, 'Autopista Exterior', 20), ('carretera_de_los_andes', 2850, -14300, 'Carretera de los Andes', 30),
             ('camino_de_san_pedro', 9800, -8300, 'Camino de San Pedro', -20), ('corredor_logistico', 20, -6900, 'Corredor Logístico', 20), ('carretera_del_valle', 3600, -9300, 'Carretera del Valle', 20),
-            ('costanera', -1700, -390, 'Costanera', 20), ('camino_de_los_pantanos', -9650, -4000, 'Camino de los Pantanos', 20)):
+            ('avenida_de_la_terminal', 2450, -4240, 'Av. de la Terminal', 20), ('costanera', -1700, -390, 'Costanera', 20), ('camino_de_los_pantanos', -9650, -4000, 'Camino de los Pantanos', 20)):
         street(whole, road, x, z, text, 20, off)
     for road, x, z, text in (
             ('avenida_de_las_naciones', -3300, -5620, 'Avenida de las Naciones'), ('avenida_independencia', -2230, -4700, 'Avenida Independencia'), ('avenida_independencia', -5700, -6000, 'Av. Independencia'),
@@ -340,9 +341,8 @@ def main(folder):
         b = next(b for b in data['beaches'] if b['name'] == name)
         names.put(whole, name, *whole([mid(b['line'], .6)], sheet=True)[0], font('water', 27), (130, 96, 30), gap=12, wide=2)
     for b in data['hills']:
-        if b['name'].startswith('Loma') or b['name'] == 'Cerro del Mercado':
-            view = close if b['name'] == 'Cerro del Mercado' else whole
-            names.put(view, f"{b['name']}, {b['height']:.0f} m", *view([(b['x'], b['z'])], sheet=True)[0], font('water', 26), (96, 70, 40), gap=22, wide=2)
+        if b['name'].startswith('Loma'):
+            names.put(whole, f"{b['name']}, {b['height']:.0f} m", *whole([(b['x'], b['z'])], sheet=True)[0], font('water', 26), (96, 70, 40), gap=22, wide=2)
     high = max(data['peaks'], key=lambda p: p['height'])
     names.put(whole, f"{high['height']:.0f} m", *whole([(high['x'], high['z'])], sheet=True)[0], font('water', 26), (70, 56, 60), gap=12, wide=2)
 
@@ -382,7 +382,7 @@ def main(folder):
         pen.text((u+22, v), p['name_es'].replace('Centro Cultural Chino-Latino', 'C. Cultural Chino-Latino'), font=list_font, fill=INK, anchor='lm')
     y += rows*33+22
     pen.line([(left, y-10), (left+PANEL, y-10)], fill=(170, 160, 150), width=2)
-    gap = 32
+    gap = 31
     columns = [left, left+255, left+500, left+905]
     for u, text in zip(columns, ('Terreno', 'Lugares', 'Líneas', 'Escenas 3D')):
         pen.text((u, y), text, font=head, fill=INK)

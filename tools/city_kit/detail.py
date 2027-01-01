@@ -1,10 +1,13 @@
-"""The street kit with colour, wear and detail. So far: shop-shutter, wall-balcony, corner-ground, corner-upper, sidewalk.
+"""The street kit with colour, wear and detail, and two simpler versions of each piece for a distance.
 
 Needs bpy, scipy and pillow. From the repository root:
-    python tools/city_kit/detail.py target/city_kit_detail [NAME...]
+    python tools/city_kit/detail.py target/city_kit_detail [--paint rose] [--levels 3] [NAME...]
+
+`--paint` takes another set of wall colours from surface.py.
 
 Axes and origins are those of blockout.py.
 """
+import argparse
 import json
 from math import cos, pi, radians, sin
 from pathlib import Path
@@ -19,22 +22,41 @@ from PIL import Image
 from scipy import ndimage
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import blockout  # noqa: E402
 from blockout import CURB, FLOOR, M, THICK, Piece  # noqa: E402
 import surface  # noqa: E402
 
 KINDS = list(surface.KINDS)
-SHARP = {'wall', 'trim', 'paving', 'curb'}
+SHARP = {'wall', 'trim', 'paving', 'curb', 'raw', 'brick', 'glazed', 'pavers'}
 TEXTURE = 2048
 ARC = 6.0  # The 4.71 m of a round corner carry two repeats of the pattern.
 
 
 class Shape(Piece):
+    level = 0  # 0 is the full piece. 1 and 2 are for a distance.
+
+    def rod(self, a, b, r, kind, sides=8):
+        if self.level < 2 or r > .011:
+            super().rod(a, b, r, kind, max(3, sides//2**self.level))
+
+    def lathe(self, outline, kind, sides=24):
+        super().lathe(outline, kind, max(6, sides//2**self.level))
+
+    def borrow(self, make, **kinds):
+        """Take a shape from the blockout, with other materials."""
+        first = len(self.faces)
+        make(self)
+        self.kinds[first:] = [kinds[k] for k in self.kinds[first:]]
+
     def __init__(self, **notes):
         super().__init__()
         self.notes, self.hidden = notes, set()
 
-    def grid(self, xs, ys, zs, full, kind, place=lambda x, y, z: (x, y, z)):
-        """One closed skin around the cells of a grid for which full(x, y, z) is true. `place` can bend it."""
+    def grid(self, xs, ys, zs, full, kind, place=lambda x, y, z: (x, y, z), back=None, ground=False):
+        """One closed skin around the cells of a grid for which full(x, y, z) is true. `place` can bend it.
+
+        `back` is the material of the far side, if people see it. Of a `ground` piece they see the top.
+        """
         cells = [[(a+b)/2 for a, b in zip(c, c[1:])] for c in (xs, ys, zs)]
         on = np.zeros([len(c)+2 for c in cells], bool)
         for i, x in enumerate(cells[0]):
@@ -66,14 +88,15 @@ class Shape(Piece):
                         ring.append(point(*c))
                     # The back, the ends and the top and bottom of a module are seldom seen, so they get fewer texels.
                     outer = corner[axis] in (0, len((xs, ys, zs)[axis])-1)
-                    if (axis == 1 and side == 1) or (axis != 1 and outer):
+                    far = axis == 1 and side == 1
+                    if outer and (far or axis == 0 or axis == 2 and not (side and ground)) and not (far and back):
                         self.hidden.add(len(self.faces))
                     self.faces.append(ring if side else ring[::-1])
-                    self.kinds.append(kind)
+                    self.kinds.append(back if far and outer and back else kind)
 
 
 def spaced(a, b, step, *also):
-    n = max(1, round((b-a)/step))
+    n = max(1, round((b-a)/step/2**Shape.level))
     return sorted({round(a+(b-a)*i/n, 5) for i in range(n+1)}.union(round(x, 5) for x in also))
 
 
@@ -88,8 +111,8 @@ def bent(x, y, z):
     return -M/2+(M-y)*cos(t), M/2+(M-y)*sin(t), z
 
 
-def bar(p, x, y, z, kind, place=None):
-    p.grid(list(x), list(y), list(z), lambda *_: True, kind, place or (lambda *q: q))
+def bar(p, x, y, z, kind, place=None, **more):
+    p.grid(list(x), list(y), list(z), lambda *_: True, kind, place or (lambda *q: q), **more)
 
 
 def padlock(p, x, z):
@@ -110,11 +133,11 @@ def shop_shutter():
         p.box(x, (.095, .105), (0, 2.4), 'shutter')
         p.box(sorted((s*1.19, s*1.2)), (.04, .095), (0, 2.4), 'shutter')
     # Curved slats that hook into each other.
-    profile = [(.072, 0), (.058, .006), (.046, .022), (.042, .04), (.046, .058), (.058, .074), (.072, .08)]
+    profile = [(.072, 0), (.058, .006), (.046, .022), (.042, .04), (.046, .058), (.058, .074), (.072, .08)][::(1, 2, 3)[p.level]]
     points, n = [], 28
     for i in range(n):
         points += [(y, .1+i*.082+z) for y, z in profile]
-    cols = np.linspace(-1.185, 1.185, 5)
+    cols = np.linspace(-1.185, 1.185, (5, 3, 2)[p.level])
     first = len(p.points)
     front = [(x, y, z) for x in cols for y, z in points]
     p.points += front+[(x, .082, z) for x, y, z in front]
@@ -166,7 +189,7 @@ def wall_balcony():
 
     def outline(inset):
         e, s, t = r-inset, w-inset, out-inset
-        right = [(s-e+e*sin(radians(a)), -t+e-e*cos(radians(a))) for a in range(0, 91, 9)]
+        right = [(s-e+e*sin(radians(a)), -t+e-e*cos(radians(a))) for a in range(0, 91, (9, 18, 45)[p.level])]
         mid = [(-(s-e)+2*(s-e)*i/4, -t) for i in range(1, 4)]
         return [(-s, 0), *[(-x, y) for x, y in reversed(right)], *mid, *right, (s, 0)]
 
@@ -186,7 +209,7 @@ def wall_balcony():
     for h, size in ((1.15, .02), (1.06, .009)):
         for a, b in zip(rail, rail[1:]):
             p.rod((*a, h), (*b, h), size, 'iron', 8)
-    for i in range(0, len(rail), 4):
+    for i in range(0, len(rail), (4, 3, 3)[p.level]):
         p.rod((*rail[i], .94), (*rail[i], 1.15), .011, 'iron', 6)
     # The drain that leaves the stain on the front of every balcony.
     p.rod((.8, -.84, .17), (.8, -.99, .155), .022, 'iron', 10)
@@ -247,13 +270,411 @@ def corner_upper():
 
 def sidewalk():
     p = Shape()
-    bar(p, (-M/2, M/2), (-M/2+.15, M/2), (0, CURB), 'paving')
-    bar(p, (-M/2, M/2), (-M/2, -M/2+.15), (-.1, CURB), 'curb')
+    bar(p, (-M/2, M/2), (-M/2+.15, M/2), (0, CURB), 'paving', ground=True)
+    bar(p, (-M/2, M/2), (-M/2, -M/2+.15), (-.1, CURB), 'curb', ground=True)
     return p
 
 
-PIECES = {'sidewalk': (4, sidewalk), 'shop-shutter': (8, shop_shutter), 'corner-ground': (11, corner_ground),
-          'wall-balcony': (13, wall_balcony), 'corner-upper': (15, corner_upper)}
+def sidewalk_corner():
+    """The ramp is 1.25 m long and falls 0.15 m, which is 12 %."""
+    p = Shape(round={'curb', 'ramp'})
+    a, b = 36, 54
+    bar(p, (-M/2, M/2), (-M/2, M/2), (-.1, 0), 'asphalt', ground=True)
+    for c, d in ((0, a), (b, 90)):
+        bar(p, spaced(c, d, 4.5), (0, .15), (0, CURB), 'curb', bent, ground=True)
+        bar(p, spaced(c, d, 4.5), (.15, 1.25, M-.01), (0, CURB), 'paving', bent, ground=True)
+    bar(p, spaced(a, b, 4.5), (1.25, M-.01), (0, CURB), 'paving', bent, ground=True)
+    bar(p, spaced(a, b, 4.5), (0, 1.25), (0, 1), 'ramp', lambda x, y, z: bent(x, y, z*(.004+(CURB-.004)*y/1.25)), ground=True)
+    return p
+
+
+def road(**notes):
+    p = Shape(**notes)
+    bar(p, (-M, M), (-M, M), (-.1, 0), 'asphalt', ground=True)
+    return p
+
+
+def road_straight():
+    return road(lanes=(-1.5, 1.5), dusty=True, paint=[(-1, 1, -.06, .06), (-M-1, M+1, 2.85, 2.95), (-M-1, M+1, -2.95, -2.85)], repairs=[(-2.3, -1.2, .5, 2.2), (1.3, 2.5, -2.3, -1.7)])
+
+
+def road_crossing():
+    return road(lanes=(-1.5, 1.5), dusty=True, paint=[(-1.5+.03*(-1)**i, 1.5-.02*(-1)**i, -2.75+i, -2.25+i) for i in range(6)], repairs=[(1.9, 2.7, .2, 1.3)])
+
+
+def road_junction():
+    p = road(repairs=[(-1.9, -.6, -2.2, -1.2), (.9, 1.5, .4, 2.6)])
+    p.lathe([(.46, 0), (.46, .004)], 'raw', 32)
+    p.lathe([(.33, .004), (.33, .009), (.30, .011)], 'iron', 32)
+    for i in range(6):
+        t = pi*i/6
+        p.rod((-.24*cos(t), -.24*sin(t), .011), (.24*cos(t), .24*sin(t), .011), .008, 'iron', 4)
+    return p
+
+
+def plaza_energy():
+    p = Shape()
+    top = CURB-.01
+    bar(p, (-M/2, M/2), (-M/2, M/2), (0, top), 'pavers', ground=True)
+    for s in (-1, 1):
+        bar(p, sorted((s*1.04, s*1.2)), (-1.2, 1.2), (top-.01, CURB), 'raw', ground=True)
+        bar(p, (-1.04, 1.04), sorted((s*1.04, s*1.2)), (top-.01, CURB), 'raw', ground=True)
+        p.box(sorted((s*.97, s*1.04)), (-1.04, 1.04), (top-.01, CURB+.002), 'iron')
+        p.box((-.97, .97), sorted((s*.97, s*1.04)), (top-.01, CURB+.002), 'iron')
+    side, g = .48, .012
+    for i in range(4):
+        for j in range(4):
+            x, y = -.96+i*side, -.96+j*side
+            p.prism([(x+g, y+g), (x+side-2*g, y+g), (x+g, y+side-2*g)], (top-.01, CURB-.002), 'energy')
+            p.prism([(x+side-g, y+2*g), (x+side-g, y+side-g), (x+2*g, y+side-g)], (top-.01, CURB-.002), 'energy')
+    return p
+
+
+def crate(p, x, y, z, what, wide=.5, deep=.34, high=.24):
+    """A slatted crate with fruit in it."""
+    t = .012
+    for s in (-1, 1):
+        for k in range(3):
+            h = (z+.01+k*.078, z+.07+k*.078)
+            p.box((x-wide/2, x+wide/2), sorted((y+s*deep/2, y+s*(deep/2-t))), h, 'wood')
+            p.box(sorted((x+s*wide/2, x+s*(wide/2-t))), (y-deep/2+t, y+deep/2-t), h, 'wood')
+        for e in (-1, 1):
+            p.box(sorted((x+s*(wide/2-t), x+s*(wide/2-t-.03))), sorted((y+e*(deep/2-t), y+e*(deep/2-t-.03))), (z, z+high), 'wood')
+    p.box((x-wide/2+t, x+wide/2-t), (y-deep/2+t, y+deep/2-t), (z, z+.02), 'wood')
+    if not what:
+        return
+    p.box((x-wide/2+t, x+wide/2-t), (y-deep/2+t, y+deep/2-t), (z+.02, z+high-.06), what)
+    if p.level == 2:
+        return
+    r = .046
+    for i in range(5):
+        for j in range(3):
+            cx, cy, cz = x-.19+i*.095, y-.1+j*.1, z+high-.05+.012*((i*7+j*5) % 3)
+            n = 8 if p.level == 0 else 5
+            rings = [(r*.55, -.6*r), (r, 0), (r*.8, .6*r), (r*.3, .95*r)]
+            points = [(cx+q*cos(2*pi*k/n), cy+q*sin(2*pi*k/n), cz+h) for q, h in rings for k in range(n)]
+            faces = [(a*n+k, a*n+(k+1) % n, (a+1)*n+(k+1) % n, (a+1)*n+k) for a in range(3) for k in range(n)]
+            p.solid(points, [tuple(reversed(range(n))), *faces, tuple(range(3*n, 4*n))], what)
+
+
+def shop_open():
+    hole = (-1.2, 1.2, 0, 2.4)
+    p = Shape(ground=True, ledges=[(-1.5, 1.5, 3.0, .22)], corners=[(-1.2, 2.4), (1.2, 2.4)])
+    wall(p, hole)
+    for s in (-1, 1):
+        x = sorted((s*1.135, s*1.2))
+        p.box(x, (.03, .04), (0, 2.4), 'shutter')
+        p.box(x, (.095, .105), (0, 2.4), 'shutter')
+    # The shutter is a roll behind the lintel. Its last slats and the bottom bar hang in the opening.
+    p.rod((-1.2, .39, 2.56), (1.2, .39, 2.56), .17, 'shutter', 20)
+    for i in range(2):
+        p.box((-1.17, 1.17), (.05, .07), (2.29+i*.06, 2.345+i*.06), 'shutter')
+    p.box((-1.185, 1.185), (.035, .09), (2.2, 2.28), 'shutter')
+    bar(p, (-1.2, 1.2), (0, .2), (0, .012), 'trim')
+    # A glass counter on a tiled foot, and crates next to it.
+    p.box((-1.12, .1), (.26, .74), (0, .35), 'glazed')
+    p.box((-1.1, .08), (.28, .72), (.35, .93), 'glass')
+    for x in (-1.11, .09):
+        for y in (.27, .73):
+            p.box((x-.012, x+.012), (y-.012, y+.012), (.35, .93), 'steel')
+    p.box((-1.13, .11), (.25, .75), (.93, .965), 'steel')
+    crate(p, .62, .45, 0, None)
+    crate(p, .62, .45, .25, 'orange')
+    crate(p, -.2, .5, .965, 'green', .5, .34, .2)
+    # Bags on hooks under the lintel.
+    for i, x in enumerate((-.8, -.45, -.1, .3, .7)):
+        p.rod((x, .16, 2.4), (x, .16, 2.12), .004, 'iron', 4)
+        h = 2.12-.02*(i % 3)
+        ring = [(.03, 0), (.075, -.08), (.085, -.2), (.05, -.27)]
+        n = (8, 5, 4)[p.level]
+        points = [(x+q*cos(2*pi*k/n), .16+.7*q*sin(2*pi*k/n), h+z) for q, z in reversed(ring) for k in range(n)]
+        p.solid(points, [tuple(reversed(range(n))), *[(a*n+k, a*n+(k+1) % n, (a+1)*n+(k+1) % n, (a+1)*n+k) for a in range(3) for k in range(n)], tuple(range(3*n, 4*n))], ('orange', 'green', 'cloth')[i % 3])
+    return p
+
+
+def shop_grille():
+    a, b, c, d = hole = (-.75, .75, .9, 2.1)
+    p = Shape(ground=True, ledges=[(-1.5, 1.5, 3.0, .22), (a-.05, b+.05, .84, .5)], corners=[(x, z) for x in (a, b) for z in (c, d)])
+    wall(p, hole)
+    panes(p, *hole, (0,))
+    bar(p, (a-.07, b+.07), (-.14, .09), (c-.06, c), 'trim')
+    y, gate = -.1, (-.15, .15, c+.02, c+.3)
+    frame = [(a, c+.02), (b, c+.02), (b, d-.02), (a, d-.02)]
+    for (x0, z0), (x1, z1) in zip(frame, frame[1:]+frame[:1]):
+        p.rod((x0, y, z0), (x1, y, z1), .009, 'iron', 6)
+    for (x0, x1, z0, z1) in (gate,):
+        q = [(x0, z0), (x1, z0), (x1, z1), (x0, z1)]
+        for (u, v), (w, e) in zip(q, q[1:]+q[:1]):
+            p.rod((u, y-.004, v), (w, y-.004, e), .007, 'iron', 6)
+    # Diamonds of flat bar, cut where the hatch is.
+    step = .15 if p.level == 0 else .3
+    for lean in (-1, 1):
+        k = a-1.2
+        while k < b+1.2:
+            inside = []
+            for i in range(241):
+                z = c+.02+(d-c-.04)*i/240
+                x = k+(z-c)*.62 if lean > 0 else k+(d-z)*.62
+                if a <= x <= b and not (gate[0] < x < gate[1] and z < gate[3]):
+                    inside.append((x, z))
+                elif inside:
+                    break
+            if len(inside) > 8:
+                p.rod((inside[0][0], y+.003*lean, inside[0][1]), (inside[-1][0], y+.003*lean, inside[-1][1]), .006, 'iron', 4)
+            k += step
+    for x in (a, b):
+        for z in (c+.15, d-.15):
+            p.rod((x, y, z), (x, .005, z), .009, 'iron', 6)
+    return p
+
+
+def street_door():
+    hole = (-.5, .5, 0, 2.7)
+    p = Shape(ground=True, ledges=[(-1.5, 1.5, 3.0, .22), (.8, .985, 1.3, .35)], corners=[(-.5, 2.7), (.5, 2.7)])
+    wall(p, hole)
+    for s in (-1, 1):
+        p.box(sorted((s*.44, s*.5)), (.05, .17), (.15, 2.7), 'door')
+    for z in ((2.17, 2.25), (2.63, 2.7)):
+        p.box((-.44, .44), (.05, .17), z, 'door')
+    p.box((-.44, .44), (.11, .15), (.15, 2.17), 'door')
+    p.box((-.006, .006), (.1, .11), (.15, 2.17), 'iron')
+    for s in (-1, 1):
+        for z0, z1 in ((.3, .85), (1.0, 1.25), (1.4, 2.05)):
+            x0, x1 = sorted((s*.06, s*.39))
+            for x, z in (((x0, x0+.025), (z0, z1)), ((x1-.025, x1), (z0, z1)), ((x0+.025, x1-.025), (z0, z0+.025)), ((x0+.025, x1-.025), (z1-.025, z1))):
+                p.box(x, (.09, .11), z, 'door')
+            p.box((x0+.07, x1-.07), (.098, .11), (z0+.07, z1-.07), 'door')
+    p.box((-.44, .44), (.12, .13), (2.25, 2.63), 'glass')
+    for i in range(8):
+        x = -.385+i*.11
+        p.rod((x, .08, 2.24), (x, .08, 2.64), .007, 'iron', 6)
+    p.box((.02, .07), (.085, .11), (1.28, 1.36), 'iron')
+    p.rod((.045, .05, 1.1), (.045, .11, 1.1), .02, 'iron', 10)
+    bar(p, (-.65, .65), (-.3, .2), (0, .15), 'raw', ground=True)
+    bar(p, (.8, .985), (-.085, 0), (1.3, 1.6), 'box')
+    p.box((.83, .955), (-.09, -.085), (1.42, 1.55), 'glass')
+    p.rod((.89, -.03, 1.6), (.89, -.03, 3.0), .0125, 'pvc', 8)
+    p.box((.62, .67), (-.025, 0), (1.3, 1.39), 'box')
+    return p
+
+
+def wall_window():
+    hole = (-.7, .7, .95, 2.15)
+    p = Shape(ledges=[(-.8, .8, .87, .6), (-1.5, 1.5, 3.0, .15)], corners=[(x, z) for x in (-.7, .7) for z in (.95, 2.15)])
+    wall(p, hole)
+    panes(p, *hole, (-.02, .02))
+    bar(p, (-.8, .8), (-.06, .075), (.87, .95), 'trim')
+    return p
+
+
+def wall_side():
+    """Raw brick in a concrete frame. The ends lean in a little, so they do not flicker at a corner."""
+    p = Shape()
+    bar(p, (-1.25, 1.25), (.02, THICK), (0, 2.75), 'brick')
+    lean = lambda x, y, z: (x*(1-.0333*y) if abs(x) > 1.4 else x, y, z)
+    p.grid([-1.5, -1.25, 1.25, 1.5], [0, THICK], [0, 2.75, FLOOR], lambda x, y, z: abs(x) > 1.25 or z > 2.75, 'raw', lean)
+    p.rod((.9, -.06, 0), (.9, -.06, FLOOR), .05, 'pvc', 14)
+    p.rod((.9, -.06, 1.45), (.9, -.06, 1.58), .058, 'pvc', 14)
+    for z in (.5, 1.3, 2.5):
+        p.box((.83, .97), (-.07, .02), (z-.015, z+.015), 'iron')
+    p.rod((-.3, .03, 2.45), (-.3, -.1, 2.45), .04, 'zinc', 12)
+    bar(p, (-.95, -.75), (-.07, .03), (1.75, 2.05), 'box')
+    p.rod((-.85, -.02, 2.05), (-.85, -.02, 2.6), .0125, 'pvc', 8)
+    n = 10 if p.level == 0 else 4
+    for k, (z, sag) in enumerate(((2.62, .05), (2.66, .1), (2.58, .16))):
+        xs = [-1.5+3*i/n for i in range(n+1)]
+        for x0, x1 in zip(xs, xs[1:]):
+            h = [z-sag*(1-(x/1.5)**2) for x in (x0, x1)]
+            p.rod((x0, -.035-.012*k, h[0]), (x1, -.035-.012*k, h[1]), .011, 'rubber', 6)
+            # A rod across a slope would poke out of the module by a hair.
+            p.points[-12:] = [(min(1.5, max(-1.5, a)), b, c) for a, b, c in p.points[-12:]]
+    return p
+
+
+def parapet():
+    p = Shape(ledges=[(-1.5, 1.5, 1.05, .6)])
+    p.grid([-M/2, M/2], [0, THICK], [0, 1.05], lambda *_: True, 'wall', back='brick')
+    bar(p, (-M/2, M/2), (-.03, THICK+.03), (1.05, 1.1), 'trim', ground=True)
+    return p
+
+
+def parapet_corner():
+    p = Shape(round=True, ledges=[(0, ARC, 1.05, .6), (ARC/4, ARC*3/4, 1.45, .5)])
+    p.grid(spaced(0, 90, 3.75, 22.5, 67.5), [0, THICK], [0, 1.05, 1.45], lambda x, y, z: z < 1.05 or 22.5 < x < 67.5, 'wall', bent, back='brick')
+    for c, d in ((0, 22.5), (67.5, 90)):
+        bar(p, spaced(c, d, 3.75), (-.03, THICK+.03), (1.05, 1.1), 'trim', bent, ground=True)
+    bar(p, spaced(21.9, 68.1, 3.85), (-.03, THICK+.03), (1.45, 1.5), 'trim', bent, ground=True)
+    return p
+
+
+def roof():
+    p = Shape()
+    p.borrow(blockout.roof, paving='screed')
+    return p
+
+
+def roof_corner():
+    p = Shape()
+    p.borrow(blockout.roof_corner, paving='screed')
+    return p
+
+
+def rebar_column():
+    p = Shape()
+    top = lambda x, y, z: (x, y, z+(.03*sin(x*90)+.025*sin(y*70+1) if z > .3 else 0))
+    g = [-.125, -.05, .04, .125] if p.level == 0 else [-.125, .125]
+    p.grid(g, g, [0, .33], lambda *_: True, 'raw', top, ground=True)
+    lean = [(.03, .02, 1.49), (-.04, .03, 1.35), (.02, -.05, 1.45), (-.02, -.02, 1.2)]
+    for (sx, sy), (dx, dy, high) in zip(((-1, -1), (1, -1), (1, 1), (-1, 1)), lean):
+        x, y = sx*.085, sy*.085
+        mid = (x+dx*.35, y+dy*.35, (.9+high)/2)
+        for a, b in (((x, y, .28), (x, y, .9)), ((x, y, .9), mid), (mid, (x+dx, y+dy, high))):
+            super(Shape, p).rod(a, b, .0065 if p.level < 2 else .009, 'rebar', (8, 4, 3)[p.level])
+        if p.level == 0:
+            for i in range(26):
+                z = .36+i*.021
+                p.rod((x, y, z), (x, y, z+.007), .0082, 'rebar', 6)
+    for z in (.5, .7, .88):
+        c = [(-.095, -.095), (.095, -.095), (.095, .095), (-.095, .095)]
+        for a, b in zip(c, c[1:]+c[:1]):
+            p.rod((*a, z), (*b, z), .0035, 'rebar', 5)
+    return p
+
+
+def water_tank():
+    p = Shape()
+    for x in (-.55, .55):
+        for y in (-.55, .55):
+            bar(p, (x-.12, x+.12), (y-.12, y+.12), (0, 1.38), 'brick', back='brick')
+    bar(p, (-.68, .68), (-.68, .68), (1.38, 1.5), 'raw', back='raw', ground=True)
+    ribs = [(r, 1.5+z) for k in range(5) for r, z in ((.55, k*.2), (.55, k*.2+.13), (.535, k*.2+.145), (.535, k*.2+.185))]
+    if p.level == 2:
+        ribs = [(.55, 1.5)]
+    p.lathe([*ribs, (.55, 2.5), (.55, 2.55), (.50, 2.63), (.28, 2.80), (.26, 2.86), (.29, 2.86), (.29, 2.91), (.20, 2.94)], 'plastic', 40)
+    p.rod((.62, 0, 0), (.62, 0, 2.62), .02, 'pvc', 10)
+    p.rod((.62, 0, 2.6), (.46, 0, 2.6), .02, 'pvc', 10)
+    p.rod((.2, -.5, 1.58), (.2, -.66, 1.58), .022, 'pvc', 10)
+    p.rod((.2, -.645, 1.58), (.2, -.645, 0), .018, 'pvc', 10)
+    p.rod((.2, -.61, 1.58), (.2, -.61, 1.65), .012, 'iron', 8)
+    p.box((.15, .25), (-.62, -.6), (1.645, 1.66), 'orange')
+    return p
+
+
+def market_stall():
+    p = Shape()
+    x, y = 1.45, .95
+    top = lambda sx, sy: (sx*x, sy*y, 2.4 if sy < 0 else 2.55)
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            p.rod((sx*x, sy*y, 0), top(sx, sy), .018, 'post', 10)
+            p.box((sx*x-.04, sx*x+.04), (sy*y-.04, sy*y+.04), (0, .008), 'post')
+            a = top(sx, sy)
+            p.rod((a[0], a[1], a[2]+.01), (a[0]-sx*.1, a[1]-sy*.02, a[2]-.22), .005, 'rope', 5)
+        p.rod(top(sx, -1), top(sx, 1), .015, 'post', 8)
+    for sy in (-1, 1):
+        p.rod(top(-1, sy), top(1, sy), .015, 'post', 8)
+    n = (12, 6, 3)[p.level]
+
+    def sheet(i, j, under):
+        u, v = i/n*2-1, j/n*2-1
+        sag = .2*(1-u*u)*(1-v*v)*(1+.25*sin(u*5+v*3))
+        return u*1.5, v*1.0, 2.43+.075*(v+1)-sag-under
+    points = [sheet(i, j, h) for h in (0, .008) for j in range(n+1) for i in range(n+1)]
+    at, s = lambda i, j: j*(n+1)+i, (n+1)**2
+    faces = [(at(i, j), at(i+1, j), at(i+1, j+1), at(i, j+1)) for j in range(n) for i in range(n)]
+    rim = [at(i, 0) for i in range(n)]+[at(n, j) for j in range(n)]+[at(i, n) for i in range(n, 0, -1)]+[at(0, j) for j in range(n, 0, -1)]
+    p.solid(points, faces+[tuple(s+k for k in reversed(f)) for f in faces]+[(a, a+s, b+s, b) for a, b in zip(rim, rim[1:]+rim[:1])], 'tarp')
+    # A hem that hangs from the front edge.
+    m = (16, 8, 2)[p.level]
+    edge = [(-1.5+3*i/m, -1.0+.0*i, 2.425, 2.25+.025*sin(i*1.7)) for i in range(m+1)]
+    low = [(a, b+.012*sin(a*9), d) for a, b, c, d in edge]
+    low = [(a, max(-1.0, b), d) for a, b, d in low]
+    pts = [(a, b, c) for a, b, c, d in edge]+low
+    pts += [(a, b+.006, c) for a, b, c in pts]
+    k = m+1
+    hem = []
+    for i in range(m):
+        hem += [(i, k+i, k+i+1, i+1), (2*k+i, 2*k+i+1, 3*k+i+1, 3*k+i), (i, i+1, 2*k+i+1, 2*k+i), (k+i, 3*k+i, 3*k+i+1, k+i+1)]
+    p.solid(pts, hem+[(0, 2*k, 3*k, k), (m, k+m, 3*k+m, 2*k+m)], 'tarp')
+    for i in range(4):
+        p.box((-1.3, 1.3), (-.75+i*.2, -.56+i*.2), (.8, .83), 'wood')
+    for sx in (-1, 1):
+        for sy in (-.7, 0):
+            p.box((sx*1.2-.03, sx*1.2+.03), (sy-.03, sy+.03), (0, .8), 'wood')
+    p.box((-1.305, 1.305), (-.765, -.755), (.32, .835), 'cloth')
+    p.box((-1.305, 1.305), (-.765, .055), (.83, .838), 'cloth')
+    for x, what in ((-.95, 'orange'), (-.35, 'green'), (.3, 'orange')):
+        crate(p, x, -.38, .838, what)
+    crate(p, .95, -.1, 0, None)
+    crate(p, .95, -.1, .25, 'green')
+    return p
+
+
+def market_counter():
+    p = Shape()
+    bar(p, (-M/2, M/2), (-.35, .4), (0, .1), 'raw', back='raw')
+    bar(p, (-M/2, M/2), (-.4, .4), (.1, .95), 'glazed', back='glazed')
+    p.box((-M/2, M/2), (-.42, .4), (.95, 1.0), 'steel')
+    return p
+
+
+def market_roof():
+    p = Shape()
+    for y in (-M/2+.03, M/2-.03):
+        for s in (-1, 1):
+            p.box((s*2.93-.07, s*2.93+.07), (y-.03, y+.03), (0, 4.5), 'truss')
+            p.box((s*2.9-.1, s*2.9+.1), (y-.03, y+.03), (0, .012), 'truss')
+            p.rod((s*2.95, y, 4.75), (0, y, 5.5), .03, 'truss', 8)
+            p.rod((s*2.95, y, 4.5), (s*2.95, y, 4.78), .03, 'truss', 8)
+        p.rod((-M+.05, y, 4.55), (M-.05, y, 4.55), .03, 'truss', 8)
+        height = lambda x: 5.5-.75*abs(x)/2.95
+        web = [(-2.95, 4.55), *[(x, 4.55 if k % 2 else height(x)) for k, x in enumerate((-2.2, -1.45, -.7, 0, .7, 1.45, 2.2))], (2.95, 4.55)]
+        for a, b in zip(web, web[1:]):
+            super(Shape, p).rod((a[0], y, a[1]), (b[0], y, b[1]), .015, 'truss', (6, 4, 3)[p.level])
+    for s in (-1, 1):
+        for x in (.5, 1.5, 2.5):
+            z = 5.535-.75*x/2.95
+            p.box((s*x-.025, s*x+.025), (-M/2, M/2), (z-.05, z), 'truss')
+        waves = (72, 36, 2)[p.level]
+        for k in range(4):
+            a, b = k*M/4, (k+1)*M/4
+            z = lambda x: 5.565-.75*x/2.95
+            ring = [(-M/2+M*i/waves, .009*sin(2*pi*i/4) if p.level == 0 else .009*(-1)**i) for i in range(waves+1)]
+            up = [(s*x, y, z(x)+h+t) for x in (a, b) for t in (.004, 0) for y, h in ring]
+            n = waves+1
+            faces = []
+            for i in range(waves):
+                faces += [(i, i+1, 2*n+i+1, 2*n+i), (n+i, 3*n+i, 3*n+i+1, n+i+1), (i, n+i, n+i+1, i+1), (2*n+i, 2*n+i+1, 3*n+i+1, 3*n+i)]
+            faces += [(0, 2*n, 3*n, n), (n-1, 2*n-1, 4*n-1, 3*n-1)]
+            p.solid(up, faces, 'clear' if k == 1 else 'zinc')
+    return p
+
+
+def sign():
+    """A light box that says MERCADO."""
+    p = Shape()
+    for z in (.5, 2.5):
+        p.box((-.02, .02), (-.15, -.02), (z-.02, z+.02), 'iron')
+        p.box((-.08, .08), (-.02, 0), (z-.1, z+.1), 'iron')
+        for x in (-.05, .05):
+            p.rod((x, -.03, z+.06), (x, -.01, z+.06), .012, 'iron', 6)
+    p.box((-.09, .09), (-.95, -.15), (0, FLOOR), 'box')
+    for s in (-1, 1):
+        p.box(sorted((s*.085, s*.093)), (-.91, -.19), (.04, FLOOR-.04), 'sign')
+        for y in ((-.95, -.91), (-.19, -.15)):
+            p.box(sorted((s*.09, s*.1)), y, (0, FLOOR), 'box')
+        for z in ((0, .04), (FLOOR-.04, FLOOR)):
+            p.box(sorted((s*.09, s*.1)), (-.91, -.19), z, 'box')
+    path = [(0, -.15, 1.2), (0, -.09, 1.1), (0, -.03, 1.2), (0, -.01, 1.4)]
+    for a, b in zip(path, path[1:]):
+        p.rod(a, b, .008, 'rubber', 6)
+    return p
+
+
+MAKE = dict(zip([name for name, *_ in blockout.PIECES], (
+    road_straight, road_crossing, road_junction, sidewalk, sidewalk_corner, plaza_energy, shop_open, shop_shutter, shop_grille, street_door, corner_ground,
+    wall_window, wall_balcony, wall_side, corner_upper, roof, parapet, parapet_corner, rebar_column, water_tank, market_stall, market_counter, market_roof, sign, roof_corner)))
+PIECES = {name: (i+1, make) for i, (name, make) in enumerate(MAKE.items())}
 
 
 def solid_mesh(name, p):
@@ -280,9 +701,10 @@ def solid_mesh(name, p):
         planes = [(0, -M/2), (0, M/2), (1, M/2)]+([(2, 0), (2, top)] if top < 99 else [])
         return any(abs(p[i]-at) < 1e-4 and abs(q[i]-at) < 1e-4 for i, at in planes)
     soft = {KINDS.index(k) for k in SHARP}
-    edges = [e for e in b.edges if e.is_manifold and all(f.material_index in soft for f in e.link_faces)
+    edges = [e for e in b.edges if not p.level and e.is_manifold and all(f.material_index in soft for f in e.link_faces)
              and e.calc_face_angle(0) > radians(40) and not joint(e)]
-    bmesh.ops.bevel(b, geom=edges, offset=.008, segments=2, profile=.5, affect='EDGES', clamp_overlap=True, material=-1)
+    if edges:
+        bmesh.ops.bevel(b, geom=edges, offset=.008, segments=2, profile=.5, affect='EDGES', clamp_overlap=True, material=-1)
     bmesh.ops.triangulate(b, faces=[f for f in b.faces if len(f.verts) > 4])
     b.to_mesh(mesh)
     b.free()
@@ -311,9 +733,9 @@ def unwrap(ob):
     bpy.ops.object.mode_set(mode='OBJECT')
 
 
-def bake(ob, size=1024):
+def bake(ob):
     """Ambient occlusion, and how near a texel is to an edge."""
-    scene = bpy.context.scene
+    size, scene = TEXTURE//2, bpy.context.scene
     scene.render.engine = 'CYCLES'
     scene.cycles.device, scene.cycles.samples, scene.cycles.use_denoising = 'CPU', 16, False
     scene.render.bake.margin = 4
@@ -390,12 +812,14 @@ def paint(mesh, notes, ao, edge, patterns):
     place, look, kind, density = raster(mesh)
     colour, height = np.zeros((TEXTURE, TEXTURE, 3)), np.zeros((TEXTURE, TEXTURE))
     rough, metal = np.ones((TEXTURE, TEXTURE)), np.zeros((TEXTURE, TEXTURE))
+    glow = np.zeros((TEXTURE, TEXTURE, 3))
     for number, name in enumerate(KINDS):
         on = kind == number
         if not on.any():
             continue
         (x, y, z), n = place[on].T, look[on]
-        if notes.get('round'):
+        curved = notes.get('round')
+        if curved is True or curved and name in curved:
             dx, dy = x+M/2, y-M/2
             angle, radius = np.arctan2(dy, dx), np.hypot(dx, dy)
             out = np.stack([np.cos(angle), np.sin(angle)], 1)
@@ -409,24 +833,28 @@ def paint(mesh, notes, ao, edge, patterns):
         spots = surface.Spots(patterns, s, d, z, n, ao[on], edge[on], shifted)
         colour[on] = surface.KINDS[name](spots)
         height[on], rough[on], metal[on] = spots.height, spots.rough, spots.metal
+        if spots.glow is not None:
+            glow[on] = spots.glow
     # Spread every island over the empty texels around it, so nothing shines through at a distance.
     near = ndimage.distance_transform_edt(kind < 0, return_distances=False, return_indices=True)
-    colour, height, rough, metal, ao = (a[tuple(near)] for a in (colour, height, rough, metal, ao))
+    colour, height, rough, metal, ao, glow = (a[tuple(near)] for a in (colour, height, rough, metal, ao, glow))
     dv, du = np.gradient(height*density*1.3)
     normal = np.stack([-du, -dv, np.ones_like(du)], -1)
     normal /= np.linalg.norm(normal, axis=-1, keepdims=True)
     orm = np.stack([.35+.65*ao, rough, metal], -1)
-    return colour, normal*.5+.5, orm, density
+    return colour, normal*.5+.5, orm, glow if glow.any() else None, density
 
 
 def finish(ob, maps, name, folder):
     mesh = ob.data
     images = []
-    for label, pixels in zip(('colour', 'normal', 'orm'), maps):
+    for label, pixels in zip(('colour', 'normal', 'orm', 'glow'), maps):
+        if pixels is None:
+            continue
         file = folder/f'{name}-{label}.png'
         Image.fromarray((np.clip(pixels[::-1], 0, 1)*255+.5).astype(np.uint8)).save(file)
         image = bpy.data.images.load(str(file))
-        image.colorspace_settings.name = 'sRGB' if label == 'colour' else 'Non-Color'
+        image.colorspace_settings.name = 'sRGB' if label in ('colour', 'glow') else 'Non-Color'
         images.append(image)
     mesh.materials.clear()
     m = bpy.data.materials.new(name)
@@ -444,6 +872,9 @@ def finish(ob, maps, name, folder):
     links.new(textures[2].outputs[0], split.inputs[0])
     links.new(split.outputs['Green'], shader.inputs['Roughness'])
     links.new(split.outputs['Blue'], shader.inputs['Metallic'])
+    if len(images) > 3:
+        links.new(textures[3].outputs[0], shader.inputs['Emission Color'])
+        shader.inputs['Emission Strength'].default_value = 1
     mesh.materials.append(m)
     mesh.polygons.foreach_set('material_index', [0]*len(mesh.polygons))
     mesh.attributes.remove(mesh.attributes['hidden'])
@@ -462,29 +893,66 @@ def add_occlusion(path):
     path.write_bytes(b'glTF'+struct.pack('<II', 2, 20+len(text)+len(rest))+struct.pack('<I', len(text))+b'JSON'+text+rest)
 
 
-def main(out, names):
-    out.mkdir(parents=True, exist_ok=True)
+def build(out, name, level, patterns):
+    """Make one file. A simpler version is left out if it would save less than a quarter of the triangles."""
+    global TEXTURE
+    began = time.monotonic()
+    Shape.level, TEXTURE = level, 2048 >> level
+    number, make = PIECES[name]
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    p = make()
+    mesh = solid_mesh(name, p)
+    mesh.calc_loop_triangles()
+    triangles = len(mesh.loop_triangles)
+    full = out/f'{number:02}-{name}.json'
+    if level:
+        before = json.loads(full.read_text())[-1]['triangles']
+        if triangles > .75*before:
+            print(f'{name}: no LOD{level}, {triangles} triangles after {before}', flush=True)
+            return False
+    b = bmesh.new()
+    b.from_mesh(mesh)
+    torn = sum(not e.is_manifold for e in b.edges)
+    b.free()
+    low, high = np.min(p.points, 0), np.max(p.points, 0)
+    box = dict((n, b) for n, _, b in blockout.PIECES)[name]
+    wide = [i for i in range(3) if i == 0 and (low[i] < box[i][0]-1e-5 or high[i] > max(box[i][1], 1.6 if 'corner' in name else 0)+1e-5)]
+    if torn or wide:
+        raise SystemExit(f'{name}: {torn} open edges, x is {low[0]:.4f} to {high[0]:.4f}')
+    ob = bpy.data.objects.new(name, mesh)
+    bpy.context.scene.collection.objects.link(ob)
+    unwrap(ob)
+    ao, edge = bake(ob)
+    *layers, density = paint(mesh, p.notes, ao, edge, patterns)
     maps = out/'maps'
     maps.mkdir(exist_ok=True)
+    label = f'{number:02}-{name}'+(f'-lod{level}' if level else '')
+    finish(ob, layers, label, maps)
+    file = out/f'{label}.glb'
+    bpy.ops.export_scene.gltf(filepath=str(file), use_selection=True, export_yup=True, export_tangents=True, export_image_format='JPEG', export_image_quality=88)
+    add_occlusion(file)
+    rows = json.loads(full.read_text()) if level else []
+    rows.append(dict(file=file.name, level=level, triangles=triangles, bytes=file.stat().st_size, size=[round(float(b-a), 3) for a, b in zip(low, high)]))
+    full.write_text(json.dumps(rows, indent=1)+'\n')
+    print(f'{label}: {triangles} triangles, {density:.0f} texels per metre, {file.stat().st_size/1e6:.1f} MB, {time.monotonic()-began:.0f} s', flush=True)
+    return True
+
+
+def main():
+    about = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    about.add_argument('out', type=Path)
+    about.add_argument('names', nargs='*', choices=[[], *PIECES], metavar='NAME')
+    about.add_argument('--paint', default='turquoise', choices=surface.PAINTS)
+    about.add_argument('--levels', type=int, default=3, choices=(1, 2, 3))
+    a = about.parse_args()
+    a.out.mkdir(parents=True, exist_ok=True)
+    surface.set_paint(a.paint)
     patterns = surface.Patterns()
-    for name in names or PIECES:
-        began = time.monotonic()
-        number, make = PIECES[name]
-        bpy.ops.wm.read_factory_settings(use_empty=True)
-        p = make()
-        mesh = solid_mesh(name, p)
-        ob = bpy.data.objects.new(name, mesh)
-        bpy.context.scene.collection.objects.link(ob)
-        unwrap(ob)
-        ao, edge = bake(ob)
-        *layers, density = paint(mesh, p.notes, ao, edge, patterns)
-        finish(ob, layers, name, maps)
-        file = out/f'{number:02}-{name}.glb'
-        bpy.ops.export_scene.gltf(filepath=str(file), use_selection=True, export_yup=True, export_tangents=True, export_image_format='JPEG', export_image_quality=88)
-        add_occlusion(file)
-        mesh.calc_loop_triangles()
-        print(f'{name}: {len(mesh.loop_triangles)} triangles, {density:.0f} texels per metre, {file.stat().st_size/1e6:.1f} MB, {time.monotonic()-began:.0f} s', flush=True)
+    for name in a.names or PIECES:
+        for level in range(a.levels):
+            if not build(a.out, name, level, patterns):
+                break
 
 
 if __name__ == '__main__':
-    main(Path(sys.argv[1]), sys.argv[2:])
+    main()

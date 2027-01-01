@@ -2,7 +2,8 @@
 
 From the `tools` folder, after blockout.py and with a built scene-cli:
     python3 -m city_kit.street ../target/city_kit ../target/city_kit_pictures
-With the folder of detail.py as a third argument, it draws one corner building with the finished pieces instead.
+With the folder of detail.py as a third argument, it uses the finished pieces, and other wall colours from the folders `rose` and
+`ochre` in it, and draws the street by day and at night.
 """
 import json
 from math import pi
@@ -34,8 +35,8 @@ def street():
     for i in range(10):
         put('sidewalk', -16.5+3*i, 0, 4.5, BACK)
 
-    def floor(x, level, piece):
-        put(piece, x, UP+3*level, -6)
+    def floor(x, level, piece, paint=''):
+        put(piece+paint, x, UP+3*level, -6)
     # A corner building of three floors, 6 m wide on the main street.
     for level in range(3):
         y = UP+3*level
@@ -54,8 +55,8 @@ def street():
     put('sign', -2.7, UP+3, -6)
     # Two floors, ready for a third.
     for x, (low, high) in {-4.5: ('street-door', 'wall-window'), -7.5: ('shop-shutter', 'wall-balcony')}.items():
-        floor(x, 0, low)
-        floor(x, 1, high)
+        floor(x, 0, low, '@rose')
+        floor(x, 1, high, '@rose')
         for z in (-7.5, -10.5):
             put('roof', x, UP+6, z)
     for x in (-3.2, -6, -8.8):
@@ -65,8 +66,8 @@ def street():
         put('wall-side', -9, UP+3, z, LEFT)
     # One floor.
     for x, low in {-10.5: 'shop-open', -13.5: 'shop-grille', -16.5: 'shop-shutter'}.items():
-        floor(x, 0, low)
-        put('parapet', x, UP+3, -6)
+        floor(x, 0, low, '@ochre')
+        put('parapet@ochre', x, UP+3, -6)
         for z in (-7.5, -10.5):
             put('roof', x, UP+3, z)
     put('water-tank', -13.5, UP+3, -10)
@@ -94,81 +95,60 @@ def street():
     return out
 
 
-def corner_building():
-    """Two floors around a corner, mostly of finished pieces."""
-    out = []
-    put = lambda name, x, y, z, turn=0: out.append((name, x, y, z, turn))
-    for x in (-9, -3, 3):
-        put('road-straight', x, 0, 0)
-    put('road-junction', 9, 0, 0)
-    for z in (-6, -12):
-        put('road-straight', 9, 0, z, RIGHT)
-    for x in (-10.5, -7.5, -4.5, -1.5, 1.5):
-        put('sidewalk', x, 0, -4.5)
-    put('sidewalk-corner', 4.5, 0, -4.5)
-    for z in (-7.5, -10.5, -13.5):
-        put('sidewalk', 4.5, 0, z, RIGHT)
-    for level, (corner, front) in enumerate((('corner-ground', 'shop-shutter'), ('corner-upper', 'wall-balcony'))):
-        y = UP+3*level
-        put(corner, 1.5, y, -7.5)
-        for x in (-1.5, -4.5, -7.5):
-            put(front, x, y, -6)
-        for z in (-10.5, -13.5):
-            put(front, 3, y, z, RIGHT)
-    for x in (1.5, -1.5, -4.5, -7.5):
-        for z in (-7.5, -10.5, -13.5):
-            for y in (UP, UP+6):
-                put('roof-corner' if (x, y, z) == (1.5, UP+6, -7.5) else 'roof', x, y, z)
-    for x in (-8.8, -6, -3, 0):
-        put('rebar-column', x, UP+6, -6.3)
-    for z in (-9, -12):
-        put('rebar-column', 2.7, UP+6, z)
-    put('water-tank', -4, UP+6, -9.5)
-    return out
+LIGHT = {
+    'day': [('sun', 'directional', [14, 24, 16], [0, 0, 0], 2.4, '#fff1dc', True), ('sky', 'directional', [-12, 14, 10], [0, 0, 0], .7, '#dce8ff', False),
+            ('back', 'directional', [4, 10, -20], [0, 0, 0], .6, '#ffffff', False)],
+    'night': [('moon', 'directional', [-10, 20, 14], [0, 0, 0], .10, '#8fa6d8', True)]
+             + [(f'lamp{i}', 'point', [x, y, z], [x, 0, z], power, colour, False) for i, (x, y, z, power, colour) in enumerate((
+                 (-1.5, 2.4, -7.4, 30, '#f2f6ff'), (-10.5, 2.4, -7.4, 30, '#f2f6ff'), (6.2, 6.5, -2.2, 200, '#ffb45e'), (-9, 6.5, 2.6, 200, '#ffb45e'),
+                 (-3.9, 4.8, -4.6, 9, '#ffd9a0'), (-4.5, 2.1, 7.8, 14, '#fff0d0'), (1.5, 2.1, 7.8, 14, '#fff0d0'), (-12, 4.2, 9, 45, '#f2f6ff')))],
+}
 
 
 def main(kit, out, finished=None):
     kit, out = kit.resolve(), out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     (out/'library.json').write_text('[]')
-    light = lambda name, pos, strength, colour, shadow=False: {name: dict(id=name, kind='directional', pos=pos, target=[0, 0, 0], colorHex=colour, intensity=strength, castShadow=shadow)}
-    empty = dict(schemaVersion=2, id='street', name='Las Flores street', fps=24, renderWidth=1600, renderHeight=900, renderPass='pbr', placements={},
-                 lights={**light('sun', [14, 24, 16], 2.4 if finished else 3, '#fff1dc', True), **light('sky', [-12, 14, 10], .6 if finished else 1, '#dce8ff'), **light('back', [4, 10, -20], .6, '#ffffff')})
+    lights = lambda time: {n: dict(id=n, kind=kind, pos=pos, target=target, intensity=power, colorHex=colour, castShadow=shadow) for n, kind, pos, target, power, colour, shadow in LIGHT[time]}
+    empty = lambda time='day': dict(schemaVersion=2, id=f'street_{time}', name='Las Flores street', fps=24, renderWidth=1600, renderHeight=900, renderPass='pbr',
+                                    placements={}, lights=lights(time))
     args = ('--library', str(out/'library.json'), '--blob-dir', str(out/'blobs'), '--out-dir', str(out), '--software')
     with mcp.Client(str(ROOT/'target/release/scene-cli'), out, *args) as call:
         pieces = json.loads((kit/'pieces.json').read_text())
-        call('load_scene', scene=empty)
-        for p in pieces:
-            file = f"{p['number']:02}-{p['name']}.glb"
-            better = finished and finished.resolve()/file
-            call('import_asset', path=str(better if better and better.exists() else kit/file), id=p['name'], kind='Environment')
-        placed = corner_building() if finished else street()
-        for n, (name, x, y, z, turn) in enumerate(placed):
-            call('add_placement', id=f'{name}-{n}', asset_id=name, transform=dict(pos=[x, y, z], rot=[0, turn, 0]))
-        missing = {p['name'] for p in pieces}-{name for name, *_ in placed}
+        files = {p['name']: f"{p['number']:02}-{p['name']}.glb" for p in pieces}
+        placed = street()
+        missing = set(files)-{name.split('@')[0] for name, *_ in placed}
         print(len(placed), 'placements,', 'not used:' if missing else 'every piece used', *sorted(missing))
+        call('load_scene', scene=empty())
+        for name in sorted(set(files) | {name for name, *_ in placed}):
+            piece, _, colours = name.partition('@')
+            better = finished and finished.resolve()/colours/files[piece]
+            call('import_asset', path=str(better if better and better.exists() else kit/files[piece]), id=name, kind='Environment')
 
         def draw(name, pos, target, fov):
             (out/name).unlink(missing_ok=True)
             call('set_camera', pos=pos, target=target, vertical_fov_deg=fov)
             call('capture_photo', out_path=name, width=1600, height=900)
-        if finished:
-            draw('corner.png', [9.5, 1.7, 3.2], [-1.2, 3.1, -7], 58)
-            draw('corner-above.png', [13, 8.5, 6], [-1, 2.6, -8], 42)
-            draw('balcony.png', [1.2, 1.7, -1.6], [-2.2, 3.3, -6], 62)
-            return
-        draw('street.png', [16, 10, 18], [-2.5, 2.2, -4], 45)
-        draw('eye-level.png', [7.5, 1.75, 3.6], [-3, 3.2, -6.5], 62)
-        draw('market.png', [6, 6, -2], [-7, 1.5, 9.5], 50)
-        (out/'street.json').unlink(missing_ok=True)
-        call('save_scene', path=str(out/'street.json'))
+        for time in ('day', 'night') if finished else ('day',):
+            call('load_scene', scene=empty(time))
+            for n, (name, x, y, z, turn) in enumerate(placed):
+                call('add_placement', id=f'p{n}', asset_id=name, transform=dict(pos=[x, y, z], rot=[0, turn, 0]))
+            draw(f'street-{time}.png', [16, 10, 18], [-2.5, 2.2, -4], 45)
+            draw(f'eye-level-{time}.png', [7.5, 1.75, 3.6], [-3, 3.2, -6.5], 62)
+            draw(f'market-{time}.png', [5.5, 2.4, 3.5], [-7, 1.7, 9.5], 55)
+            draw(f'shops-{time}.png', [-4.5, 1.7, 1.5], [-7.5, 2.3, -6.5], 62)
+            (out/f'street-{time}.json').unlink(missing_ok=True)
+            call('save_scene', path=str(out/f'street-{time}.json'))
 
-        call('load_scene', scene=dict(empty, id='sheet', lights={**light('sun', [-6, 10, 14], 2.6, '#fff1dc'), **light('sky', [10, 6, 10], 1, '#dce8ff')}))
+        call('load_scene', scene=dict(empty(), id='sheet', lights={
+            'sun': dict(id='sun', kind='directional', pos=[-6, 10, 14], target=[0, 0, 0], intensity=2.2, colorHex='#fff1dc', castShadow=False),
+            'sky': dict(id='sky', kind='directional', pos=[10, 6, 10], target=[0, 0, 0], intensity=.8, colorHex='#dce8ff', castShadow=False)}))
         for p in pieces:
             i = p['number']-1
             scale = 2.3/max(p['size'])
             row, column = divmod(i, 7)
-            call('add_placement', id=p['name'], asset_id=p['name'], transform=dict(pos=[column*3-9, (3-row)*3-(0 if p['size'][2] > .5 else -.8), 0], rot=[.35 if p['size'][2] < .5 else 0, -.55, 0], scale=[scale]*3))
+            call('add_placement', id=p['name'], asset_id=p['name'],
+                 transform=dict(pos=[column*3-9, (3-row)*3-(0 if p['size'][2] > .5 else -.8), 0], rot=[.35 if p['size'][2] < .5 else 0, -.55, 0], scale=[scale]*3))
         draw('pieces.png', [0, 6.6, 30], [0, 5.5, 0], 24)
 
 

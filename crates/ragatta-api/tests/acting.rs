@@ -153,3 +153,33 @@ fn only_the_scene_that_is_drawn_counts() {
     let untagged = import(&svc, "PLAIN", &file);
     assert!(untagged["asset"].get("modelSockets").is_none(), "{}", untagged["asset"]["modelSockets"]);
 }
+
+#[test]
+fn a_face_clip_is_set_for_a_placement_and_for_a_cut() {
+    let d = tempfile::tempdir().unwrap();
+    let svc = service(d.path());
+    import(&svc, "BODY", &body::body().write(&d.path().join("body.gltf")));
+    let talk = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/spikes/talk-face.gltf");
+    svc.import_canonical_clip(serde_json::from_value(json!({"path": talk, "clip_id": "talk"})).unwrap()).unwrap();
+    let face = |t: f32| json!({"clip": "canonical:clip/talk", "timeSec": t});
+    add(&svc, json!({"id": "a", "asset_id": "BODY", "face_clip": face(0.5)}));
+    let own = || svc.get_scene().unwrap()["scene"]["placements"]["a"]["faceClip"].clone();
+    assert_eq!(own(), face(0.5));
+    update(&svc, "a", json!({"visible": true})).unwrap();
+    assert_eq!(own(), face(0.5), "what is left out stays");
+    update(&svc, "a", json!({"face_clip": null})).unwrap();
+    assert!(own().is_null());
+    svc.undo().unwrap();
+    assert_eq!(own(), face(0.5));
+    let error = update(&svc, "a", json!({"face_clip": {"clip": "canonical:clip/gone"}})).unwrap_err().to_string();
+    assert!(error.contains("gone") && error.contains("faceTracks"), "{error}");
+
+    let cut = |v: Value| svc.set_cut_override("c".into(), "a".into(), serde_json::from_value(v).unwrap()).map_err(|e| e.body);
+    assert_eq!(cut(json!({"face_clip": face(1.0)})).unwrap()["override"], json!({"faceClip": face(1.0)}));
+    assert_eq!(cut(json!({"visible": true})).unwrap()["override"]["faceClip"], face(1.0));
+    let none = cut(json!({"face_clip": null})).unwrap();
+    assert!(none["override"].as_object().unwrap().contains_key("faceClip") && none["override"]["faceClip"].is_null());
+    assert!(cut(json!({"unset": ["face_clip"]})).unwrap()["override"].get("faceClip").is_none());
+    assert!(cut(json!({"face_clip": face(0.0), "unset": ["face_clip"]})).is_err());
+    assert!(cut(json!({"face_clip": {"clip": "canonical:clip/gone"}})).unwrap_err().to_string().contains("faceTracks"));
+}

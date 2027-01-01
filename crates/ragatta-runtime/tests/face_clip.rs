@@ -100,9 +100,30 @@ fn keys_then_weights_then_the_score_come_on_top() {
 }
 
 #[test]
+fn a_cut_stops_the_face_and_starts_it_again() {
+    let mut s = scene(talking(), json!({}));
+    let cut = &mut s.scenes.values_mut().next().unwrap().cuts[0];
+    for (anchor, face) in [(&mut cut.start, json!({"faceClip": null})), (&mut cut.end, json!({"faceClip": {"clip": "canonical:clip/talk", "timeSec": -1.8}}))] {
+        anchor.placements.insert("a".into(), serde_json::from_value(face).unwrap());
+    }
+    let mut stage = Stage::new();
+    let mut jaw = |frame: u32| {
+        stage.show(&state_at(&s, "c", frame).unwrap());
+        stage.weights("a")[JAW]
+    };
+    // 60 frames are 2 s, so the line is at 0.2 s there.
+    let wanted = talk().sample_face(0.2)["JawOpen"];
+    assert!(wanted > 0.5 && (jaw(60) - wanted).abs() < 1e-3);
+    assert_eq!(jaw(6), 0.);
+}
+
+#[test]
 fn a_clip_without_a_face_is_named() {
     for clip in ["canonical:clip/walk", "canonical:clip/gone", "talk"] {
-        let s = scene(json!({"faceClip": {"clip": clip}}), json!({}));
+        // A scene like this is refused before, so it is changed after that.
+        let mut s = scene(talking(), json!({}));
+        let actor = s.scenes.values_mut().next().unwrap().placements.get_mut("a").unwrap();
+        actor.face_clip.as_mut().unwrap().clip = clip.into();
         let error = ragatta_runtime::live::project(Stage::new().app.world_mut(), &mut Default::default(), &s).unwrap_err().to_string();
         assert!(error.contains(clip) && error.contains("faceTracks"), "{error}");
     }

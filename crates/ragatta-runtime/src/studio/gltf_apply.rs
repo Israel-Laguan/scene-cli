@@ -179,11 +179,7 @@ pub(super) fn spawn(
     }
     let face = named.map(|np| np.keyed_face(key_sec)).unwrap_or_default();
     let face_clip = match &p.face_clip {
-        Some(f) => {
-            let clip = ragatta_core::parse_canonical_clip_id(&f.clip).and_then(|id| scene.canonical_clips.get(id));
-            let clip = clip.filter(|c| !c.face_tracks.is_empty());
-            clip.ok_or_else(|| RuntimeError::Asset(format!("faceClip: the scene has no shared clip `{}` with faceTracks", f.clip)))?.sample_face(f.time_sec)
-        }
+        Some(f) => scene.face(f).map_err(RuntimeError::Asset)?.sample_face(f.time_sec),
         None => BTreeMap::new(),
     };
     let root_offset = named.map(|np| np.root_offset).unwrap_or_default();

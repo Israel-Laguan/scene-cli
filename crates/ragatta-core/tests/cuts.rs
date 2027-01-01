@@ -332,3 +332,39 @@ fn a_timeline_has_every_cut_in_the_order_of_the_film() {
     assert_eq!(clips[1]["media_references"]["DEFAULT_MEDIA"]["OTIO_SCHEMA"], "MissingReference.1");
     assert_eq!(escape("my s/a#1%é"), "my%20s/a%231%25%C3%A9");
 }
+
+/// A face of one cut replaces the placement's own there, or removes it, and plays from its own time.
+#[test]
+fn a_cut_has_its_own_face_or_none() {
+    let s = state_with(json!([]));
+    let mut with = scene(&s).clone();
+    for id in ["talk", "sing"] {
+        let clip = json!({"id": id, "durationSec": 0, "sampleTimesSec": [0], "boneTracks": {}, "faceTracks": {"JawOpen": [1]}});
+        with.canonical_clips.insert(id.into(), serde_json::from_value(clip).unwrap());
+    }
+    let id = with.id.clone();
+    let s = reconcile(&s, Diff::LoadScene { scene: with }).unwrap().0;
+    let face = |id: &str, t: f32| json!({"clip": format!("canonical:clip/{id}"), "timeSec": t});
+    let set = |clip: Value| Diff::SetFaceClip { scene_id: id.clone(), placement_id: "pl_subject".into(), face_clip: serde_json::from_value(clip).unwrap() };
+    let s = reconcile(&s, set(face("talk", 0.0))).unwrap().0;
+    let fps = scene(&s).fps as f32;
+    let here = json!({"start": {"placements": {"pl_subject": {"faceClip": face("sing", 2.0)}}}});
+    let s = change(&s, here).unwrap();
+    let (first, late) = (subject(&s, 3).face_clip.unwrap(), subject(&s, 9).face_clip.unwrap());
+    assert_eq!((first.clip.as_str(), late.clip.as_str()), ("canonical:clip/sing", "canonical:clip/talk"));
+    assert!((first.time_sec - (2.0 + 3.0 / fps)).abs() < 1e-5 && (late.time_sec - 9.0 / fps).abs() < 1e-5, "{first:?} {late:?}");
+    let other = state_at(&s, "CUT-01", 0).unwrap().active_scene().unwrap().placements["pl_subject"].face_clip.clone().unwrap();
+    assert_eq!(other.clip, "canonical:clip/talk");
+
+    // `null` in an override is no face at all, and survives a save.
+    let mut still = cut(&s).clone();
+    still.start.placements.get_mut("pl_subject").unwrap().face_clip = Some(None);
+    let still: CutDef = serde_json::from_value(json!(still)).unwrap();
+    let s = reconcile(&s, Diff::UpsertCut { cut: still }).unwrap().0;
+    assert_eq!(subject(&s, 0).face_clip, None);
+    // What no clip can play is refused, on the placement and in a cut.
+    for wrong in [face("gone", 0.0), json!({"clip": "talk"})] {
+        assert!(refused(&s, json!({"end": {"placements": {"pl_subject": {"faceClip": wrong}}}})).contains("faceTracks"));
+        assert!(reconcile(&s, set(wrong)).unwrap_err().to_string().contains("faceTracks"));
+    }
+}

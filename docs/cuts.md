@@ -11,10 +11,10 @@ Each anchor, `start` and `end`, has a camera, `placements` by id and `lights` by
 | Field of a placement | Between the anchors |
 | --- | --- |
 | `transform`, `morphWeights`, `animTimeSec` | Interpolated |
-| `visible`, `poseOrAnim`, `sockets`, `lookAt`, `aimAt`, `contacts`, `score`, `poseVariation` | Switch in the middle |
+| `visible`, `poseOrAnim`, `sockets`, `lookAt`, `aimAt`, `contacts`, `faceClip`, `score`, `poseVariation` | Switch in the middle |
 | `materialOverrides`, `assemblyChoices` | Switch in the middle. Slots that are not named keep those of the placement |
 
-Set both anchors to change a whole cut. A [score](acting.md) of a cut plays from its own `timeSec`, like one of the placement.
+Set both anchors to change a whole cut. A [score](acting.md) of a cut plays from its own `timeSec`, like one of the placement, and so does a [face clip](ai-api.md#face-clips).
 
 `change_cut` changes several settings at once, as one undo step or not at all:
 

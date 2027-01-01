@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 const WHOLE: [&str; 8] = ["name", "durationFrames", "deterministicSeed", "zoom", "postProcess", "notes", "labels", "beats"];
 const CAMERA: [&str; 5] = ["pos", "target", "rollDeg", "focalLengthMm", "sensorHeightMm"];
 const LIGHT: [&str; 2] = ["intensity", "colorHex"];
-const PLACEMENT: [&str; 13] = [
+const PLACEMENT: [&str; 14] = [
     "visible",
     "transform",
     "poseOrAnim",
@@ -20,6 +20,7 @@ const PLACEMENT: [&str; 13] = [
     "aimAt",
     "contacts",
     "morphWeights",
+    "faceClip",
     "score",
     "poseVariation",
     "materialOverrides",

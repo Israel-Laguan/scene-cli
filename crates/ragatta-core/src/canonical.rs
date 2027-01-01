@@ -510,6 +510,31 @@ pub struct FaceClip {
     pub time_sec: f32,
 }
 
+impl crate::SceneDoc {
+    /// The shared clip that a `faceClip` plays, or why it cannot.
+    pub fn face(&self, face: &FaceClip) -> Result<&CanonicalClip, String> {
+        if !face.time_sec.is_finite() {
+            return Err("faceClip: timeSec must be finite".into());
+        }
+        let clip = parse_canonical_clip_id(&face.clip).and_then(|id| self.canonical_clips.get(id));
+        clip.filter(|c| !c.face_tracks.is_empty()).ok_or_else(|| format!("faceClip: the scene has no shared clip `{}` with faceTracks", face.clip))
+    }
+
+    /// Checks the faces of the placements and of every cut.
+    pub(crate) fn validate_faces(&self) -> Result<(), String> {
+        for p in self.placements.values() {
+            p.face_clip.as_ref().map_or(Ok(()), |f| self.face(f).map(drop)).map_err(|e| format!("placement `{}`: {e}", p.id))?;
+        }
+        for cut in &self.cuts {
+            for (id, o) in cut.start.placements.iter().chain(&cut.end.placements) {
+                let face = o.face_clip.as_ref().and_then(Option::as_ref);
+                face.map_or(Ok(()), |f| self.face(f).map(drop)).map_err(|e| format!("cut `{}`, placement `{id}`: {e}", cut.id))?;
+            }
+        }
+        Ok(())
+    }
+}
+
 /// The weight of a shape that plays `channel`. A shape without a side gets the mean of both sides, and one side gets what both have.
 pub fn face_weight(face: &BTreeMap<String, f32>, channel: &str) -> Option<f32> {
     let base = crate::channels::base(channel);

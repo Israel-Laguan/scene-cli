@@ -484,6 +484,9 @@ pub struct PlacementOverride {
     /// Morph target weights at this anchor; omitted falls back to the base placement, `{}` clears them here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub morph_weights: Option<BTreeMap<String, f32>>,
+    /// The face clip at this anchor instead of the placement's own; `null` removes it here. Switches at the midpoint, like the pose.
+    #[serde(default, deserialize_with = "crate::rig::present", skip_serializing_if = "Option::is_none")]
+    pub face_clip: Option<Option<crate::canonical::FaceClip>>,
     /// Silent acting at this anchor instead of the placement's own; `null` removes it here. Switches at the midpoint, like the pose.
     #[serde(default, deserialize_with = "crate::rig::present", skip_serializing_if = "Option::is_none")]
     pub score: Option<Option<crate::performance::Acting>>,

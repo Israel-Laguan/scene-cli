@@ -3,7 +3,7 @@
 //!
 //! A cut of `durationFrames` = N has frames `0..N`. Frame 0 is the start anchor and frame N-1 is the end anchor
 //! (`t = frame / (N - 1)`; a one-frame cut is just the start anchor). Interpolation is linear: camera position, target, roll,
-//! focal length and sensor height, light intensity and color channels, and each placement's position, scale and Euler rotation. Visibility, pose, sockets, lookAt, aimAt, score, variation,
+//! focal length and sensor height, light intensity and color channels, and each placement's position, scale and Euler rotation. Visibility, pose, sockets, lookAt, aimAt, faceClip, score, variation,
 //! materials and assembly choices switch from the start value to the end value at `t = 0.5`. A placement showing one of its asset's baked clips plays it: its `animTimeSec`
 //! becomes the requested time plus `frame / fps` of the scene. When an anchor whose selection plays a clip sets its own
 //! `animTimeSec`, the clip time instead interpolates between the anchor samples (an omitted one falls back to the base time)

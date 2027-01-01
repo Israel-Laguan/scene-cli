@@ -67,6 +67,7 @@ fn a_print_changes_with_the_picture_and_with_nothing_else() {
         edit(&s, |d| d.fps = 30),
         talking(0.0),
         talking(0.5),
+        change(&talking(0.0), json!({"start": {"placements": {"pl_subject": {"faceClip": {"clip": "canonical:clip/talk", "timeSec": 1}}}}})),
     ];
     let mut seen = std::collections::BTreeSet::from([first]);
     for (i, other) in other.iter().enumerate() {
@@ -356,4 +357,21 @@ fn a_take_brings_its_finish_back() {
     assert_eq!(state_at(&own, &cut.id, 0).unwrap().post_process(), cut.post_process.as_ref());
     cut.post_process = Some(PostProcess { bloom: Some(5.), ..PostProcess::default() });
     assert!(reconcile(&soft, Diff::UpsertCut { cut }).is_err());
+}
+
+#[test]
+fn a_take_brings_back_its_face_if_the_clip_is_still_there() {
+    let clip = json!({"id": "talk", "durationSec": 0, "sampleTimesSec": [0], "boneTracks": {}, "faceTracks": {"JawOpen": [1]}});
+    let s = edit(&base(), |d| {
+        d.canonical_clips.insert("talk".into(), serde_json::from_value(clip).unwrap());
+        d.placements.get_mut("pl_subject").unwrap().face_clip = serde_json::from_value(json!({"clip": "canonical:clip/talk"})).unwrap();
+    });
+    let take = freeze(&s, CUT).unwrap();
+    let quiet = edit(&s, |d| d.placements.get_mut("pl_subject").unwrap().face_clip = None);
+    let (back, problems) = load(&quiet, &take);
+    assert!(problems.is_empty(), "{problems:?}");
+    assert_eq!(print(&back), take.print);
+    let gone = edit(&quiet, |d| d.canonical_clips.clear());
+    let problems = load(&gone, &take).1;
+    assert!(problems.iter().any(|p| p.contains("faceClip")), "{problems:?}");
 }

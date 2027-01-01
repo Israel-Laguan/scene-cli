@@ -184,6 +184,12 @@ pub enum Diff {
         placement_id: PlacementId,
         weights: BTreeMap<String, f32>,
     },
+    /// Set (`Some`) or clear (`None`) a placement's face clip.
+    SetFaceClip {
+        scene_id: SceneId,
+        placement_id: PlacementId,
+        face_clip: Option<crate::FaceClip>,
+    },
     /// Set (`Some`) or clear (`None`) a placement's score.
     SetScore {
         scene_id: SceneId,
@@ -428,6 +434,7 @@ pub fn reconcile(state: &AppState, diff: Diff) -> Result<Reconciled, ReconcileEr
         s.scenes.values().try_for_each(|scene| crate::rig::validate(scene, &s.library))?;
     }
     s.scenes.values().try_for_each(|scene| crate::assembly::validate_scene(scene, &s.library))?;
+    s.scenes.values().try_for_each(|scene| scene.validate_faces().map_err(ReconcileError::Invalid))?;
     s.validate_characters()?;
     Ok((s, fx))
 }
@@ -716,6 +723,10 @@ pub(crate) fn apply(state: &AppState, diff: Diff) -> Result<Reconciled, Reconcil
         Diff::SetMorphWeights { scene_id, placement_id, weights } => {
             validate_morph_weights(&weights)?;
             placement_mut(&mut s, &scene_id, &placement_id)?.morph_weights = weights;
+            vec![SideEffect::SyncPlacement { placement_id }]
+        }
+        Diff::SetFaceClip { scene_id, placement_id, face_clip } => {
+            placement_mut(&mut s, &scene_id, &placement_id)?.face_clip = face_clip;
             vec![SideEffect::SyncPlacement { placement_id }]
         }
         Diff::SetScore { scene_id, placement_id, score } => {

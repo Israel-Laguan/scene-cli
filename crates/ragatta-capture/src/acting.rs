@@ -71,8 +71,7 @@ fn lost(p: &Placement, target: &Target, library: &BTreeMap<AssetId, AssetDef>, a
 
 /// The tracks of a placement's `faceClip` that move something and that no shape of its model plays.
 pub fn face_problems(p: &Placement, scene: &ragatta_core::SceneDoc, asset: &AssetDef) -> Vec<String> {
-    let id = p.face_clip.as_ref().and_then(|f| ragatta_core::parse_canonical_clip_id(&f.clip));
-    let Some(clip) = id.and_then(|id| scene.canonical_clips.get(id)) else { return vec![] };
+    let Some(clip) = p.face_clip.as_ref().and_then(|f| scene.face(f).ok()) else { return vec![] };
     let names = model_names(asset);
     let plays = |track: &str| {
         asset.morph_targets.iter().map(|shape| names.channel(shape)).any(|own| {

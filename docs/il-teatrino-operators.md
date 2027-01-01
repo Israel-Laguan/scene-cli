@@ -49,7 +49,7 @@ Il Teatrino 1.1.1 has its commands as operators of the Jackdaw editor. This page
 | `hand.gesture`, `hand.finger`, `hand.wrist` | `edit_score` with `gesture`, `bend_finger` and `bend_wrist` |
 | `grip.add`, `grip.pick_up`, `grip.hold`, `grip.reposition`, `grip.release`, `grip.handoff` | `edit_score` with `add_prop`, `pick_up`, `hold`, `reposition`, `release` and `handoff` |
 | `contact.inspect` | `frame_report` |
-| `contact.set` | `change_cut` with `contacts`. A time window is `startFrame` and `endFrame` of a contact, in frames of the cut, and `fadeFrames` fades it ([how](cuts.md#contacts-for-a-part-of-a-cut)). Elbow targets are not supported |
+| `contact.set` | `change_cut` with `contacts`. A time window is `startFrame` and `endFrame` of a contact, in frames of the cut, and `fadeFrames` fades it ([how](cuts.md#contacts-for-a-part-of-a-cut)). `poleAt` is the place for an elbow or knee to point at, with or without a `target` for the hand or foot ([how](cuts.md#where-elbows-and-knees-point)) |
 
 ## Actors, clothes and poses
 

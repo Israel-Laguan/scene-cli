@@ -352,7 +352,7 @@ impl KnownBeat {
                 if *fade_frames > end - start {
                     return Err(format!("beat `{id}`: it ends before its fade of {fade_frames} frames does"));
                 }
-                contacts.iter().flatten().try_for_each(|c| c.validate_range()).map_err(|e| format!("beat `{id}`: {e}"))?;
+                contacts.iter().flatten().try_for_each(|c| c.validate()).map_err(|e| format!("beat `{id}`: {e}"))?;
             }
         }
         Ok(())

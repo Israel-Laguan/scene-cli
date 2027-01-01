@@ -217,6 +217,24 @@ fn ground(world: &mut World, root: Entity, placed: &Placed, contacts: &[ContactC
     }
 }
 
+/// Turns `e` about its own origin by a rotation of the world.
+fn turn_by(world: &mut World, e: Entity, delta: Quat) {
+    let parent_inv = world.get::<ChildOf>(e).map_or(Quat::IDENTITY, |c| global(world, c.parent()).to_scale_rotation_translation().1.inverse());
+    let local = (parent_inv * delta * parent_inv.inverse()).normalize();
+    if let Some(mut t) = world.get_mut::<Transform>(e) {
+        t.rotation = (local * t.rotation).normalize();
+    }
+}
+
+/// The turn about the line to `end` that brings `mid` to the side of `pole`, or `weight` of it. All start at the shoulder or hip.
+/// None if the limb is straight or the pole lies along that line, because then there is no side.
+fn swing(mid: Vec3, end: Vec3, pole: Vec3, weight: f32) -> Option<Quat> {
+    let axis = end.try_normalize()?;
+    let side = |v: Vec3| Some(v.try_normalize()?.reject_from_normalized(axis)).filter(|v| v.length() > 1e-3);
+    let (from, to) = (side(mid)?, side(pole)?);
+    Some(Quat::from_axis_angle(axis, axis.dot(from.cross(to)).atan2(from.dot(to)) * weight))
+}
+
 /// Applies analytic 2-bone IK for `contacts` (F-036) after root grounding and look/aim solving.
 fn solve_contacts(
     world: &mut World,
@@ -241,35 +259,40 @@ fn solve_contacts(
         let m_e = joint(world, root, placed, m_name)?;
         let e_e = joint(world, root, placed, e_name)?;
 
-        let mut target_pos = target_pos(world, roots, &placed.id, "contact", &c.target)?;
+        let sole_off = if c.limb.is_foot() { if matches!(c.limb, ragatta_core::ContactLimb::LeftFoot) { sole_l } else { sole_r } } else { 0.0 };
+        let [u_pos, m_pos, e_pos] = [u_e, m_e, e_e].map(|e| global(world, e).w_axis.truncate());
+        let root_rot = global(world, root).to_scale_rotation_translation().1;
+        let default_pole = if c.limb.is_foot() { root_rot * Vec3::Z } else { root_rot * Vec3::NEG_Z };
+        let pole_at = c.pole_at.map(|at| super::performance::stands(world, root, placed).point(at.into()) - u_pos);
+        let pole_dir = c.pole.map(Vec3::from).or(pole_at).unwrap_or(default_pole);
+        let w = c.weight.clamp(0.0, 1.0);
+
+        let Some(target) = &c.target else {
+            let held = super::grip::rigid(global(world, e_e));
+            // In the space of the parent, so that a scale that is not uniform does not move the hand or foot.
+            let inv = world.get::<ChildOf>(u_e).map_or(Mat4::IDENTITY, |p| global(world, p.parent()).inverse());
+            let [upper, mid, end] = [u_pos, m_pos, e_pos].map(|p| inv.transform_point3(p));
+            let swing = swing(mid - upper, end - upper, inv.transform_vector3(pole_dir), w);
+            if let (Some(delta), Some(mut t)) = (swing, world.get_mut::<Transform>(u_e)) {
+                t.rotation = (delta * t.rotation).normalize();
+                // The hand or foot keeps its turn too.
+                super::grip::put(world, e_e, held, false);
+            }
+            solved.push((c.limb, e_e, e_pos - Vec3::Y * sole_off, sole_off, false, swing.is_none()));
+            continue;
+        };
+        let mut target_pos = target_pos(world, roots, &placed.id, "contact", target)?;
         if let Some(fy) = c.floor_y
             && c.limb.is_foot()
         {
             target_pos.y = fy;
         }
-        let sole_off = if c.limb.is_foot() { if matches!(c.limb, ragatta_core::ContactLimb::LeftFoot) { sole_l } else { sole_r } } else { 0.0 };
         let joint_target = target_pos + Vec3::Y * sole_off;
 
-        let u_pos = global(world, u_e).w_axis.truncate();
-        let m_pos = global(world, m_e).w_axis.truncate();
-        let e_pos = global(world, e_e).w_axis.truncate();
-        let root_rot = global(world, root).to_scale_rotation_translation().1;
-        let default_pole = if c.limb.is_foot() { root_rot * Vec3::Z } else { root_rot * Vec3::NEG_Z };
-        let pole_dir = c.pole.map(Vec3::from).unwrap_or(default_pole);
-
         let (upper_delta, mid_delta, clamped, degenerate) = solve_two_bone_ik(u_pos, m_pos, e_pos, joint_target, pole_dir);
-        let w = c.weight.clamp(0.0, 1.0);
         if !degenerate && w > 0.0 {
-            let u_parent_inv = world.get::<ChildOf>(u_e).map_or(Quat::IDENTITY, |ch| global(world, ch.parent()).to_scale_rotation_translation().1.inverse());
-            let u_delta_local = (u_parent_inv * Quat::IDENTITY.slerp(upper_delta, w) * u_parent_inv.inverse()).normalize();
-            if let Some(mut t) = world.get_mut::<Transform>(u_e) {
-                t.rotation = (u_delta_local * t.rotation).normalize();
-            }
-            let m_parent_inv = world.get::<ChildOf>(m_e).map_or(Quat::IDENTITY, |ch| global(world, ch.parent()).to_scale_rotation_translation().1.inverse());
-            let m_delta_local = (m_parent_inv * Quat::IDENTITY.slerp(mid_delta, w) * m_parent_inv.inverse()).normalize();
-            if let Some(mut t) = world.get_mut::<Transform>(m_e) {
-                t.rotation = (m_delta_local * t.rotation).normalize();
-            }
+            turn_by(world, u_e, Quat::IDENTITY.slerp(upper_delta, w));
+            turn_by(world, m_e, Quat::IDENTITY.slerp(mid_delta, w));
         }
         solved.push((c.limb, e_e, target_pos, sole_off, clamped, degenerate));
     }
@@ -417,7 +440,7 @@ pub(super) fn follow(
     for id in &ids {
         let (root, placed) = &roots[id];
         let p = &placed.placement;
-        let targets = p.look_at.iter().map(|l| &l.target).chain(p.aim_at.iter().map(|a| &a.target)).chain(p.contacts.iter().map(|c| &c.target));
+        let targets = p.look_at.iter().map(|l| &l.target).chain(p.aim_at.iter().map(|a| &a.target)).chain(p.contacts.iter().filter_map(|c| c.target.as_ref()));
         if again.contains(id) || targets.filter_map(RigTarget::bone).any(|(target, _)| turned.contains(target)) {
             solve_again(world, &roots, *root, placed, kept)?;
             moved.insert(id.clone());
@@ -553,6 +576,53 @@ mod tests {
         };
         assert!(look(1.0).dot(Vec3::Z) > 0.9999, "the posed head is turned back to the target: {}", look(1.0));
         assert!(look(0.0).dot(Vec3::X) > 0.9999, "weight 0 keeps the posed head: {}", look(0.0));
+    }
+
+    /// An elbow that swings to a place, on an actor that is turned, moved and larger.
+    #[test]
+    fn an_elbow_swings_without_its_hand_unless_the_arm_is_straight() {
+        let swing = |elbow: Vec3| {
+            let mut world = World::new();
+            let p = placement("a", serde_json::json!({ "contacts": [{ "limb": "leftHand", "poleAt": [0.0, 3.0, 5.0] }] }));
+            let at = Transform::from_xyz(4.0, 1.0, 0.0).with_rotation(Quat::from_rotation_y(1.0)).with_scale(Vec3::splat(2.0));
+            let root = world.spawn((at, placed("a", p, &[]))).id();
+            let upper = world.spawn((Name::new("upper_arm.L"), Transform::from_xyz(0.0, 1.0, 0.0), ChildOf(root))).id();
+            let mid = world.spawn((Name::new("forearm.L"), Transform::from_translation(elbow), ChildOf(upper))).id();
+            let hand = world.spawn((Name::new("hand.L"), Transform::from_translation(Vec3::X - elbow), ChildOf(mid))).id();
+            world.flush();
+            let before = global(&world, hand);
+            apply(&mut world).unwrap();
+            assert!(global(&world, hand).abs_diff_eq(before, 1e-5), "the hand keeps its place and its turn");
+            let solved = world.get::<SolvedContacts>(root).unwrap().0[0].clone();
+            (at.to_matrix().inverse().transform_point3(pos(&world, mid)) - Vec3::Y, solved.degenerate)
+        };
+        // The shoulder is 2 m above the place of the actor, so a place at 3 m and 5 m ahead is 1 m up and 5 m ahead of it.
+        let (elbow, degenerate) = swing(Vec3::new(0.5, -0.3, 0.0));
+        let want = Vec3::new(0.5, 0.0, 0.0) + Vec3::new(0.0, 1.0, 5.0).normalize() * 0.3;
+        assert!((elbow - want).length() < 1e-4 && !degenerate, "{elbow} vs {want}");
+        let (elbow, degenerate) = swing(Vec3::new(0.5, 0.0, 0.0));
+        assert!((elbow - Vec3::new(0.5, 0.0, 0.0)).length() < 1e-5 && degenerate, "a straight arm has no side: {elbow}");
+    }
+
+    #[test]
+    fn an_elbow_swings_without_its_hand_on_a_stretched_actor() {
+        for weight in [0.5, 1.0] {
+            let mut world = World::new();
+            let p = placement("a", serde_json::json!({ "contacts": [{ "limb": "leftHand", "pole": [0, 0, 1], "weight": weight }] }));
+            let root = world.spawn((Transform::from_scale(Vec3::new(2.0, 1.0, 1.0)), placed("a", p, &[]))).id();
+            let upper = world.spawn((Name::new("upper_arm.L"), Transform::default(), ChildOf(root))).id();
+            let mid = world.spawn((Name::new("forearm.L"), Transform::from_xyz(0.5, 0.0, 0.5), ChildOf(upper))).id();
+            let hand = world.spawn((Name::new("hand.L"), Transform::from_xyz(0.5, 1.0, -0.5), ChildOf(mid))).id();
+            world.flush();
+            let (elbow, before) = (pos(&world, mid), pos(&world, hand));
+            apply(&mut world).unwrap();
+            assert!((pos(&world, hand) - before).length() < 1e-5, "weight {weight}: {} vs {before}", pos(&world, hand));
+            assert!((pos(&world, mid) - elbow).length() > 0.05);
+            if weight == 1.0 {
+                let side = pos(&world, mid).reject_from(before).normalize();
+                assert!(side.dot(Vec3::Z) > 0.999, "{side}");
+            }
+        }
     }
 
     #[test]

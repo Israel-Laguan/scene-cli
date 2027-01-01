@@ -98,9 +98,15 @@ impl ContactLimb {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ContactConstraint {
     pub limb: ContactLimb,
-    pub target: RigTarget,
+    /// Where the hand or foot goes. Without it, it stays where the pose has it, and only the elbow or knee moves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<RigTarget>,
+    /// Direction in the world to which the elbow or knee bends.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pole: Option<Vec3Arr>,
+    /// Place to which the elbow or knee points, instead of `pole`. In metres from the position of the placement, along its own axes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pole_at: Option<Vec3Arr>,
     #[serde(default = "one")]
     pub weight: f32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -125,7 +131,21 @@ impl ContactConstraint {
         self.start_frame.is_some() || self.end_frame.is_some()
     }
 
-    pub(crate) fn validate_range(&self) -> Result<(), String> {
+    pub(crate) fn validate(&self) -> Result<(), String> {
+        if self.pole.is_some() && self.pole_at.is_some() {
+            return Err("a contact takes either pole or poleAt".into());
+        }
+        if !self.pole.iter().chain(&self.pole_at).flatten().all(|v| v.is_finite()) {
+            return Err("contact pole and poleAt must be finite".into());
+        }
+        if self.target.is_none() {
+            if self.pole.is_none() && self.pole_at.is_none() {
+                return Err("a contact needs a target, a pole or a poleAt".into());
+            }
+            if self.floor_y.is_some() {
+                return Err("a contact with floorY needs a target".into());
+            }
+        }
         let fade = self.fade_frames;
         if let (Some(start), Some(end)) = (self.start_frame, self.end_frame) {
             if start > end {
@@ -330,7 +350,7 @@ pub fn order<'a>(placements: impl IntoIterator<Item = &'a Placement>) -> Result<
             .iter()
             .map(|l| &l.target)
             .chain(p.aim_at.iter().map(|a| &a.target))
-            .chain(p.contacts.iter().filter(|c| !c.has_range()).map(|c| &c.target));
+            .chain(p.contacts.iter().filter(|c| !c.has_range()).filter_map(|c| c.target.as_ref()));
         for (target, _) in targets.filter_map(RigTarget::bone) {
             if all.contains_key(target) {
                 needs.get_mut(id).expect("every id").insert(target);
@@ -436,8 +456,8 @@ fn check(placements: &BTreeMap<&str, Placement>, library: &BTreeMap<AssetId, Ass
             target(p, &a.target, "aimAt")?;
         }
         for contact in &p.contacts {
-            target(p, &contact.target, "contact")?;
-            contact.validate_range().map_err(|e| format!("placement `{}`{at}: {e}", p.id))?;
+            contact.target.iter().try_for_each(|t| target(p, t, "contact"))?;
+            contact.validate().map_err(|e| format!("placement `{}`{at}: {e}", p.id))?;
         }
     }
     order(placements.values()).map(drop).map_err(|e| format!("{e}{at}"))

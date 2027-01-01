@@ -186,7 +186,7 @@ pub(super) fn in_metres(m: Mat4, scale: f32) -> Mat4 {
     Mat4::from_rotation_translation(turn, at * scale)
 }
 
-fn rigid(m: Mat4) -> Pose {
+pub(super) fn rigid(m: Mat4) -> Pose {
     let (_, turn, at) = m.to_scale_rotation_translation();
     Pose { at, turn: turn.normalize() }
 }
@@ -272,7 +272,7 @@ pub(super) fn reach(world: &mut World, roots: &HashMap<String, (Entity, Placed)>
 }
 
 /// Turns a joint to a place in the scene, and moves it there too if `at`.
-fn put(world: &mut World, e: Entity, to: Pose, at: bool) {
+pub(super) fn put(world: &mut World, e: Entity, to: Pose, at: bool) {
     let above = parent(world, e).map_or(Mat4::IDENTITY, |p| global(world, p));
     if let Some(mut t) = world.get_mut::<Transform>(e) {
         t.rotation = (rigid(above).turn.inverse() * to.turn).normalize();

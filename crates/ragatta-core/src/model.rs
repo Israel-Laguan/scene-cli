@@ -783,11 +783,14 @@ impl AppState {
     pub fn effective_placements(&self) -> Vec<Placement> {
         let Some(scene) = self.active_scene() else { return Vec::new() };
         let anchor = self.active_cut().map(|c| c.anchor(self.active_anchor));
+        // An anchor is the first or the last frame of its cut.
+        let frame = self.active_cut().map(|c| if self.active_anchor == CutAnchorMode::Start { 0 } else { c.duration_frames.max(1) - 1 });
         scene
             .placements
             .values()
             .map(|p| {
                 let mut p = self.overridden(scene, p, anchor.and_then(|a| a.placements.get(&p.id)));
+                crate::rig::hold(&mut p.contacts, frame);
                 if let Some(g) = p.group.as_ref().and_then(|g| scene.groups.get(g)) {
                     p.transform = g.transform.compose(&p.transform);
                     p.visible &= g.visible;

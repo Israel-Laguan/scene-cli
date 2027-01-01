@@ -345,13 +345,14 @@ impl KnownBeat {
                     return Err(format!("beat `{id}`: placementId and clipId must not be empty, and startSec finite"));
                 }
             }
-            KnownBeat::Pose { placement_id, pose_or_anim, start_sec, fade_frames, .. } => {
+            KnownBeat::Pose { placement_id, pose_or_anim, start_sec, fade_frames, contacts, .. } => {
                 if placement_id.is_empty() || pose_or_anim.is_empty() || !start_sec.is_finite() {
                     return Err(format!("beat `{id}`: placementId and poseOrAnim must not be empty, and startSec finite"));
                 }
                 if *fade_frames > end - start {
                     return Err(format!("beat `{id}`: it ends before its fade of {fade_frames} frames does"));
                 }
+                contacts.iter().flatten().try_for_each(|c| c.validate_range()).map_err(|e| format!("beat `{id}`: {e}"))?;
             }
         }
         Ok(())

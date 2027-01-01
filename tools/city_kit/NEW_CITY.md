@@ -34,6 +34,6 @@ Shared with the first kit: metro track, train, station frame, robotaxi, utility 
 
 Before modelling: photo references, then every piece against Horrd's catalogue, then a grey blockout, as with the first kit.
 
-## Open
+## Decided
 
-- The scene in `target/usd_city_stage` is made of the first kit but stands at Mercado Central in the west. It fits better at Terminal Vieja Las Flores. The lore describes Mercado Central with a front of glass and steel, so it would be built again with this kit.
+- The scene in `target/usd_city_stage`, made of the first kit, moved to Terminal Vieja Las Flores on the map. Mercado Central will be built again with this kit, with a front of glass and steel, as the lore says.

@@ -972,10 +972,10 @@ def metro_access():
     return p
 
 
-def metro_name():
+def metro_name(kind='name'):
     """A name board of 9 x 1 m. Its back is the wall line."""
     p = Shape()
-    p.box((-4.5, 4.5), (-.16, -.04), (.03, .97), 'name')
+    p.box((-4.5, 4.5), (-.16, -.04), (.03, .97), kind)
     for x in (-3.5, 0, 3.5):
         p.box((x-.05, x+.05), (-.04, 0), (.1, .9), 'iron')
     return p
@@ -994,7 +994,7 @@ EXTRAS = {name: (26+i, make) for i, (name, make) in enumerate((
     ('ficus', ficus), ('robotaxi', robotaxi), ('mototaxi', mototaxi),
     ('metro-platform', metro_platform), ('metro-platform-side', metro_platform_side), ('metro-platform-end', metro_platform_end),
     ('metro-access', metro_access), ('metro-name', metro_name), ('metro-totem', metro_totem),
-    ('metro-platform-roof', metro_platform_roof)))}
+    ('metro-platform-roof', metro_platform_roof), ('metro-name-vieja', lambda: metro_name('name_vieja'))))}
 MAKE = dict(zip([name for name, *_ in blockout.PIECES], (
     road_straight, road_crossing, road_junction, sidewalk, sidewalk_corner, plaza_energy, shop_open, shop_shutter, shop_grille, street_door, corner_ground,
     wall_window, wall_balcony, wall_side, corner_upper, roof, parapet, parapet_corner, rebar_column, water_tank, market_stall, market_counter, market_roof, sign, roof_corner)))

@@ -7,8 +7,8 @@ From the repository root, after assets.py:
     day.usda     city.usda with sun, sky and cameras
     night.usda   city.usda with street lamps, shop light, the moon and the same cameras
 
-The plan, from content/lore/city_map_layout.md of las_flores_city: Avenida de las Naciones runs north to south with the raised
-metro (Linea 1) over its middle. Mercado Central is next to it, with Calle del Mercado, free of cars, and a square in front.
+This is Vieja Las Flores, the old town in the east of the map in tools/las_flores_map. An avenue runs north to south with the raised
+metro over its middle, and Linea 1 ends here. The street market is next to it, with a street free of cars and a square in front.
 Houses climb the first hill in the north. X is east, Z is south, and everything stands on the 3 m grid of the kit.
 """
 from collections import Counter
@@ -168,7 +168,7 @@ def sidewalks(city, x0, z0, nx, nz, trees=.25):
 
 
 def market(city, x0, z0, nx, nz):
-    """Mercado Central: a hall of steel bays over rows of tiled counters."""
+    """The market of the old town: a hall of steel bays over rows of tiled counters."""
     rng = city.rng
     for i in range(nx):
         for j in range(nz):
@@ -220,7 +220,7 @@ def terrace(x, z):
 
 
 def station(city, x):
-    """Mercado Central of Linea 1: four pieces of platform over the avenue, between the market and its square."""
+    """Terminal Vieja Las Flores of Linea 1: four pieces of platform over the avenue, between the market and its square."""
     first, last = STATION[0]-6, STATION[-1]+6
     middle = (first+last)/2
     for z in STATION:
@@ -239,7 +239,7 @@ def station(city, x):
                 city.put('metro-platform-side', x, 0, z+6, way)
     city.shops += [(x-10, 11.6, west), (x+10, 11.6, east)]
     for s, turn in ((-1, WEST), (1, EAST)):
-        city.put('metro-name', x+s*5.56, 8.15, middle, turn)
+        city.put('metro-name-vieja', x+s*5.56, 8.15, middle, turn)
     city.put('metro-totem', x-10.1, UP, west-20.6, SOUTH)
     city.put('metro-totem', x+10.1, UP, east+20.6, SOUTH)
     for k in range(4):
@@ -336,7 +336,7 @@ def make(known):
                 square(city, x, z, nx, nz)
             else:
                 buildings(city, x, z, nx, nz, signs=abs(i-1)+abs(j-2.5) < 1.6)
-    # Roads. Between the market and its square there are no cars: Calle del Mercado.
+    # Roads. Between the market and its square there are no cars.
     for j, z in enumerate(across):
         for i, x in enumerate(blocks_x):
             quiet = (i, j) == (MARKET[0], MARKET[1]+1)
@@ -422,7 +422,7 @@ def write_city(city, end_x, end_z, out):
     stage = new_stage(out/'city.usda')
     root = Sdf.Path('/LasFlores')
     stage.SetDefaultPrim(UsdGeom.Xform.Define(stage, root).GetPrim())
-    stage.GetRootLayer().documentation = 'A proposed neighbourhood around Mercado Central. Made by tools/usd_city/city.py from the Las Flores street kit.'
+    stage.GetRootLayer().documentation = 'Vieja Las Flores around the last stop of Linea 1. Made by tools/usd_city/city.py from the Las Flores street kit.'
     UsdGeom.Scope.Define(stage, root.AppendChild('Looks'))
     ground(stage, root, end_x, end_z)
     kit = UsdGeom.PointInstancer.Define(stage, root.AppendChild('Kit'))

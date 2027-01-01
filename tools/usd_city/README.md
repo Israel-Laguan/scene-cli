@@ -1,6 +1,6 @@
 # A neighbourhood in USD
 
-A proposal for the blocks around Mercado Central in Las Flores, made of the [street kit](../city_kit) and drawn with [threers](https://crates.io/crates/threers). The plan follows `content/lore/city_map_layout.md` of las_flores_city: Avenida de las Naciones with the raised metro and its station Mercado Central, the market with Calle del Mercado and its square, and houses on the first hill.
+Vieja Las Flores around the last stop of Línea 1, made of the [street kit](../city_kit) and drawn with [threers](https://crates.io/crates/threers). An avenue with the raised metro and Terminal Vieja Las Flores, the market with its square, and houses on the first hill. [The map](../las_flores_map/README.md) says where it lies. New Las Flores gets [a kit of its own](../city_kit/NEW_CITY.md) and shares the train.
 
 ## The stage
 
@@ -23,7 +23,7 @@ python tools/city_kit/detail.py target/city_kit_final
 ```
 
 ```bash
-python tools/city_kit/detail.py target/city_kit_final/extras metro-track metro-train street-lamp utility-pole ficus robotaxi mototaxi metro-platform metro-platform-side metro-platform-end metro-access metro-name metro-totem metro-platform-roof
+python tools/city_kit/detail.py target/city_kit_final/extras metro-track metro-train street-lamp utility-pole ficus robotaxi mototaxi metro-platform metro-platform-side metro-platform-end metro-access metro-name metro-totem metro-platform-roof metro-name-vieja
 ```
 
 ```bash

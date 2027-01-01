@@ -39,7 +39,7 @@ The river goes through the Agricultural Valley, Old Las Flores and the port area
 - River with its tributary or dam lakes, delta, coast with the bay and beaches, port piers, runway.
 - Roads: the arteries of `city_overview.md` and `city_map_layout.md`, the Circunvalación as a closed ring around the centre, and roads to the outer places. The three metro lines with their stations.
 - Ground types as a raster or polygons: ocean, beach, river, swamp, forest, farmland, scrub, desert, rock, snow, urban.
-- `scenes`: places where we have or want 3D scenes. We have one: `target/usd_city_stage`, 186 x 186 m, with its north-west corner at the scene origin, axes as here, Mercado Central at scene (66, 0, 93) and a hill with houses north of it. Put its origin so that it lies on Avenida de las Naciones, and orient nothing: north is north in both. Suggest about eight more, one for each kind of ground and district, each with a place, a size in metres and one sentence on why.
+- `scenes`: places where we have or want 3D scenes. We have one: `target/usd_city_stage`, 186 x 186 m, with its north-west corner at the scene origin, axes as here, a market at scene (66, 0, 93) and a hill with houses north of it. Orient nothing: north is north in both. Its place has changed, see "Change 1". Suggest about eight more, one for each kind of ground and district, each with a place, a size in metres and one sentence on why.
 
 ## Checks
 
@@ -54,3 +54,13 @@ The river goes through the Agricultural Valley, Old Las Flores and the port area
 ## The picture
 
 A clear, good-looking map at about 2400 px on the short side: soft relief shading from the north-west, the colours of each ground type, districts as light outlines, and a few styles of text. Names in Spanish as in the lore, title "Las Flores Ciudad Libre, 2077". All names must be readable: number the places in the centre and list them in a legend or an inset if they are too dense.
+
+## Change 1: the scene that exists moves to Vieja Las Flores
+
+From Israel, 1 January 2027. The worn street kit belongs to Vieja Las Flores, and the centre gets a second, futuristic kit (`tools/city_kit/NEW_CITY.md`). The train is the same in both.
+
+- The scene of `target/usd_city_stage` now stands in Vieja Las Flores, at Terminal Vieja Las Flores, the last stop of Línea 1. Its id becomes `terminal_vieja_las_flores`. Its market is the street market of the old town, not Mercado Central.
+- What the scene needs around it: the metro comes over an avenue that runs north-south at scene x = 93, and the station lies from scene z = 87 to z = 135. The track of the scene goes on for about 40 m past both its edges. A first hill with houses begins about 20 m north of the scene and rises to about 45 m above it within 150 m. Roads leave at scene z = 3, 39, 75, 147 and 183 to the east and west, and at x = 3, 45, 141 and 183 to the north and south. The ground of the scene is flat.
+- Keep Vieja Las Flores near the river, above the flood, and Puente Viejo as its own suggested scene without overlap.
+- Mercado Central stays where it is, as a suggested scene for the second kit: a market with a front of glass and steel. Its avenue and Línea 1 no longer need a hill or a tunnel there, so take those away unless something else needs them.
+- In `scenes`, add `kit`: `vieja` or `nueva` for scenes in town, and nothing for nature.

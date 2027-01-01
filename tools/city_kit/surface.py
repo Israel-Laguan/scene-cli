@@ -622,16 +622,21 @@ def written(text, wide, high, size):
     return np.asarray(image, float)/255
 
 
-def name_board(t):
-    """ESTACION MERCADO CENTRAL in white on the red of Linea 1, lit from inside."""
-    u, v = (t.s+4.5)/9, (t.z-.03)/.94
-    u = np.where(t.n[:, 1] < 0, u, 1-u)
-    text = ndimage.map_coordinates(written('ESTACIÓN MERCADO CENTRAL', 2304, 240, 138), [(1-v)*239, u*2303], order=1, mode='constant')
-    colour = mix(rgb('#8f2421')*(.9+.15*t.at('blotch')[:, None]), rgb('#e4e0d4'), np.maximum(text, smooth(abs(v-.5), .44, .45)))
-    front = abs(t.n[:, 1]) > .7
-    t.glow = colour*(front*(.55+.3*text))[:, None]
-    t.rough[:] = .35
-    return t.grime(colour, .3, .5)
+def name_board(name, worn=0):
+    """The name of a station in white on the red of Linea 1, lit from inside. A worn one has stains and a dead end."""
+    def make(t):
+        u, v = (t.s+4.5)/9, (t.z-.03)/.94
+        u = np.where(t.n[:, 1] < 0, u, 1-u)
+        text = ndimage.map_coordinates(written(name, 2304, 240, 138), [(1-v)*239, u*2303], order=1, mode='constant')
+        chip = worn*smooth(t.at('chip')+.15*(t.at('cloud', 1, .6)-.5), .88, .92)
+        colour = mix(rgb('#8f2421')*(.9+.15*t.at('blotch')[:, None]), rgb('#e4e0d4'), np.maximum(text, smooth(abs(v-.5), .44, .45)))
+        colour = mix(colour, rgb('#8b8a82'), chip)
+        colour = mix(colour, RUST, worn*.5*smooth(t.p('streak', t.s, t.z), .7, .95)*smooth(v, .2, 1))
+        front = abs(t.n[:, 1]) > .7
+        t.glow = colour*(front*(1-chip)*(.55+.3*text)*(1-worn*.8*smooth(u, .80, .84)))[:, None]
+        t.rough[:] = .35+.3*chip
+        return t.grime(colour, .3, .5)
+    return make
 
 
 def roundel(t):
@@ -645,4 +650,4 @@ def roundel(t):
     return colour
 
 
-KINDS.update(terrazzo=terrazzo, ribbed=ribbed, tube=tube, name=name_board, roundel=roundel, red=painted_steel('#8f2a27'))
+KINDS.update(terrazzo=terrazzo, ribbed=ribbed, tube=tube, name=name_board('ESTACIÓN MERCADO CENTRAL'), name_vieja=name_board('TERMINAL VIEJA LAS FLORES', 1), roundel=roundel, red=painted_steel('#8f2a27'))

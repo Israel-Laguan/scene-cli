@@ -29,6 +29,12 @@ pub struct PostProcess {
     /// Colour fringes at the edges, 0 to 0.05.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chromatic_aberration: Option<f32>,
+    /// Motion blur of a cut: how long the shutter is open, in degrees. 360 is a whole frame, 180 is usual in films and 0 is off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shutter_deg: Option<f32>,
+    /// How many moments of that time are drawn and averaged, 2 to 64 (default 16). Each one takes as long as a picture without blur.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shutter_samples: Option<u32>,
 }
 
 /// A finish with every value. 0 is off.
@@ -41,12 +47,35 @@ pub struct Finish {
     pub vignette: f32,
     pub vignette_smoothness: f32,
     pub chromatic_aberration: f32,
+    /// Left out if there is none, so that the prints of older takes stay.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shutter: Option<Shutter>,
+}
+
+/// The time that a picture shows.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Shutter {
+    pub deg: f32,
+    pub samples: u32,
+}
+
+impl Shutter {
+    /// The moments to draw for `frame` of a cut with `frames`, in frames from it. They lie evenly around the frame, and none is
+    /// outside of the cut, so the blur at its two ends is half as long.
+    pub fn moments(&self, frame: u32, frames: u32) -> Vec<f32> {
+        let half = self.deg / 720.;
+        let (from, to) = (if frame == 0 { 0. } else { -half }, if frame + 1 >= frames { 0. } else { half });
+        if from == to {
+            return vec![];
+        }
+        (0..self.samples).map(|i| from + (to - from) * (i as f32 + 0.5) / self.samples as f32).collect()
+    }
 }
 
 impl Finish {
     /// Whether it changes nothing in the picture.
     pub fn is_off(&self) -> bool {
-        [self.aperture_f_stops, self.bloom, self.vignette, self.chromatic_aberration] == [0.; 4]
+        [self.aperture_f_stops, self.bloom, self.vignette, self.chromatic_aberration] == [0.; 4] && self.shutter.is_none()
     }
 }
 
@@ -54,7 +83,7 @@ const PRESETS: [&str; 5] = ["none", "portrait", "cinematic", "action", "stylized
 
 fn preset(name: &str) -> Option<Finish> {
     let of = |aperture_f_stops, bloom, vignette, vignette_smoothness, chromatic_aberration| {
-        Some(Finish { aperture_f_stops, focus_m: None, bloom, vignette, vignette_smoothness, chromatic_aberration })
+        Some(Finish { aperture_f_stops, focus_m: None, bloom, vignette, vignette_smoothness, chromatic_aberration, shutter: None })
     };
     match name {
         "none" => of(0., 0., 0., 0.6, 0.),
@@ -90,6 +119,13 @@ impl PostProcess {
             return Err("postProcess: focusM must be from 0.05 to 500".into());
         }
         out.focus_m = self.focus_m;
+        let mut deg = 0.;
+        within("shutterDeg", self.shutter_deg, 0., 360., &mut deg)?;
+        let samples = self.shutter_samples.unwrap_or(16);
+        if !(2..=64).contains(&samples) {
+            return Err("postProcess: shutterSamples must be from 2 to 64".into());
+        }
+        out.shutter = (deg > 0.).then_some(Shutter { deg, samples });
         Ok(out)
     }
 }
@@ -143,6 +179,8 @@ mod tests {
             (serde_json::json!({"apertureFStops": 0.1}), "apertureFStops"),
             (serde_json::json!({"bloom": 2}), "bloom"),
             (serde_json::json!({"focusM": 0}), "focusM"),
+            (serde_json::json!({"shutterDeg": 400}), "shutterDeg"),
+            (serde_json::json!({"shutterDeg": 180, "shutterSamples": 1}), "shutterSamples"),
         ] {
             assert!(read(bad).unwrap_err().contains(why));
         }

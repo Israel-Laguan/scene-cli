@@ -176,8 +176,14 @@ If `render_sequence` stops, the frames before stay whole and recorded, and a lat
 | `apertureFStops` | Depth of field, from 0.5. Smaller blurs more, and 0 is off |
 | `focusM` | Metres to what is sharp. The target of the camera if omitted |
 | `bloom`, `vignette`, `vignetteSmoothness`, `chromaticAberration` | Glow, darker corners and how soft they are, and colour fringes up to 0.05 |
+| `shutterDeg` | Motion blur: how long the shutter is open. 180 is usual in films, 360 is a whole frame and 0 (default) is off |
+| `shutterSamples` | How many moments of that time are averaged, 2 to 64 (default 16) |
 
-A cut with `{"preset": "none"}` has no finish, whatever the scene has. Depth and semantic pictures never have one. There is no motion blur, because every picture is drawn from one moment.
+A cut with `{"preset": "none"}` has no finish, whatever the scene has. Depth and semantic pictures never have one.
+
+**Motion blur** is only in the `pbr` pictures of a cut, and no preset turns it on. Everything that moves evenly is blurred: actors, faces, cameras, lights, shadows and particles. Something that switches at a frame does not show both sides. Only a step or the start of a new round inside a model's or shared clip, in the keys of a pose, or of a repeated object clip can. The blur lies around the frame, so it fits the sharp `cel`, `depth` and `mask` pictures. At the first and last frame it is half as long.
+
+Each moment takes as long as a whole picture, so 16 of them take about 16 times as long. Moments in a row that are the same are drawn once. A clip that plays counts as a change, also if nothing moves. If a fast edge shows steps, use more samples. Use fewer, or none, for a preview.
 
 **A sheen** is a rim light and soft scatter on one material. Set `<slot>:sheen` in `material_overrides`, for example `{"skin:sheen": "studio_matte"}`. The others are `warm_sss`, `rim_hero` and `none`. It goes on top of a colour or texture of the slot. The live view of other programs does not show it.
 

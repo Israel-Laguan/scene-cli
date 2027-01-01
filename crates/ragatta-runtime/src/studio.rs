@@ -36,6 +36,7 @@ mod effects;
 mod files;
 mod gltf_apply;
 mod grip;
+mod motion;
 pub use effects::apply_effects;
 mod particles;
 mod performance;
@@ -173,7 +174,12 @@ impl Studio {
 
     /// Deterministic capture, written to `req.out_path`. CelOutline is composed from three renders of the same frame.
     pub fn seek_and_settle(&mut self, state: &AppState, req: &CaptureRequest) -> Result<CaptureResult, RuntimeError> {
-        let png = if req.pass == RenderPassMode::CelOutline { self.render_cel(state, req)? } else { self.render(state, req)? };
+        let png = match req.pass {
+            RenderPassMode::CelOutline => self.render_cel(state, req)?,
+            // The other passes stay sharp: their colours are data, and cel draws its lines from them.
+            RenderPassMode::PbrLit if !state.moments.is_empty() => self.render_moments(state, req)?,
+            _ => self.render(state, req)?,
+        };
         if let Some(dir) = req.out_path.parent().filter(|d| !d.as_os_str().is_empty()) {
             std::fs::create_dir_all(dir)?;
         }

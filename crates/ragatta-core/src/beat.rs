@@ -359,10 +359,10 @@ impl KnownBeat {
     }
 
     /// Applies the beat to the interpolated frame state. Does nothing outside its frame range, or when it names a light or
-    /// placement the scene does not have (a beat can outlive the thing it targets).
+    /// placement the scene does not have (a beat can outlive the thing it targets). `part` is how much later than the frame it is.
     pub fn apply(
         &self,
-        frame: u32,
+        (frame, part): (u32, f32),
         fps: f32,
         seed: u64,
         camera: &mut CameraDef,
@@ -373,11 +373,11 @@ impl KnownBeat {
         if frame < start || frame > end {
             return;
         }
-        let local = frame - start;
+        let local = ((frame - start) as f32 + part).clamp(0.0, (end - start) as f32);
         match self {
             KnownBeat::Light { light_id, intensity, color_hex, .. } => {
                 let Some(light) = lights.get_mut(light_id) else { return };
-                let t = if end == start { 0.0 } else { local as f32 / (end - start) as f32 };
+                let t = if end == start { 0.0 } else { local / (end - start) as f32 };
                 if let Some([a, b]) = intensity {
                     light.intensity = lerp(*a, *b, t);
                 }
@@ -386,7 +386,7 @@ impl KnownBeat {
                 }
             }
             KnownBeat::CameraShake { id, amplitude_m, amplitude_roll_deg, frequency_hz, .. } => {
-                let x = frame as f32 / fps * frequency_hz;
+                let x = (frame as f32 + part) / fps * frequency_hz;
                 if !x.is_finite() {
                     return;
                 }
@@ -412,10 +412,10 @@ impl KnownBeat {
 
     /// Adds the particles of a `particles` beat live at `frame` (none outside its range or for other kinds).
     pub fn emit(&self, frame: u32, fps: f32, seed: u64, out: &mut Vec<Particle>) {
-        self.emit_limited(frame, fps, seed, out, usize::MAX);
+        self.emit_limited((frame, 0.0), fps, seed, out, usize::MAX);
     }
 
-    pub(crate) fn emit_limited(&self, frame: u32, fps: f32, seed: u64, out: &mut Vec<Particle>, limit: usize) {
+    pub(crate) fn emit_limited(&self, (frame, part): (u32, f32), fps: f32, seed: u64, out: &mut Vec<Particle>, limit: usize) {
         let KnownBeat::Particles { id, origin, rate_per_sec, lifetime_sec, speed_m_s, gravity_m_s2, size_m, color_hex, .. } = self else { return };
         let (start, end) = self.range();
         let Some(color) = hex_rgb(color_hex).filter(|_| (start..=end).contains(&frame)) else { return };
@@ -428,7 +428,7 @@ impl KnownBeat {
             size_m: *size_m,
             color,
         };
-        e.sample_limited(seed, id, (frame - start) as f32 / fps, (end - start) as f32 / fps, out, limit);
+        e.sample_limited(seed, id, ((frame - start) as f32 + part).max(0.0) / fps, (end - start) as f32 / fps, out, limit);
     }
 }
 

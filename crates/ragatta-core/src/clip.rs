@@ -99,27 +99,43 @@ impl ObjectClip {
 
     /// Moves `p` to where the clip has it. `start_sec` is a time in the clip, and only what comes after it is faster or slower.
     pub fn pose(&self, start_sec: f32, elapsed_sec: f32, p: &mut Placement) {
-        let sec = start_sec + elapsed_sec * self.speed;
-        let sec = if self.repeat { sec.rem_euclid(self.duration_sec) } else { sec.clamp(0.0, self.duration_sec) };
+        self.pose_near(start_sec, (elapsed_sec, elapsed_sec), p);
+    }
+
+    /// `pose` for a moment of a picture with motion blur. Tracks with steps take the time of the frame, which is the second one, so
+    /// that the picture does not show both sides of a step.
+    fn pose_near(&self, start_sec: f32, (moment, frame): (f32, f32), p: &mut Placement) {
+        let time = |how| {
+            let sec = start_sec + if how == Between::Step { frame } else { moment } * self.speed;
+            if self.repeat { sec.rem_euclid(self.duration_sec) } else { sec.clamp(0.0, self.duration_sec) }
+        };
         let t = &mut p.transform;
-        if let Some(pos) = self.pos.as_ref().and_then(|k| k.at(sec, Vec3::from_array)) {
+        if let Some(pos) = self.pos.as_ref().and_then(|k| k.at(time(k.interpolation), Vec3::from_array)) {
             t.pos = pos.to_array();
         }
-        if let Some(q) = self.rot.as_ref().and_then(|k| k.at(sec, |q| Quat::from_array(q).normalize())) {
+        if let Some(q) = self.rot.as_ref().and_then(|k| k.at(time(k.interpolation), |q| Quat::from_array(q).normalize())) {
             t.rot = rot_near(q.normalize().to_euler(EulerRot::XYZ).into(), t.rot);
         }
-        if let Some(size) = self.scale.as_ref().and_then(|k| k.at(sec, Vec3::from_array)) {
+        if let Some(size) = self.scale.as_ref().and_then(|k| k.at(time(k.interpolation), Vec3::from_array)) {
             t.scale = size.to_array();
         }
     }
 }
 
 /// Plays an active `object_clip` beat. Does nothing for other beats, or when the clip or the placement is missing.
-pub(crate) fn play(clips: &BTreeMap<String, ObjectClip>, beat: &KnownBeat, frame: u32, fps: f32, placements: &mut BTreeMap<PlacementId, Placement>) {
+pub(crate) fn play(
+    clips: &BTreeMap<String, ObjectClip>,
+    beat: &KnownBeat,
+    (frame, part): (u32, f32),
+    fps: f32,
+    placements: &mut BTreeMap<PlacementId, Placement>,
+) {
     let KnownBeat::ObjectClip { start_frame, end_frame, placement_id, clip_id, start_sec, .. } = beat else { return };
     if (*start_frame..=*end_frame).contains(&frame)
         && let (Some(clip), Some(p)) = (clips.get(clip_id), placements.get_mut(placement_id))
     {
-        clip.pose(*start_sec, (frame - start_frame) as f32 / fps, p);
+        let local = (frame - start_frame) as f32;
+        let moment = (local + part).clamp(0.0, (end_frame - start_frame) as f32);
+        clip.pose_near(*start_sec, (moment / fps, local / fps), p);
     }
 }

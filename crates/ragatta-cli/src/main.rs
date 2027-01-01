@@ -300,6 +300,10 @@ fn prepare(a: PhotoArgs) -> Result<(AppState, CaptureRequest, u32), String> {
     camera.target = target.unwrap_or(camera.target);
     camera.focal_length_mm = focal.unwrap_or(camera.focal_length_mm);
     camera.roll_deg = roll.unwrap_or(camera.roll_deg);
+    if camera != state.active_camera {
+        // The moments of the cut have its own camera.
+        state.moments.clear();
+    }
     apply(&mut state, Diff::SetActiveCamera { camera })?;
     let pass = match pass {
         Some(p) => serde_json::from_value::<RenderPassMode>(serde_json::Value::String(p)).map_err(|e| format!("--pass: {e}"))?,

@@ -729,6 +729,9 @@ pub struct AppState {
     /// Particles live at the rendered frame; filled by `state_at` from `particles` beats, never saved.
     #[serde(skip)]
     pub particles: Vec<crate::particles::Particle>,
+    /// The moments whose average is the picture, if the cut has motion blur. Filled by `state_at`, never saved.
+    #[serde(skip)]
+    pub moments: Vec<AppState>,
     /// The active scene already contains character defaults sampled by `state_at`.
     #[serde(skip)]
     pub sampled_scene: bool,
@@ -796,7 +799,7 @@ impl AppState {
             .values()
             .map(|p| {
                 let mut p = self.overridden(scene, p, anchor.and_then(|a| a.placements.get(&p.id)));
-                crate::rig::hold(&mut p.contacts, frame);
+                crate::rig::hold(&mut p.contacts, frame.map(|f| (f, 0.0)));
                 if let Some(g) = p.group.as_ref().and_then(|g| scene.groups.get(g)) {
                     p.transform = g.transform.compose(&p.transform);
                     p.visible &= g.visible;

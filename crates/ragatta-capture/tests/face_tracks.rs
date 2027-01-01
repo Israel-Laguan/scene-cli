@@ -53,8 +53,18 @@ fn names_become_channels_and_need_no_skeleton() {
 #[test]
 fn meshes_with_the_same_shapes_are_one_face() {
     let clip = face(json!(["jawOpen", "Wink"]), "LINEAR", &[0., 1.], &[&[0., 0.2, 1., 0.], &[0., 0., 1., 0.4]]).unwrap();
-    assert_eq!(clip.face_tracks, [("JawOpen".into(), vec![0., 1.]), ("Wink".into(), vec![0.2, 0.4])].into());
-    assert_eq!(clip.sample_face(0.25)["JawOpen"], 0.25);
+    assert_eq!(clip.face_tracks, [("JawOpen".into(), vec![0., 0.3333, 1.]), ("Wink".into(), vec![0.2, 0.1333, 0.4])].into());
+    // The larger one counts at every moment, also where one overtakes the other.
+    for (t, wink) in [(0.25, 0.15), (0.3333, 0.1333), (0.5, 0.2)] {
+        assert!((clip.sample_face(t)["Wink"] - wink).abs() < 1e-3 && (clip.sample_face(t)["JawOpen"] - t).abs() < 1e-3, "{t}");
+    }
+    // 1 - s^2(3 - 2s) against s^2(3 - 2s), which meet in the middle.
+    let both: &[&[f32]] = &[&[0., 0., 0., 0., 1., 0.], &[0., 1., 0., 0., 0., 0.]];
+    let smooth = face(json!(["jawOpen"]), "CUBICSPLINE", &[0., 1.], both).unwrap();
+    for s in [0.1f32, 0.25, 0.45, 0.5, 0.55, 0.9] {
+        let up = s * s * (3. - 2. * s);
+        assert!((smooth.sample_face(s)["JawOpen"] - up.max(1. - up)).abs() < 3e-3, "{s}");
+    }
 }
 
 #[test]
@@ -67,6 +77,9 @@ fn jumps_stay_sharp_and_curves_are_followed() {
         assert!((smooth.sample_face(s)["JawOpen"] - s * s * (3. - 2. * s)).abs() < 3e-3, "{s}");
     }
     assert!(face(json!(["jawOpen"]), "LINEAR", &[0., 1.], &[&[0., 1., 1.]]).unwrap_err().contains("number of values"));
+    // A shape without a name is left out, and the others keep their weights.
+    let some = face(json!([" ", "jawOpen"]), "LINEAR", &[0., 1.], &[&[0.9, 0., 0.9, 1.]]).unwrap();
+    assert_eq!(some.face_tracks, [("JawOpen".into(), vec![0., 1.])].into());
     // By its place in the file alone, a shape could be anything on another model.
     assert!(face(Value::Null, "LINEAR", &[0., 1.], &[&[0., 1.]]).unwrap().face_tracks.is_empty());
 }

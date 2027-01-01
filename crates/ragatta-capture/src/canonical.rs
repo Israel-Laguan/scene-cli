@@ -550,7 +550,7 @@ pub fn import_canonical_clip(
 
     let mut times_set = BTreeSet::<u32>::new();
     let mut channels_data = Vec::new();
-    let mut faces = Vec::new();
+    let mut faces: Vec<FaceData> = Vec::new();
     let shapes: Vec<String> = doc.nodes().filter_map(|n| shape_names(&n)).flatten().collect();
     let names = crate::acting::names(&doc, &crate::character::drawn_nodes(&doc), &shapes);
     for (channel_index, ch) in anim.channels().enumerate() {
@@ -583,7 +583,7 @@ pub fn import_canonical_clip(
             if weights.len() != times.len() * per_key * own.len() {
                 return Err(wrong());
             }
-            for (i, name) in own.iter().enumerate() {
+            for (i, name) in own.iter().enumerate().filter(|(_, name)| !name.trim().is_empty()) {
                 let values: Vec<[f32; 1]> = weights.chunks(own.len()).map(|key| [key[i]]).collect();
                 faces.push((names.channel(name).to_owned(), interpolation, times.clone(), values));
             }
@@ -610,6 +610,8 @@ pub fn import_canonical_clip(
             next = skel.nodes[i].parent;
         }
     }
+    let face_names: Vec<&str> = faces.iter().map(|f| f.0.as_str()).collect::<BTreeSet<_>>().into_iter().collect();
+    times_set.extend(crossings(&faces, &times_set));
     // How each bone is turned from its parent, and how far the hip is from its rest, in heights of the hip.
     let at = |tick: u32| {
         let mut nodes = skel.nodes.clone();
@@ -634,7 +636,12 @@ pub fn import_canonical_clip(
             .filter(|(node, by, ..)| *by == Interpolation::CubicSpline && carries.contains(node))
             .map(|(node, ..)| nodes[*node].local_rotation);
         let turns: Vec<_> = profile.bones.keys().map(local).chain(own).collect();
-        let weights = faces.iter().map(|(_, by, times, values)| weight_at(times, values, tick as f32 / 10000.0, *by)).collect();
+        // Teeth and brows can be meshes of their own with the same shapes, and some conventions have two shapes for one channel.
+        let mut weights = vec![0f32; face_names.len()];
+        for (name, by, times, values) in &faces {
+            let weight = &mut weights[face_names.binary_search(&name.as_str()).expect("listed")];
+            *weight = weight.max(weight_at(times, values, tick as f32 / 10000.0, *by));
+        }
         (turns, (pelvis_pos - pelvis_rest_pos) / profile.hip_height_m, weights)
     };
     if channels_data.iter().map(|c| c.1).chain(faces.iter().map(|f| f.1)).any(|by| by == Interpolation::CubicSpline) {
@@ -646,18 +653,13 @@ pub fn import_canonical_clip(
     let mut bone_tracks: BTreeMap<CanonicalBone, Vec<[f32; 4]>> = profile.bones.keys().map(|&b| (b, Vec::with_capacity(sample_times_sec.len()))).collect();
     let mut root_translation_hip_units = Vec::with_capacity(sample_times_sec.len());
 
-    let mut face_tracks: BTreeMap<String, Vec<f32>> = BTreeMap::new();
+    let mut face_tracks: BTreeMap<String, Vec<f32>> = face_names.iter().map(|name| ((*name).to_owned(), vec![])).collect();
 
-    for (i, &tick) in times_set.iter().enumerate() {
+    for &tick in &times_set {
         let (turns, root, weights) = at(tick);
-        // Teeth and brows can be meshes of their own with the same shapes, and some conventions have two shapes for one channel.
-        for ((name, ..), weight) in faces.iter().zip(weights) {
-            let track = face_tracks.entry(name.clone()).or_default();
-            let weight = (weight * 1e4).round() / 1e4;
-            match track.get_mut(i) {
-                Some(other) => *other = other.max(weight),
-                None => track.push(weight),
-            }
+        // Both are in the order of the names.
+        for (track, weight) in face_tracks.values_mut().zip(weights) {
+            track.push((weight * 1e4).round() / 1e4);
         }
         for (track, mut turn) in bone_tracks.values_mut().zip(turns) {
             if let Some(prev) = track.last()
@@ -705,6 +707,30 @@ impl ChannelValues {
             Self::Rotations(v) => v.len(),
         }
     }
+}
+
+/// One shape: its channel, how its keys are joined, their times and their weights.
+type FaceData = (String, Interpolation, Vec<f32>, Vec<[f32; 1]>);
+
+/// The times in 0.1 ms at which one of two shapes of the same channel overtakes the other. The larger one counts, so the channel
+/// has a corner there.
+fn crossings(faces: &[FaceData], samples: &BTreeSet<u32>) -> Vec<u32> {
+    let mut out = vec![];
+    for (i, (name, by, times, values)) in faces.iter().enumerate() {
+        for (_, other_by, other_times, others) in faces[i + 1..].iter().filter(|f| f.0 == *name) {
+            let ahead = |tick: u32| {
+                let t = tick as f32 / 10000.0;
+                weight_at(times, values, t, *by) - weight_at(other_times, others, t, *other_by)
+            };
+            for (&a, &b) in samples.iter().zip(samples.iter().skip(1)) {
+                let (from, to) = (ahead(a), ahead(b));
+                if from * to < 0.0 {
+                    out.push(a + ((b - a) as f32 * from / (from - to)).round() as u32);
+                }
+            }
+        }
+    }
+    out
 }
 
 /// How far a straight line between two samples may be from a smooth curve: heights of the hip, radians, and weights of a face.

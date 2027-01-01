@@ -139,10 +139,16 @@ fn holders(world: &World, entities: &[Entity]) -> Vec<Entity> {
     entities.iter().copied().filter(|&e| world.get::<MorphWeights>(e).is_some()).collect()
 }
 
-/// What the model calls its joints and channels.
+/// Whether nothing between a node and its placement hides it, as for the models beside the `sourceNode` of an asset.
+fn drawn(world: &World, e: Entity) -> bool {
+    world.get::<Placed>(e).is_some()
+        || world.get::<Visibility>(e) != Some(&Visibility::Hidden) && world.get::<ChildOf>(e).is_none_or(|c| drawn(world, c.parent()))
+}
+
+/// What the model calls its joints and channels. Shapes that are not drawn do not count.
 pub(super) fn model_names(world: &World, entities: &[Entity]) -> RigProfile {
     let mut names = super::tags::body(world, entities).unwrap_or_default();
-    let shapes: Vec<_> = holders(world, entities).into_iter().flat_map(|h| shape_names(world, h)).collect();
+    let shapes: Vec<_> = holders(world, entities).into_iter().filter(|&h| drawn(world, h)).flat_map(|h| shape_names(world, h)).collect();
     names.learn(shapes.iter().map(String::as_str));
     names
 }

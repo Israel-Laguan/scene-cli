@@ -117,6 +117,40 @@ fn a_cut_stops_the_face_and_starts_it_again() {
     assert_eq!(jaw(6), 0.);
 }
 
+/// Two models in one file. The one that is not selected has the shape that the selected one lacks, or the exact name of its channel.
+#[test]
+fn a_hidden_model_of_the_same_file_does_not_count() {
+    let dir = tempfile::tempdir().unwrap();
+    let mesh = |shape: &str| json!({"primitives": [{"attributes": {"POSITION": 0}, "targets": [{"POSITION": 0}]}], "extras": {"targetNames": [shape]}});
+    let doc = json!({"asset": {"version": "2.0"}, "scenes": [{"nodes": [0, 1, 2]}],
+        "nodes": [{"name": "exact", "mesh": 0}, {"name": "small", "mesh": 1}, {"name": "other", "mesh": 2}],
+        "meshes": [mesh("JawOpen"), mesh("jawOpen"), mesh("Tail")],
+        "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0, 0, 0], "max": [0, 0, 0]}],
+        "bufferViews": [{"buffer": 0, "byteLength": 36}],
+        "buffers": [{"uri": format!("data:application/octet-stream;base64,{}", "A".repeat(48)), "byteLength": 36}]});
+    let file = dir.path().join("models.gltf");
+    std::fs::write(&file, doc.to_string()).unwrap();
+    let select = |node: &str| {
+        let mut model = asset("M", &file);
+        model.source_node = Some(node.into());
+        let camera = json!({"camera": {"pos": [0, 1, 3], "target": [0, 1, 0], "focalLengthMm": 35}});
+        let mut actor = talking();
+        actor.as_object_mut().unwrap().extend(json!({"id": "a", "assetId": "M"}).as_object().unwrap().clone());
+        let cut = json!({"id": "c", "name": "c", "order": 1, "durationFrames": 90, "deterministicSeed": 1, "start": camera, "end": camera});
+        state([model], json!({"canonicalClips": {"talk": talk()}, "placements": {"a": actor}, "cuts": [cut]}))
+    };
+    let problems = |s: &AppState| {
+        let scene = s.active_scene().unwrap();
+        ragatta_capture::acting::face_problems(&scene.placements["a"], scene, &s.library["M"])
+    };
+    let small = select("small");
+    let mut stage = Stage::new();
+    stage.show(&state_at(&small, "c", 6).unwrap());
+    assert_eq!(stage.weights("a")["jawOpen"], talk().sample_face(0.2)["JawOpen"]);
+    assert!(!problems(&small).contains(&"JawOpen".into()));
+    assert!(problems(&select("other")).contains(&"JawOpen".into()));
+}
+
 #[test]
 fn a_clip_without_a_face_is_named() {
     for clip in ["canonical:clip/walk", "canonical:clip/gone", "talk"] {

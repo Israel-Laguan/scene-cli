@@ -109,9 +109,10 @@ No notes of the original observations are known, so there was nothing to compare
 
 | | Human | Ogre | Huntress |
 | --- | --- | --- | --- |
-| Opens as downloaded | yes | no, its rest pose is not its bind pose | no, her joint names are not known, and her rest pose is not her bind pose |
-| What was done before | nothing | the joints were put into the bind pose, outside scene-cli | the same, and [options](rig-modules.md) that name 17 controls, 30 finger joints, 2 eyes and the cape |
-| Largest difference of the copy, at rest and in clips | 0.0002 mm | 0.005 mm and 0.12 mm | 0.0003 mm |
+| Opens as downloaded | yes | yes | no, her joint names are not known |
+| What was done before | nothing | nothing | `scene-cli rig` with [options](rig-modules.md) that name 17 controls, 30 finger joints, 2 eyes and the cape |
+| Rests in a frame of an animation | no | yes, 22 joints get the bind pose back | yes, 71 joints |
+| Largest difference of the copy, at rest and in clips | 0.0002 mm | 0.002 mm and 0.12 mm | 0.0003 mm |
 | SHA-256 of the archive | `ffab5b3e171b76709b2743f29d5bc84a307dcf8ad28a905754387a35c1854f25` | `3472816d7b8e60d6dbfc8f559be3658b5468a20c274c50caed535be4fd5bdcd6` | `e5ee6ebb15b0561655613db87d4eca3c63a5901689a88d562347218e567aceca` |
 
 On all three, a hand stayed at its place while the clip changed, and stopped at full length when the place was too far away. Each layer moved only its own joints. Switched off, it left the exact pose of the clip, also after 120 switches. Switching to another model and back worked.

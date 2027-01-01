@@ -13,7 +13,7 @@ Keep the exported images beside the GLB. Existing models are never replaced. Exi
 
 ## Convert a new rig
 
-Start with an untagged humanoid in its bind pose. The included mannequin and Rocketbox fixtures already carry canonical tags. Use the original export to repeat a conversion.
+Start with an untagged humanoid. If it rests in a frame of an animation, its joints are put into the bind pose that its bind matrices give, and clips look the same as before. The included mannequin and Rocketbox fixtures already carry canonical tags. Use the original export to repeat a conversion.
 
 ```sh
 cargo run --locked -p model-tools --bin canonicalize -- --dry-run input/actor.glb

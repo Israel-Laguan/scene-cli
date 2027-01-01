@@ -96,11 +96,48 @@ pub(super) fn ref_warnings(scene: &SceneDoc, cut: &CutDef, only: Option<CutAncho
     warnings
 }
 
+/// Pose beats without their placement (dormant), without their pose, or with a fade that cannot be drawn.
+fn pose_warnings(state: &AppState, scene: &SceneDoc, cut: &CutDef) -> Vec<Value> {
+    let mut warnings = vec![];
+    for beat in &cut.beats {
+        let CutBeat::Known(KnownBeat::Pose { id, start_frame, placement_id, pose_or_anim, .. }) = beat else { continue };
+        let mut warn = |reason: &str, message: &str| {
+            warnings.push(json!({"reason":reason,"cutId":cut.id,"beatId":id,"placementId":placement_id,"poseOrAnim":pose_or_anim,"message":message}));
+        };
+        let Some(p) = scene.placements.get(placement_id) else {
+            warn("posePlacementMissing", "pose is dormant: the scene has no such placement.");
+            continue;
+        };
+        let shared = ragatta_core::parse_canonical_pose_id(pose_or_anim).is_some_and(|id| scene.canonical_poses.contains_key(id))
+            || ragatta_core::parse_canonical_clip_id(pose_or_anim).is_some_and(|id| scene.canonical_clips.contains_key(id));
+        let Some(asset) = state.library.get(&p.asset_id) else { continue };
+        if !shared && !scene.pose_ids(asset).any(|known| known == pose_or_anim) {
+            warn("poseMissing", "The model and the scene have no such pose or clip.");
+            continue;
+        }
+        // Alone with the other pose beats of the placement. The cut can be one that is not in the scene yet.
+        let same = |b: &CutBeat| matches!(b, CutBeat::Known(KnownBeat::Pose { placement_id: other, .. }) if other == placement_id);
+        let mut alone = state.clone();
+        if let Some(scene) = alone.scenes.get_mut(&scene.id) {
+            scene.cuts = vec![CutDef { beats: cut.beats.iter().filter(|b| same(b)).cloned().collect(), ..cut.clone() }];
+        }
+        // The error names its beat, which can be another one that starts later in the list.
+        if *start_frame < cut.duration_frames
+            && let Err(e) = ragatta_core::state_at(&alone, &cut.id, *start_frame)
+            && e.to_string().contains(&format!("beat `{id}`:"))
+        {
+            warn("poseCannotFade", &e.to_string());
+        }
+    }
+    warnings
+}
+
 /// Path warnings plus anchor clip samples that no longer apply because the selection at that anchor does not play.
 /// Samples are validated when set, but a later pose or library edit can freeze the selection.
 pub(super) fn cut_warnings(state: &AppState, scene: &SceneDoc, cut: &CutDef) -> Vec<Value> {
     let mut warnings = path_warnings(scene, cut, PathScope::Cut);
     warnings.extend(ref_warnings(scene, cut, None));
+    warnings.extend(pose_warnings(state, scene, cut));
     for anchor in [CutAnchorMode::Start, CutAnchorMode::End] {
         for (placement_id, o) in &cut.anchor(anchor).placements {
             let Some(p) = o.anim_time_sec.and(scene.placements.get(placement_id)) else { continue };
@@ -127,7 +164,7 @@ impl Service {
         let scene = state.active_scene().ok_or_else(missing)?;
         let cut = scene.cuts.iter().find(|c| c.id == cut_id).ok_or_else(missing)?;
         Ok(json!({"cutId":cut_id,"durationFrames":cut.duration_frames,"seed":cut.deterministic_seed,"beats":cut.beats,
-            "warnings":([path_warnings(scene, cut, PathScope::Cut), ref_warnings(scene, cut, None)].concat())}))
+            "warnings":([path_warnings(scene, cut, PathScope::Cut), ref_warnings(scene, cut, None), pose_warnings(&state, scene, cut)].concat())}))
     }
 
     /// `beat` is the beat itself: `{kind, id, startFrame, endFrame, ...}`. The same id replaces the existing beat.

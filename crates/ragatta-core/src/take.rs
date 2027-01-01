@@ -190,8 +190,12 @@ pub fn freeze(state: &AppState, cut_id: &str) -> Result<Take, ReconcileError> {
                 rest.insert(what, value);
             }
         };
-        for p in [start, end] {
-            let (asset, pose) = (&p.asset_id, p.pose_or_anim.as_deref().unwrap_or_default());
+        let later = cut.beats.iter().filter_map(|b| match b {
+            CutBeat::Known(KnownBeat::Pose { placement_id, pose_or_anim, .. }) if placement_id == *id => Some(pose_or_anim.as_str()),
+            _ => None,
+        });
+        for pose in [start, end].into_iter().map(|p| p.pose_or_anim.as_deref().unwrap_or_default()).chain(later) {
+            let asset = &base.asset_id;
             let named = match state.library.get(asset) {
                 Some(a) => scene.pose(a, pose),
                 None => scene.pose_overrides.get(asset).and_then(|m| m.get(pose)),
@@ -334,6 +338,13 @@ fn fit(state: &AppState, scene: &SceneDoc, cut: &mut CutDef, problems: &mut Vec<
         probe.cuts = vec![cut.clone()];
         crate::rig::validate(&probe, &state.library).is_ok()
     };
+    // Contacts of beats come last, each on its own.
+    let mut held = vec![];
+    for (i, beat) in cut.beats.iter_mut().enumerate() {
+        if let CutBeat::Known(KnownBeat::Pose { placement_id, contacts: Some(contacts), .. }) = beat {
+            held.extend(std::mem::take(contacts).into_iter().map(|c| (i, placement_id.clone(), c)));
+        }
+    }
     if !plays(cut) {
         // Something else holds the prop by now, or a model lost a joint. Start from what the scene has, and put back what goes, each
         // setting on its own.
@@ -382,6 +393,17 @@ fn fit(state: &AppState, scene: &SceneDoc, cut: &mut CutDef, problems: &mut Vec<
         lost.extend(left.into_iter().map(|(_, id, what, _)| (id, what)));
         for anchor in [&mut cut.start, &mut cut.end] {
             anchor.placements.retain(|_, o| *o != PlacementOverride::default());
+        }
+    }
+    for (i, id, contact) in held {
+        let mut with = cut.clone();
+        if let CutBeat::Known(KnownBeat::Pose { contacts: Some(contacts), .. }) = &mut with.beats[i] {
+            contacts.push(contact);
+        }
+        if plays(&with) {
+            *cut = with;
+        } else {
+            lost.insert((id, "contacts of a beat"));
         }
     }
     problems.extend(lost.into_iter().map(|(id, what)| format!("placement `{id}` cannot get all of its {what} back: what they need is gone or taken")));

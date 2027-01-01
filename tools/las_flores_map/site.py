@@ -24,15 +24,26 @@ class Map:
         h = self.data['height']
         self.step, self.x0, self.z0 = h['step'], self.data['frame']['x0'], self.data['frame']['z0']
         self.grid = np.array(Image.open(folder/h['file'])).astype(float)*h['unit']+h['lowest']
+        # The finer ground of the scenes. Near a scene, heights come from there.
+        self.patches = []
+        for s in self.data['scenes']:
+            t = s['terrain']
+            self.patches.append((t, np.array(Image.open(folder/t['file'])).astype(float)*t['unit']+t['lowest']))
         self.cover = np.array(Image.open(folder/self.data['ground']['file']))
 
     def height(self, x, z):
-        c = np.clip((np.asarray(x, float)-self.x0)/self.step-.5, 0, self.grid.shape[1]-1.001)
-        r = np.clip((np.asarray(z, float)-self.z0)/self.step-.5, 0, self.grid.shape[0]-1.001)
-        i, j = r.astype(int), c.astype(int)
-        u, v = r-i, c-j
-        g = self.grid
-        return (g[i, j]*(1-v)+g[i, j+1]*v)*(1-u)+(g[i+1, j]*(1-v)+g[i+1, j+1]*v)*u
+        x, z = np.asarray(x, float), np.asarray(z, float)
+        out = between(self.grid, (x-self.x0)/self.step-.5, (z-self.z0)/self.step-.5)
+        for t, grid in self.patches:
+            c, r = (x-t['x0'])/t['step']-.5, (z-t['z0'])/t['step']-.5
+            here = (c >= 0) & (r >= 0) & (c <= t['columns']-1) & (r <= t['rows']-1)
+            if here.any():
+                out = np.where(here, between(grid, c, r), out)
+        return out
+
+    def fine(self, x, z):
+        """The file with the finer ground at a point, if there is one."""
+        return next((t for t, _ in self.patches if 0 <= x-t['x0'] <= t['columns']*t['step'] and 0 <= z-t['z0'] <= t['rows']*t['step']), None)
 
     def ground(self, x, z):
         j = np.clip((np.asarray(x)-self.x0)//self.step, 0, self.grid.shape[1]-1).astype(int)
@@ -50,6 +61,14 @@ class Map:
         for d in self.data['districts']:
             if any(self.inside(x, z, p) for p in d['polygons']) and not any(self.inside(x, z, p) for p in d['holes']):
                 return d
+
+
+def between(g, c, r):
+    """Values of a grid between its pixels."""
+    c, r = np.clip(c, 0, g.shape[1]-1.001), np.clip(r, 0, g.shape[0]-1.001)
+    i, j = r.astype(int), c.astype(int)
+    u, v = r-i, c-j
+    return (g[i, j]*(1-v)+g[i, j+1]*v)*(1-u)+(g[i+1, j]*(1-v)+g[i+1, j+1]*v)*u
 
 
 def bearing(dx, dz):
@@ -73,7 +92,7 @@ def nearest(x, z, points):
 def view(m, x, z):
     """For each of the four sides: the skyline, what covers the land in sight, and the places in sight."""
     eye = max(float(m.height(x, z)), 0)+EYE
-    far = np.arange(30, 26000, 20.)
+    far = np.arange(30, 40000, 20.)
     frame = m.data['frame']
     out = {}
     for side, middle in (('north', 0), ('east', 90), ('south', 180), ('west', 270)):
@@ -135,7 +154,10 @@ def main():
     steep = hypot(gx, gz)
     print(f'Slope       {steep:.1%}'+(f', falls to the {way(bearing(-gx, -gz))}' if steep > .005 else ', flat'))
     print(f"District    {d['name_es']+' ('+d['id']+')' if d else 'none, open land'}")
-    print(f'Ground      {m.ground(x, z)}')
+    field = next((f for f in m.data['fields'] if m.inside(x, z, f['polygon'])), None)
+    print(f'Ground      {m.ground(x, z)}'+(f", in a field of {field['crop']}" if field and m.ground(x, z) == 'farmland' else ''))
+    fine = m.fine(x, z)
+    print(f"Terrain     {fine['file']+', '+str(fine['step']) if fine else m.data['height']['file']+', '+str(m.step)} m for a pixel")
 
     water = []
     for r in m.data['rivers']:
@@ -151,6 +173,10 @@ def main():
         print(f"Road        {far:.0f} m {where}: {r['name']} ({r['kind']}, {r['width']} m wide)")
     stops = sorted((hypot(s['x']-x, s['z']-z), way(bearing(s['x']-x, s['z']-z)), s['name'], k['name']) for k in m.data['metro']+m.data['rail'] for s in k['stations'])
     print('Station     {:.0f} m {}: {} ({})'.format(*stops[0]))
+    for d in m.data['drives']:
+        p = min(d['points'], key=lambda p: hypot(p['x']-x, p['z']-z))
+        if hypot(p['x']-x, p['z']-z) < 600:
+            print(f"Drive       {p['minutes']:.0f} of {d['minutes']:.0f} minutes on the way '{d['name']}', km {p['km']:g}")
     for side, (sky, covers, names) in view(m, x, z).items():
         print(f"{side.title():12}skyline {sky[0]:.1f} degrees up, {sky[1]/1000:.1f} km away, {sky[2]:.0f} m high, {sky[3]}. In sight: {', '.join(covers)}")
         if names:

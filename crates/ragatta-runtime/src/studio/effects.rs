@@ -14,7 +14,7 @@ fn links(p: &Placement) -> impl Iterator<Item = &str> {
             .iter()
             .map(|l| &l.target)
             .chain(p.aim_at.iter().map(|a| &a.target))
-            .chain(p.contacts.iter().map(|c| &c.target))
+            .chain(p.contacts.iter().filter_map(|c| c.target.as_ref()))
             .filter_map(|t| t.bone().map(|(id, _)| id)),
     )
 }

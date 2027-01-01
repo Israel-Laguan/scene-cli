@@ -126,6 +126,26 @@ A contact puts a hand or a foot on a place. With `startFrame` and `endFrame`, bo
 - Several contacts can use one limb one after the other. In a `pose` beat, a contact needs both the frames of the beat and its own, which also count from the start of the cut.
 - A contact of the scene counts its frames in each cut. It does nothing where no cut is shown.
 
+## Where elbows and knees point
+
+An arm or a leg can bend to any side while its hand or foot stays. By default, a contact bends elbows to the back of the actor and knees to the front. It can say otherwise, with one of these:
+
+- `pole` is a direction in the world. `[0, -1, 0]` is down, also when the actor turns.
+- `poleAt` is a place in the frame of the actor: in metres from its position, along its own axes. It goes along when the actor turns or moves. The size of the actor does not change it.
+
+```json
+{"id": "wide", "changes": {"both": {"placements": {"Anna": {"contacts": [
+  {"limb": "leftHand", "target": [0.3, 0.8, 0.4], "poleAt": [1, 1, 0]},
+  {"limb": "rightFoot", "poleAt": [-0.5, 0.5, 1]}]}}}}}
+```
+
+- Without a `target`, the hand or foot stays where the pose has it and keeps its turn. Only the elbow or knee moves, like that of the right leg above. Such a contact needs `pole` or `poleAt`, and cannot have `floorY`.
+- `weight`, `startFrame`, `endFrame` and `fadeFrames` work as for other contacts.
+- The elbow or knee turns to that side as far as the length of the limb allows. It does not go to the place itself.
+- A straight limb has no side. Without a `target` nothing moves then, and `frame_report` says `outOfReach`. The same happens if the place is on the line from the shoulder to the hand, or from the hip to the foot.
+- Contacts act in their order. On one limb, put the one without a `target` after the one with it.
+- A [grip](acting.md#grips) comes after contacts and places the elbow of its arm itself.
+
 ## For a video editor
 
 `export_otio` writes the film as [OpenTimelineIO](https://opentimelineio.readthedocs.io/), with one clip for each cut at the frame rate of the scene. Lines of the notes with a frame are markers, red if they are open and green if they are done.

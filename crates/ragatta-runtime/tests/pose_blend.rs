@@ -1,9 +1,12 @@
 //! Spike for issue #3: CesiumMan walks, stops and stands, as in `docs/spikes/walk-to-stand.scene.json`.
 
+use bevy::math::{EulerRot, Quat, Vec3};
 use ragatta_core::{
     AppState, ContactConstraint, CutBeat, Diff, KnownBeat, RenderPassMode, RigTarget, SceneDoc, load_library_file, load_scene_file, reconcile, state_at,
 };
 use ragatta_runtime::{CaptureEngine, CaptureRequest, RuntimeError};
+use serde_json::json;
+use std::collections::BTreeMap;
 use std::path::Path;
 
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
@@ -88,7 +91,7 @@ fn a_fade_slides_less_than_a_switch_and_contacts_hold_the_foot() {
     }))
     .unwrap();
     // A contact without weight says where the foot is, which is how the target of the example was found.
-    let asking = state(|scene| pose_beat(scene, &|_, contacts| (contacts[0].weight, contacts[0].target) = (0.0, RigTarget::Point([0.0; 3]))));
+    let asking = state(|scene| pose_beat(scene, &|_, contacts| (contacts[0].weight, contacts[0].target) = (0.0, Some(RigTarget::Point([0.0; 3])))));
     let seen = engine.observe(state_at(&asking, "STOP", FADE.0).unwrap(), 32, 32).unwrap();
     let found = seen[0].contacts.as_ref().unwrap()[0].achieved_pos;
     assert!(found.iter().zip([0.078, -0.005, 1.0106]).all(|(a, b)| (a - b).abs() < 1e-3), "{found:?}");
@@ -142,4 +145,74 @@ fn a_contact_with_a_range_moves_nothing_outside_of_it() {
     engine.shutdown();
     println!("the hand moves at most {switch:.3} m in a frame with a switch, {fade:.3} m with a fade");
     assert!(fade < switch / 2.0);
+}
+
+/// Where an elbow or knee points (issue #48): in a direction or at a place, with a target for the hand or without one.
+#[test]
+fn an_elbow_and_a_knee_point_where_they_should() {
+    type Joints = BTreeMap<String, Vec3>;
+    let engine = CaptureEngine::spawn(24);
+    let look = |contacts: serde_json::Value, turn: Quat, at: Vec3| -> Result<(Joints, Vec<f32>), RuntimeError> {
+        let state = state(|scene| {
+            scene.cuts.clear();
+            let man = scene.placements.get_mut("man").unwrap();
+            man.contacts = serde_json::from_value(contacts).unwrap();
+            (man.transform.pos, man.transform.rot) = (at.into(), turn.to_euler(EulerRot::XYZ).into());
+        });
+        let seen = engine.observe(state, 32, 32)?.remove(0);
+        let joints = seen.landmarks.unwrap().into_iter().filter_map(|(name, at)| Some((name, at?.into()))).collect();
+        Ok((joints, seen.contacts.iter().flatten().map(|c| c.residual_m).collect()))
+    };
+    let here = |contacts| look(contacts, Quat::IDENTITY, Vec3::ZERO);
+    let free = match here(json!([])) {
+        Err(RuntimeError::EngineUnavailable(m)) => {
+            eprintln!("SKIP: no render engine: {m}");
+            return engine.shutdown();
+        }
+        seen => seen.unwrap().0,
+    };
+    // How much of the way from the middle of the limb to its elbow or knee goes towards a place, from -1 to 1.
+    let towards = |joints: &Joints, [upper, mid, end]: [&str; 3], place: Vec3| {
+        let axis = (joints[end] - joints[upper]).normalize();
+        let [is, should] = [joints[mid], place].map(|p| (p - joints[upper]).reject_from_normalized(axis).normalize());
+        is.dot(should)
+    };
+    let arm = ["upper_arm.L", "forearm.L", "hand.L"];
+    let leg = ["thigh.L", "shin.L", "foot.L"];
+
+    // The hand 25 cm from the shoulder, so that the arm bends a lot.
+    let shoulder = free["upper_arm.L"];
+    let target = shoulder + (free["hand.L"] - shoulder).normalize() * 0.25;
+    for side in [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z] {
+        let (joints, missed) = here(json!([{"limb": "leftHand", "target": target.to_array(), "pole": side.to_array()}])).unwrap();
+        assert!(missed[0] < 1e-3 && joints["hand.L"].distance(target) < 1e-3, "{side}: {missed:?}");
+        assert!(towards(&joints, arm, joints["upper_arm.L"] + side) > 0.999, "{side}: {joints:?}");
+
+        // A place goes along when the actor turns and moves, and the target stays in the world.
+        let place = shoulder + side;
+        let (turn, at) = (Quat::from_rotation_y(1.0), Vec3::new(2.0, 0.5, -1.0));
+        let moved = at + turn * target;
+        let (joints, missed) = look(json!([{"limb": "leftHand", "target": moved.to_array(), "poleAt": place.to_array()}]), turn, at).unwrap();
+        assert!(missed[0] < 1e-3 && joints["hand.L"].distance(moved) < 1e-3, "{side}: {missed:?}");
+        assert!(towards(&joints, arm, at + turn * place) > 0.999, "{side}: {joints:?}");
+    }
+
+    // Without a target, nothing else moves, also halfway.
+    for (limb, names) in [("leftHand", arm), ("leftFoot", leg)] {
+        for side in [Vec3::new(1.0, 1.0, 0.5), Vec3::new(-1.0, 1.0, -0.5)] {
+            let bend = |weight: f32| here(json!([{"limb": limb, "poleAt": side.to_array(), "weight": weight}])).unwrap();
+            let (whole, missed) = bend(1.0);
+            assert!(towards(&whole, names, side) > 0.999, "{limb} {side}");
+            assert!(whole[names[1]].distance(free[names[1]]) > 0.01, "{limb} {side}: it moves");
+            let (half, _) = bend(0.5);
+            assert!(half[names[1]].distance(whole[names[1]]) > 0.005, "{limb} {side}: halfway");
+            for joints in [&whole, &half] {
+                for (name, at) in joints.iter().filter(|(name, _)| *name != names[1] && !name.starts_with("mesh.")) {
+                    assert!(at.distance(free[name]) < 1e-4, "{limb} {side}: {name} moved");
+                }
+            }
+            assert!(missed[0] < 1e-4);
+        }
+    }
+    engine.shutdown();
 }

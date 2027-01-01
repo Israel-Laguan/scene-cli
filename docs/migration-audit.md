@@ -128,7 +128,7 @@ Pinned at `6309cab`. Since then its `main` got two commits, #40 and #41, up to `
 | SCORE-008 | Performance / Region | Ported | [#35](https://github.com/Israel-Laguan/scene-cli/pull/35), [#38](https://github.com/Israel-Laguan/scene-cli/pull/38) | Editing with `edit_score` |
 | SCORE-009 | Performance / Reliability | Ported | [#35](https://github.com/Israel-Laguan/scene-cli/pull/35) |  |
 | SCORE-010 | Performance / Texture Replacement | Already present | [#35](https://github.com/Israel-Laguan/scene-cli/pull/35) | Tint of cutouts and opacity are ported |
-| CONTACT-001 | Reach limits, IK and contact constraints | Ported | [#36](https://github.com/Israel-Laguan/scene-cli/pull/36) | Without elbow targets. Contact windows came with [#47](https://github.com/Israel-Laguan/scene-cli/issues/47) |
+| CONTACT-001 | Reach limits, IK and contact constraints | Ported | [#36](https://github.com/Israel-Laguan/scene-cli/pull/36) | Contact windows came with [#47](https://github.com/Israel-Laguan/scene-cli/issues/47), and elbow targets with [#48](https://github.com/Israel-Laguan/scene-cli/issues/48) |
 | CONTACT-002 | Src / Hands | Ported | [#36](https://github.com/Israel-Laguan/scene-cli/pull/36), [#38](https://github.com/Israel-Laguan/scene-cli/pull/38) |  |
 | CONTACT-003 | Hands / Grip | Ported | [#36](https://github.com/Israel-Laguan/scene-cli/pull/36) |  |
 | CONTACT-004 | Object pickup and release | Ported | [#36](https://github.com/Israel-Laguan/scene-cli/pull/36), [#38](https://github.com/Israel-Laguan/scene-cli/pull/38) |  |
@@ -237,7 +237,7 @@ Pinned at `6309cab`. Since then its `main` got two commits, #40 and #41, up to `
 
 - The editor extension itself: windows, sliders, dragging, tutorials. [The operator page](il-teatrino-operators.md) says for all 218 operators which tool does the same, or that none does.
 - `.bsn` scenes are not read. The ten demos were converted.
-- Motion blur ([#49](https://github.com/Israel-Laguan/scene-cli/issues/49)), detail levels by distance ([#50](https://github.com/Israel-Laguan/scene-cli/issues/50)) and a place for an elbow to point at ([#48](https://github.com/Israel-Laguan/scene-cli/issues/48)). Each is now an issue of its own.
+- Motion blur ([#49](https://github.com/Israel-Laguan/scene-cli/issues/49)) and detail levels by distance ([#50](https://github.com/Israel-Laguan/scene-cli/issues/50)). Each is now an issue of its own.
 - Two clips at once in the renderer. Since this audit, shared clips can fade into each other ([#3](https://github.com/Israel-Laguan/scene-cli/issues/3)). The browser has clip layers.
 
 ## The ten demos

@@ -311,7 +311,7 @@ fn fit(state: &AppState, scene: &SceneDoc, cut: &mut CutDef, problems: &mut Vec<
             }
             if let Some(contacts) = &mut o.contacts {
                 let before = contacts.len();
-                contacts.retain(|c| !gone(&c.target));
+                contacts.retain(|c| !c.target.as_ref().is_some_and(gone));
                 if contacts.len() != before {
                     lost.insert((id.clone(), "contacts"));
                 }

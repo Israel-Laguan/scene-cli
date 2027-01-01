@@ -107,3 +107,22 @@ fn contacts_can_wait_for_each_other_only_at_different_times() {
     assert!(error.contains("cycle") && error.contains("start)"), "{error}");
     assert!(reconcile(&hidden, Diff::RemoveBeat { cut_id: CUT.into(), beat_id: "free".into() }).is_err());
 }
+
+/// Where an elbow or knee points (issue #48).
+#[test]
+fn a_contact_needs_something_to_do_and_one_way_to_point() {
+    let s = state_with(json!([]));
+    let arm = |more: Value| {
+        let mut contact = json!({"limb":"leftHand"});
+        contact.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        with(&s, "pl_subject", json!([contact]))
+    };
+    for fine in [json!({"pole":[0,0,1]}), json!({"poleAt":[1,1,0],"startFrame":2,"endFrame":8,"fadeFrames":2}), json!({"poleAt":[1,1,0],"target":[0,1,0]})] {
+        arm(fine).unwrap();
+    }
+    let error = |more| arm(more).unwrap_err();
+    assert!(error(json!({})).contains("needs a target, a pole or a poleAt"));
+    assert!(error(json!({"pole":[0,0,1],"poleAt":[1,1,0]})).contains("either pole or poleAt"));
+    assert!(error(json!({"poleAt":[1,1e39,0]})).contains("finite"));
+    assert!(error(json!({"poleAt":[1,1,0],"floorY":0})).contains("needs a target"));
+}

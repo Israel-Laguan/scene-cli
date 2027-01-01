@@ -17,6 +17,20 @@ def light(name, pos, strength, colour, shadow=False):
     return {name: dict(id=name, kind='directional', pos=pos, target=[0, 0, 0], colorHex=colour, intensity=strength, castShadow=shadow)}
 
 
+def frame(low, high, look):
+    """Where the camera stands, looking along `look`, so that the whole box fits with a margin."""
+    norm = lambda v: [x/sum(y*y for y in v)**.5 for x in v]
+    cross = lambda a, b: [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]]
+    dot = lambda a, b: sum(x*y for x, y in zip(a, b))
+    back = norm(look)
+    right = norm(cross([0, 1, 0], back))
+    up = cross(back, right)
+    middle = [(a+b)/2 for a, b in zip(low, high)]
+    corners = [[c-m for c, m in zip((x, y, z), middle)] for x in (low[0], high[0]) for y in (low[1], high[1]) for z in (low[2], high[2])]
+    far = max(max(abs(dot(c, right)), abs(dot(c, up)))/tan(radians(FOV/2))*1.1+dot(c, back) for c in corners)
+    return [m+b*far for m, b in zip(middle, back)], middle
+
+
 def main(kit, out):
     kit, out = kit.resolve(), out.resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -36,14 +50,11 @@ def main(kit, out):
             call('load_scene', scene=empty)
             for v in versions:
                 box = call('import_asset', path=str(kit/v['file']), id=f"{name}-{v['level']}", kind='Environment')['asset']['bounds']
-                v['middle'], v['size'] = [(a+b)/2 for a, b in zip(box['min'], box['max'])], [b-a for a, b in zip(box['min'], box['max'])]
+                v['box'], v['size'] = (box['min'], box['max']), [b-a for a, b in zip(box['min'], box['max'])]
             call('add_placement', id='piece', asset_id=f'{name}-0')
-            middle, size = versions[0]['middle'], versions[0]['size']
-            flat = size[1] < .5
-            far = .5*sum(s*s for s in size)**.5/tan(radians(FOV/2))*(.80 if flat else .92)
-            look = [.35, .75, .8] if flat else [.62, .30, .9] if 'corner' in name or name == 'sign' else [.45, .22, .9]
-            long = sum(x*x for x in look)**.5
-            draw(f'{name}.png', [m+x/long*far for m, x in zip(middle, look)], middle)
+            size = versions[0]['size']
+            look = [.35, .75, .8] if size[1] < .5 else [.62, .30, .9] if 'corner' in name or name == 'sign' else [.45, .22, .9]
+            draw(f'{name}.png', *frame(*versions[0]['box'], look))
             rows.append((name, versions))
         with_lods = [r for r in rows if len(r[1]) > 1]
         call('load_scene', scene=dict(empty, lights={k: dict(v, castShadow=False) for k, v in empty['lights'].items()}))

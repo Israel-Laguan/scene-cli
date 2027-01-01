@@ -301,7 +301,7 @@ Looked at `f666b62`, read only. All its branches are in `main`; two look unmerge
 | --- | --- | --- |
 | #28 Parts of a rig, #9 smooth keys | [#40](https://github.com/Israel-Laguan/scene-cli/pull/40) | |
 | #29 Repairs with Blender | [#41](https://github.com/Israel-Laguan/scene-cli/pull/41) | |
-| #30 Layers in Three.js | [#41](https://github.com/Israel-Laguan/scene-cli/pull/41) | The three Rig Lab models of Sketchfab could not be reached |
+| #30 Layers in Three.js | [#41](https://github.com/Israel-Laguan/scene-cli/pull/41) | The three Rig Lab models of Sketchfab were [tried later](browser-acting.md#the-three-models-of-rig-lab). No old notes to compare with are known |
 
 ## A fresh clone
 

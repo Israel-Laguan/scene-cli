@@ -146,6 +146,11 @@ fn deform(name: &str) -> Guess {
     Some((bone, 1))
 }
 
+/// `Hips` of `Hips_01`.
+fn unnumbered(name: &str) -> &str {
+    name.rsplit_once('_').filter(|(_, n)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())).map_or(name, |(stem, _)| stem)
+}
+
 /// VRM files say which node is which, whatever the names are.
 fn vrm_extension(doc: &Value, tree: &Tree) -> Result<BTreeMap<CanonicalBone, Vec<usize>>> {
     let mut out: BTreeMap<_, Vec<_>> = BTreeMap::new();
@@ -248,6 +253,9 @@ pub fn find(doc: &Value, tree: &Tree, overrides: &[(CanonicalBone, String)]) -> 
     if joints.is_empty() {
         return Err("the model has no skin, so there is nothing to pose. Export it with its armature".into());
     }
+    // Sketchfab puts a number behind the name of every joint. Numbers of only some joints are part of their names.
+    let called = |i: usize| doc["nodes"][i]["name"].as_str();
+    let numbered = joints.iter().all(|&j| called(j).is_some_and(|n| n == "_rootJoint" || unnumbered(n) != n));
     let mut conventions = vec![("VRM humanoid", vrm_extension(doc, tree)?)];
     for (name, guess) in [
         ("canonical or VRM names", vrm as fn(&str) -> Guess),
@@ -258,8 +266,9 @@ pub fn find(doc: &Value, tree: &Tree, overrides: &[(CanonicalBone, String)]) -> 
     ] {
         let mut found: BTreeMap<_, (u8, Vec<usize>)> = BTreeMap::new();
         for &i in &tree.order {
-            let node = &doc["nodes"][i];
-            let Some((bone, fit)) = node["name"].as_str().filter(|_| node["mesh"].is_null()).and_then(guess) else { continue };
+            let own = called(i).filter(|_| doc["nodes"][i]["mesh"].is_null());
+            let own = if numbered && joints.contains(&i) { own.map(unnumbered) } else { own };
+            let Some((bone, fit)) = own.and_then(guess) else { continue };
             // A skin joint beats a helper node of the same name.
             let fit = fit * 2 + u8::from(joints.contains(&i));
             let entry = found.entry(bone).or_default();

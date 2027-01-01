@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Part of every plan id, so that a plan of another version is not taken for one of this.
-pub const TOOL: &str = "scene-cli modules 1";
+pub const TOOL: &str = "scene-cli modules 2";
 
 /// What somebody chose. Without any of it, the plan says what the file itself shows.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -500,7 +500,12 @@ impl Work<'_> {
                 0 => "no finger joints, so things can only be attached to the wrist".into(),
                 n => format!("{good} of {n} finger chains move skin"),
             }];
-            self.take(&id, all.iter().copied());
+            // Many rigs end a finger with a joint that moves nothing. If skin follows a joint between or below, it is part of something else.
+            let moves = |i: usize| self.rig.seen.weights[i] > 0.;
+            let tips = self.rig.order.iter().copied().filter(|i| !moves(*i) && !self.taken.contains_key(i) && !all.contains(i));
+            let tips = tips.filter(|i| self.rig.above(*i).find(|a| all.contains(a) || moves(*a)).is_some_and(|a| all.contains(&a)));
+            let tips: Vec<_> = tips.filter(|i| !self.rig.order.iter().any(|b| moves(*b) && self.rig.above(*b).any(|a| a == *i))).collect();
+            self.take(&id, all.iter().copied().chain(tips));
             // The wrist itself is one of the 17 controls.
             let attached_to = Some(self.rig.node(wrist));
             let others = all.iter().map(|i| self.rig.node(*i)).collect();
@@ -593,7 +598,15 @@ impl Work<'_> {
         let checks = vec![check(
             "faceShapes",
             status != Status::Missing,
-            if status == Status::Missing { "no face shapes and no face joints" } else { "shapes or joints of the face are there" },
+            if status != Status::Missing {
+                "shapes or joints of the face are there"
+            } else if shapes.is_empty() {
+                "no face shapes and no face joints"
+            } else if face.channels.is_empty() {
+                "the names of the shapes do not say what they do, and there are no face joints"
+            } else {
+                "the shapes with known names only move the jaw or the eyes, and there are no face joints"
+            },
         )];
         let binding = if all.is_empty() { if below.is_empty() { Binding::None } else { Binding::Skin } } else { Binding::Shapes };
         let others = below.iter().map(|i| self.rig.node(*i)).collect();

@@ -8,3 +8,11 @@ export function plain(uri: string): string {
   }
   return name.split('/').filter(part => part !== '' && part !== '.').join('/')
 }
+
+export const isModel = (path: string) => /\.(glb|gltf)$/i.test(path)
+
+/** The files in the folder of a model and below it, with names relative to it. */
+export function beside<T>(model: string, chosen: Map<string, T>): Map<string, T> {
+  const folder = model.slice(0, model.lastIndexOf('/') + 1)
+  return new Map([...chosen].filter(([path]) => path.startsWith(folder)).map(([path, file]) => [path.slice(folder.length), file]))
+}

@@ -1,8 +1,9 @@
 import { BufferGeometry, Color, DirectionalLight, GridHelper, HemisphereLight, LineBasicMaterial, LineSegments, Mesh, MeshStandardMaterial, PerspectiveCamera, Scene, SphereGeometry, Vector3, WebGLRenderer } from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { TransformControls } from 'three/addons/controls/TransformControls.js'
-import init from '../../pkg/model_tools_browser.js'
+import init, { Source } from '../../pkg/model_tools_browser.js'
 import type { Files } from '../job.ts'
+import { beside, isModel } from '../names.ts'
 import { Actor, type Answer, type Cue, type Layer } from './actor.ts'
 
 function element<T extends HTMLElement>(id: string, type: new () => T): T {
@@ -10,7 +11,8 @@ function element<T extends HTMLElement>(id: string, type: new () => T): T {
   if (!(found instanceof type)) throw new Error(`#${id} is missing`)
   return found
 }
-const [files, more] = [element('files', HTMLInputElement), element('more', HTMLInputElement)]
+const [files, folder] = [element('files', HTMLInputElement), element('folder', HTMLInputElement)]
+const [more, moreFolder] = [element('more', HTMLInputElement), element('more-folder', HTMLInputElement)]
 const [status, error, work] = [element('status', HTMLParagraphElement), element('error', HTMLParagraphElement), element('work', HTMLDivElement)]
 const [canvas, playing, speed] = [element('view', HTMLCanvasElement), element('playing', HTMLButtonElement), element('speed', HTMLInputElement)]
 const [skeleton, controls, layers] = [element('skeleton', HTMLInputElement), element('controls', HTMLDivElement), element('layers', HTMLUListElement)]
@@ -66,17 +68,23 @@ class Skeleton {
 }
 
 const read = async (list: FileList): Promise<Files> => {
-  const all = await Promise.all([...list].map(async (file): Promise<Files[0]> => [file.name, new Uint8Array(await file.arrayBuffer())]))
-  const model = all.find(([name]) => /\.(glb|gltf)$/i.test(name))
-  if (!model) throw new Error('There is no GLB or glTF file in this selection.')
-  return [model, ...all.filter(file => file !== model)]
+  const chosen = new Map([...list].map(file => [file.webkitRelativePath || file.name, file]))
+  const path = [...chosen.keys()].filter(isModel).sort()[0]
+  if (!path) throw new Error('There is no GLB or glTF file in this selection.')
+  const bytes = async (file: File) => new Uint8Array(await file.arrayBuffer())
+  const model: Files[0] = [path.slice(path.lastIndexOf('/') + 1), await bytes(chosen.get(path)!)]
+  await init()
+  using source = new Source(...model)
+  const around = beside(path, chosen)
+  const needed = source.needs().filter(name => around.has(name))
+  return [model, ...await Promise.all(needed.map(async (name): Promise<Files[0]> => [name, await bytes(around.get(name)!)]))]
 }
 
 function clear() {
   bones?.remove()
   actor?.dispose()
   actor = bones = undefined
-  work.hidden = more.disabled = true
+  work.hidden = more.disabled = moreFolder.disabled = true
 }
 
 async function attempt(doing: string, job: (current: () => boolean) => Promise<string>) {
@@ -191,7 +199,7 @@ function describe(a: Actor) {
   made.textContent = [
     a.made?.converted ? 'The file was no actor, so its joints were converted here. The file itself is as it was.' : '',
     repairs.length ? `${repairs.join(' and ')} would need a repair.` : '',
-    a.untextured ? 'Some textures, such as KTX2, cannot be shown here.' : '',
+    a.untextured ? 'Some textures or materials, such as KTX2 and specular-glossiness, cannot be shown here.' : '',
   ].filter(Boolean).join(' ')
   modules.replaceChildren(...a.modules.map(m => {
     const row = document.createElement('tr')
@@ -229,11 +237,10 @@ function draw(time: number) {
   renderer.render(scene, camera)
 }
 
-files.addEventListener('change', () => void attempt('Reading the model…', async current => {
+for (const input of [files, folder]) input.addEventListener('change', () => void attempt('Reading the model…', async current => {
   clear()
-  if (!files.files?.length) return 'No model chosen.'
-  const chosen = await read(files.files)
-  await init()
+  if (!input.files?.length) return 'No model chosen.'
+  const chosen = await read(input.files)
   const found = await Actor.load(chosen)
   if (!current()) {
     found.dispose()
@@ -251,13 +258,13 @@ files.addEventListener('change', () => void attempt('Reading the model…', asyn
   build(actor)
   describe(actor)
   list()
-  work.hidden = more.disabled = false
+  work.hidden = more.disabled = moreFolder.disabled = false
   return `Playing ${chosen[0]![0]}.`
 }))
 
-more.addEventListener('change', () => void attempt('Reading the clips…', async current => {
-  if (!more.files?.length || !actor) return 'No clips taken.'
-  const other = await Actor.load(await read(more.files))
+for (const input of [more, moreFolder]) input.addEventListener('change', () => void attempt('Reading the clips…', async current => {
+  if (!input.files?.length || !actor) return 'No clips taken.'
+  const other = await Actor.load(await read(input.files))
   try {
     if (!current() || !actor) return ''
     const names = other.clips.map(c => actor!.borrow(other, c.name, actor!.clips.some(own => own.name === c.name) ? `${c.name} (taken)` : c.name))

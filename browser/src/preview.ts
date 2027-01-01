@@ -45,7 +45,7 @@ export class Preview {
       this.#model = scene
       this.#scene.add(scene)
       this.#frame(scene)
-      return missing ? 'This preview cannot show some textures, such as KTX2. The file itself keeps them.' : ''
+      return missing ? 'This preview cannot show some textures or materials, such as KTX2 and specular-glossiness. The file itself keeps them.' : ''
     } catch (error) {
       return `This model has no preview: ${error instanceof Error ? error.message : error}`
     }

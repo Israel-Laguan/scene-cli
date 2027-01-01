@@ -95,10 +95,32 @@ UPDATE_BROWSER_SAMPLES=1 cargo test --workspace --test browser_samples
 | Ogre without fingers, or with finger joints that move no skin | yes | | wrist | | head | |
 | Winged creature | yes | | wrist | | head | wings |
 | Tailed creature | yes | | wrist | | head | tail |
+| [African Female Rigged with Mouth Morphs](https://sketchfab.com/3d-models/african-female-rigged-with-mouth-morphs-ffd218c1ae864283b8d72394acdb4c45) by Dale.Nolan, CC Attribution | a still pose, others borrowed | yes | fingers | no | eyes and head | |
+| [Ogre Character](https://sketchfab.com/3d-models/ogre-character-676c3e1fb1154768b4f99410c38ea00f) by Snackwacko, CC Attribution | yes, 4 | | wrist | no | head | |
+| [The Winged Huntress](https://sketchfab.com/3d-models/the-winged-huntress-11268b10989246c981d872849cc8bb8e) by Marcus Rain Skoog, CC Attribution | yes, 1 | yes | fingers | no | eyes and head | wings and cape |
 
-The creatures are synthetic and run in CI. The human, ogre and huntress of Rig Lab on Sketchfab were not tried, because the site could not be reached from where this was made.
+The creatures are synthetic and run in CI. The last three are the human, ogre and huntress of Rig Lab. They were tried by hand in `play.html` and are not part of this repository.
 
-Chromium was tried. The page needs WebGL 2 and WebAssembly. KTX2 textures are not shown.
+Chrome was tried. The page needs WebGL 2 and WebAssembly. KTX2 textures and materials of the old extension `KHR_materials_pbrSpecularGlossiness` are not shown, and the page says so. If the textures of a model are in a folder, choose the folder.
+
+### The three models of Rig Lab
+
+No notes of the original observations are known, so there was nothing to compare with. This is what was seen with the glTF downloads of Sketchfab.
+
+| | Human | Ogre | Huntress |
+| --- | --- | --- | --- |
+| Opens as downloaded | yes | no, its rest pose is not its bind pose | no, her joint names are not known, and her rest pose is not her bind pose |
+| What was done before | nothing | the joints were put into the bind pose, outside scene-cli | the same, and [options](rig-modules.md) that name 17 controls, 30 finger joints, 2 eyes and the cape |
+| Largest difference of the copy, at rest and in clips | 0.0002 mm | 0.005 mm and 0.12 mm | 0.0003 mm |
+| SHA-256 of the archive | `ffab5b3e171b76709b2743f29d5bc84a307dcf8ad28a905754387a35c1854f25` | `3472816d7b8e60d6dbfc8f559be3658b5468a20c274c50caed535be4fd5bdcd6` | `e5ee6ebb15b0561655613db87d4eca3c63a5901689a88d562347218e567aceca` |
+
+On all three, a hand stayed at its place while the clip changed, and stopped at full length when the place was too far away. Each layer moved only its own joints. Switched off, it left the exact pose of the clip, also after 120 switches. Switching to another model and back worked.
+
+What the files themselves do not allow:
+
+- **Human:** the download has no face shapes, despite its name, so there is no expression and no speech. Its one clip is a still pose. Its materials are of the old extension, so it is white in the page, and all of them are transparent, so some gaps show between fingers and clothes.
+- **Ogre:** no finger joints, no eye joints and no face.
+- **Huntress:** five face shapes without names, so only her clip can use them. Nearly all of each wing follows its first joint, so wings turn as one piece. 112 vertices of her hair have no weights and stay behind when she moves.
 
 ## How fast
 

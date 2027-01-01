@@ -6,6 +6,7 @@ mod support;
 use il_teatrino_model::modules::{Options, Plan};
 use model_tools::document::{Model, index, list, list_mut};
 use model_tools::modules::{Refused, Source, derive, inspect};
+use model_tools::scene::Tree;
 use ragatta_core::modules::{Binding, Manifest, Module, Status};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -280,6 +281,174 @@ fn a_tail_can_start_at_the_hip_itself() {
     assert_eq!(part(&look(&path, json!({})), "tail.0").joints[0].node.name, "Tail1");
 }
 
+/// Sketchfab puts a number behind the name of every joint, and one more joint above them.
+#[test]
+fn joints_that_sketchfab_numbered_are_still_known() {
+    let dir = tempfile::tempdir().unwrap();
+    let number = |name: &str, only: fn(&str) -> bool| {
+        changed(&dir.path().join(format!("{name}{}", only("Hips"))), name, |m| {
+            let joints: Vec<_> = list(&m.doc["skins"][0], "joints").iter().filter_map(index).collect();
+            for (k, &j) in joints.iter().enumerate() {
+                let own = m.doc["nodes"][j]["name"].as_str().unwrap().to_owned();
+                if only(&own) {
+                    m.doc["nodes"][j]["name"] = json!(format!("mixamorig:{own}_{k:02}"));
+                }
+            }
+        })
+    };
+    for name in ["ogre", "winged", "ogre_bare_fingers"] {
+        let path = number(name, |_| true);
+        let (plain, plan) = (look(&creature(name), json!({})), look(&path, json!({})));
+        let brief = |p: &Plan| p.manifest.modules.iter().map(|m| (m.id.clone(), m.status, m.offers.clone())).collect::<Vec<_>>();
+        assert_eq!(brief(&plan), brief(&plain), "{name}");
+        assert!(derive(&path, "made.glb", &Options::default(), &plan.plan_id).unwrap().converted);
+    }
+    // Numbers of only some joints are part of their names.
+    let plan = look(&number("ogre", |n| n.starts_with("Spine")), json!({}));
+    assert_eq!(part(&plan, "body").status, Status::Approximate);
+}
+
+/// Mixamo ends each finger with a joint that moves nothing.
+#[test]
+fn the_end_of_a_finger_is_no_limb() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = changed(dir.path(), "ogre_bare_fingers", |m| {
+        let binds = index(&m.doc["skins"][0]["inverseBindMatrices"]).unwrap();
+        let mut values = m.arrays[binds].to_floats();
+        for last in ["LeftHandIndex3", "RightHandThumb3"] {
+            let (above, tip) = (node(&m.doc, last), list(&m.doc, "nodes").len());
+            list_mut(&mut m.doc, "nodes").push(json!({"name": last.replace('3', "4"), "translation": [0, 0.02, 0]}));
+            m.doc["nodes"][above]["children"] = json!([tip]);
+            list_mut(&mut m.doc["skins"][0], "joints").push(json!(tip));
+            values.extend_from_within(..16);
+        }
+        m.arrays[binds] = model_tools::array::Array::floats(16, values);
+    });
+    let ids = |p: &Plan| p.manifest.modules.iter().map(|m| m.id.clone()).collect::<Vec<_>>();
+    let repairs = |p: &Plan| p.repairs.iter().map(|r| r.module.clone()).collect::<Vec<_>>();
+    let (plain, plan) = (look(&creature("ogre_bare_fingers"), json!({})), look(&path, json!({})));
+    assert_eq!((ids(&plan), repairs(&plan)), (ids(&plain), repairs(&plain)));
+}
+
+/// A claw on a finger is a part of its own, with its end and with a joint above it that moves nothing.
+#[test]
+fn a_claw_on_a_finger_keeps_its_own_joints() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = changed(dir.path(), "ogre_bare_fingers", |m| {
+        let first = list(&m.doc, "nodes").len();
+        let finger = node(&m.doc, "LeftHandIndex3");
+        m.doc["nodes"][finger]["children"] = json!([first]);
+        for (k, name) in ["ClawBase", "ClawRoot", "ClawTip"].into_iter().enumerate() {
+            let mut joint = json!({"name": name, "translation": [0, 0.02, 0]});
+            if k < 2 {
+                joint["children"] = json!([first + k + 1]);
+            }
+            list_mut(&mut m.doc, "nodes").push(joint);
+        }
+        // The skin follows the second of them where it followed the head.
+        let binds = index(&m.doc["skins"][0]["inverseBindMatrices"]).unwrap();
+        let rest = Tree::new(&m.doc).unwrap().rest(&m.doc);
+        let head = node(&m.doc, "Head");
+        let joints = list_mut(&mut m.doc["skins"][0], "joints");
+        let (old, new) = (joints.iter().position(|j| index(j) == Some(head)).unwrap(), joints.len() + 1);
+        joints.extend((first..first + 3).map(|j| json!(j)));
+        let mut values = m.arrays[binds].to_floats();
+        values.extend((first..first + 3).flat_map(|j| rest[j].inverse().as_mat4().to_cols_array()));
+        m.arrays[binds] = model_tools::array::Array::floats(16, values);
+        let used = index(&m.doc["meshes"][0]["primitives"][0]["attributes"]["JOINTS_0"]).unwrap();
+        let model_tools::array::Data::U16(used) = &mut m.arrays[used].data else { panic!() };
+        let some = used.iter_mut().filter(|j| usize::from(**j) == old).step_by(2);
+        some.for_each(|j| *j = new as u16);
+    });
+    for joints in [json!(["ClawRoot", "ClawTip"]), json!(["ClawBase", "ClawRoot", "ClawTip"])] {
+        let plan = look(&path, json!({"modules": {"claw": {"kind": "appendage", "joints": joints}}}));
+        assert!(!stops(&plan).contains(&"conflict"), "{:?}", plan.stops);
+        assert_eq!(part(&plan, "claw").joints.len(), joints.as_array().unwrap().len());
+    }
+}
+
+/// What a joint without weights has as its bind matrix or its scale changes nothing that anybody sees.
+#[test]
+fn joints_that_move_no_skin_may_have_any_bind_pose() {
+    let dir = tempfile::tempdir().unwrap();
+    // As Sketchfab writes it: a first joint above all others, and ends of which nobody kept the bind pose.
+    let path = changed(dir.path(), "ogre", |m| {
+        let binds = index(&m.doc["skins"][0]["inverseBindMatrices"]).unwrap();
+        let mut values = m.arrays[binds].to_floats();
+        let (count, hips) = (list(&m.doc, "nodes").len(), node(&m.doc, "Hips"));
+        list_mut(&mut m.doc, "nodes").extend([
+            json!({"name": "_rootJoint", "translation": [0, 0.3, 0], "children": [hips]}),
+            json!({"name": "Holster", "translation": [0.1, 0, 0], "scale": [0.9, -1, 1]}),
+        ]);
+        let hand = node(&m.doc, "LeftHand");
+        m.doc["nodes"][hand]["children"] = json!([count + 1]);
+        list_mut(&mut m.doc["scenes"][0], "nodes").iter_mut().filter(|n| **n == hips).for_each(|n| *n = json!(count));
+        let joints = list_mut(&mut m.doc["skins"][0], "joints");
+        joints.insert(0, json!(count));
+        joints.push(json!(count + 1));
+        let nothing = glam::Mat4::IDENTITY.to_cols_array();
+        values = [&nothing[..], &values, &nothing].concat();
+        m.arrays[binds] = model_tools::array::Array::floats(16, values);
+        let used = index(&m.doc["meshes"][0]["primitives"][0]["attributes"]["JOINTS_0"]).unwrap();
+        let model_tools::array::Data::U16(used) = &mut m.arrays[used].data else { panic!() };
+        used.iter_mut().for_each(|j| *j += 1);
+    });
+    let plan = look(&path, json!({}));
+    let made = derive(&path, "made.glb", &Options::default(), &plan.plan_id).map_err(|e| format!("{e:?}").chars().take(300).collect::<String>()).unwrap();
+    assert!(made.converted && made.comparison.rest_vertex_m < 1e-6 && made.comparison.animated_vertex_m < 1e-6, "{:?}", made.comparison);
+}
+
+/// The controls rest in a T pose. A model whose arms hang gets them straight, and still shows the same.
+#[test]
+fn a_model_with_hanging_arms_is_made_and_compared() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = changed(dir.path(), "ogre", |m| {
+        for (arm, degrees) in [("LeftArm", -50f32), ("RightArm", 50.), ("LeftForeArm", -10.), ("LeftLeg", 5.)] {
+            let arm = node(&m.doc, arm);
+            m.doc["nodes"][arm]["rotation"] = json!(glam::Quat::from_rotation_z(degrees.to_radians()).to_array());
+        }
+        // Bound the way it stands now.
+        let rest = Tree::new(&m.doc).unwrap().rest(&m.doc);
+        let binds = index(&m.doc["skins"][0]["inverseBindMatrices"]).unwrap();
+        let joints = list(&m.doc["skins"][0], "joints").iter().filter_map(index);
+        let values = joints.flat_map(|j| rest[j].inverse().as_mat4().to_cols_array()).collect();
+        m.arrays[binds] = model_tools::array::Array::floats(16, values);
+    });
+    let plan = look(&path, json!({}));
+    let made = derive(&path, "made.glb", &Options::default(), &plan.plan_id).map_err(|e| format!("{e:?}").chars().take(300).collect::<String>()).unwrap();
+    assert!(made.comparison.vertices > 100 && made.comparison.rest_vertex_m < 1e-6 && made.comparison.animated_vertex_m < 1e-6, "{:?}", made.comparison);
+    let again = Model::parse(&made.export.files().last().unwrap().1, &|_: &str| Err("nothing".into())).unwrap();
+    let rest = Tree::new(&again.doc).unwrap().rest(&again.doc);
+    let height = |name: &str| rest[node(&again.doc, name)].w_axis.y;
+    assert!((height("upper_arm.L") - height("hand.L")).abs() < 1e-6 && (height("upper_arm.R") - height("hand.R")).abs() < 1e-6);
+}
+
+/// Shapes without names are there, but nobody can ask for them.
+#[test]
+fn shapes_without_names_are_not_called_missing() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = changed(dir.path(), "ogre", |m| {
+        let primitive = &mut m.doc["meshes"][0]["primitives"][0];
+        primitive["targets"] = json!([{"POSITION": primitive["attributes"]["POSITION"]}]);
+    });
+    let why = |p: &Plan| part(p, "face").checks[0].detail.clone();
+    assert_eq!(why(&look(&creature("ogre"), json!({}))), "no face shapes and no face joints");
+    let plan = look(&path, json!({}));
+    assert_eq!((part(&plan, "face").status, part(&plan, "face").offers.len()), (Status::Missing, 0));
+    assert_eq!(why(&plan), "the names of the shapes do not say what they do, and there are no face joints");
+    // These names are known, but belong to other parts.
+    for (name, id) in [("jawOpen", "jaw"), ("eyeLookUpLeft", "eyes")] {
+        let path = changed(&dir.path().join(name), "ogre", |m| {
+            let mesh = &mut m.doc["meshes"][0];
+            mesh["primitives"][0]["targets"] = json!([{"POSITION": mesh["primitives"][0]["attributes"]["POSITION"]}]);
+            mesh["extras"] = json!({"targetNames": [name]});
+        });
+        let plan = look(&path, json!({}));
+        assert_ne!(part(&plan, id).status, Status::Missing);
+        assert_eq!(why(&plan), "the shapes with known names only move the jaw or the eyes, and there are no face joints");
+    }
+}
+
 #[test]
 fn bind_matrices_of_another_size_are_a_damaged_file() {
     let dir = tempfile::tempdir().unwrap();
@@ -325,7 +494,7 @@ fn every_vertex_and_face_shape_is_compared() {
     let other = |change: &dyn Fn(&mut Model)| {
         let mut m = source.clone();
         change(&mut m);
-        model_tools::modules::compare(&source, &m, glam::DMat4::IDENTITY).unwrap()
+        model_tools::modules::compare(&source, &m, glam::DMat4::IDENTITY, &[]).unwrap()
     };
     let same = other(&|_| {});
     assert!(same.differs.is_empty() && same.rest_vertex_m == 0. && same.animated_vertex_m == 0.);

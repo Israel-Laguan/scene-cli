@@ -410,6 +410,23 @@ test('the scene that a file starts with acts, and names without a tag are not en
   assert.equal(skins.can('grip.L').uses, 'fingers')
 })
 
+test('a body that nobody recognizes is refused with the reason', async () => {
+  const strange = changed([['mannequin.glb', untagged()]], doc => doc.nodes.forEach((n: any, i: number) => { if (n.mesh === undefined) n.name = `thing ${i}` }))
+  await assert.rejects(Actor.load(strange, noTextures), error => /no joint for .*hand\.L/.test(String(error)) && /scene-cli rig/.test(String(error)))
+})
+
+test('materials that Three.js does not know are not passed over in silence', async () => {
+  assert.equal((await open(files(creature('ogre')))).untextured, false)
+  const made = async (name: string, required: boolean) => (await open(changed(files(creature('ogre')), doc => {
+    doc.extensionsUsed = [name]
+    if (required) doc.extensionsRequired = [name]
+    doc.materials[0].extensions = { [name]: {} }
+  }))).untextured
+  assert.equal(await made('KHR_materials_pbrSpecularGlossiness', true), true)
+  assert.equal(await made('KHR_materials_pbrSpecularGlossiness', false), true)
+  for (const known of ['KHR_materials_unlit', 'KHR_materials_clearcoat']) assert.equal(await made(known, false), false, known)
+})
+
 test('a mesh below another mesh has a face of its own', async () => {
   const actor = await open(changed(avatarFiles(), (doc, add) => {
     const parent = doc.nodes.findIndex((n: any) => n.mesh !== undefined)

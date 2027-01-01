@@ -62,12 +62,34 @@ fn name(model: &Model, node: usize) -> String {
     model.doc["nodes"][node]["name"].as_str().map_or_else(|| format!("#{node}"), str::to_owned)
 }
 
+/// For each skin, the places in its list of the joints that move a vertex. Nobody sees what the others have as bind matrix or scale.
+fn moving(model: &Model) -> Result<Vec<BTreeSet<usize>>> {
+    let mut out = vec![BTreeSet::new(); list(&model.doc, "skins").len()];
+    for node in list(&model.doc, "nodes") {
+        let (Some(mesh), Some(skin)) = (index(&node["mesh"]), index(&node["skin"])) else { continue };
+        let found = out.get_mut(skin).ok_or("a node names a missing skin")?;
+        for a in list(&model.doc["meshes"][mesh], "primitives").iter().map(|p| &p["attributes"]) {
+            for (joints, weights) in (0..).map_while(|n| Some((a.get(format!("JOINTS_{n}"))?, a.get(format!("WEIGHTS_{n}"))?))) {
+                let (joints, weights) = (model.array(joints)?, model.array(weights)?);
+                let width = joints.width.min(weights.width);
+                let used = (0..joints.len().min(weights.len())).flat_map(|v| (0..width).map(move |c| (v, c))).filter(|(v, c)| weights.get(*v, *c) > 0.);
+                found.extend(used.map(|(v, c)| joints.get(v, c) as usize));
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// Make joints rigid, and put the actor's root and its skinned meshes at the origin.
-fn frames(model: &Model, tree: &Tree, rest: &[DMat4], rig: &Rig, space: &Space) -> Result<Frames> {
+fn frames(model: &Model, tree: &Tree, rest: &[DMat4], rig: &Rig, space: &Space, moving: &[BTreeSet<usize>]) -> Result<Frames> {
     let nodes = list(&model.doc, "nodes");
     let mut rigid: BTreeSet<usize> = list(&model.doc, "skins").iter().flat_map(|s| list(s, "joints")).filter_map(index).collect();
     rigid.extend(rig.bones.values());
     rigid.extend(rigid.clone().into_iter().flat_map(|j| tree.ancestors(j).collect::<Vec<_>>()));
+    let skins = list(&model.doc, "skins").iter().zip(moving);
+    let mut needed: BTreeSet<usize> = skins.flat_map(|(s, used)| used.iter().filter_map(|k| index(list(s, "joints").get(*k)?))).collect();
+    needed.extend(rig.bones.values());
+    needed.extend(needed.clone().into_iter().flat_map(|j| tree.ancestors(j).collect::<Vec<_>>()));
     let above: BTreeSet<_> = tree.ancestors(rig.bones[&Bone::Pelvis]).collect();
     let mut out = vec![DMat4::IDENTITY; nodes.len()];
     for &i in &tree.order {
@@ -79,8 +101,11 @@ fn frames(model: &Model, tree: &Tree, rest: &[DMat4], rig: &Rig, space: &Space) 
         if above.contains(&i) || skinned {
             out[i] = world.inverse();
         } else if rigid.contains(&i) && nodes[i]["mesh"].is_null() {
-            let scale = uniform_scale(&world).ok_or_else(|| format!("{} is mirrored or scaled unevenly. Apply its scale before exporting", name(model, i)))?;
-            out[i] = DMat4::from_scale(DVec3::splat(1. / scale));
+            match uniform_scale(&world) {
+                Some(scale) => out[i] = DMat4::from_scale(DVec3::splat(1. / scale)),
+                None if !needed.contains(&i) && world.inverse().is_finite() => {}
+                None => return Err(format!("{} is mirrored or scaled unevenly. Apply its scale before exporting", name(model, i))),
+            }
         }
         if !out[i].is_finite() {
             return Err(format!("{} has no size", name(model, i)));
@@ -97,7 +122,8 @@ pub fn bake(model: &mut Model, tree: &Tree, rest: &[DMat4], rig: &Rig, space: &S
             return Err(format!("skin {s} uses joints outside the scene"));
         }
     }
-    let frames = frames(model, tree, rest, rig, space)?;
+    let moving = moving(model)?;
+    let frames = frames(model, tree, rest, rig, space, &moving)?;
     let worlds = frames.apply(space, rest);
     let mut moved = Vec::new();
     for s in 0..list(&model.doc, "skins").len() {
@@ -112,15 +138,15 @@ pub fn bake(model: &mut Model, tree: &Tree, rest: &[DMat4], rig: &Rig, space: &S
             }
             (0..joints.len()).map(|e| DMat4::from_cols_array(&std::array::from_fn(|c| a.get(e, c)))).collect()
         };
-        // In the bind pose every joint moves the vertices by the same matrix.
+        // In the bind pose every joint that moves vertices moves them by the same matrix.
         let binds: Vec<_> = joints.iter().zip(&inverse).map(|(j, ibm)| space.world * rest[*j] * *ibm).collect();
-        let bind = binds[0];
+        let bind = moving[s].first().and_then(|k| binds.get(*k)).copied().unwrap_or(binds[0]);
         if uniform_scale(&bind).is_none() {
             return Err(format!("skin {s} is mirrored or scaled unevenly. Apply the scale before exporting"));
         }
         let undo = bind.inverse();
-        let posed: Vec<_> =
-            joints.iter().zip(&binds).filter(|(_, b)| difference(&(**b * undo), &DMat4::IDENTITY) > BIND_TOLERANCE).map(|(j, _)| name(model, *j)).collect();
+        let away = |k: &usize| moving[s].contains(k) && difference(&(binds[*k] * undo), &DMat4::IDENTITY) > BIND_TOLERANCE;
+        let posed: Vec<_> = (0..joints.len()).filter(away).map(|k| name(model, joints[k])).collect();
         if !posed.is_empty() {
             return Err(format!("the rest pose differs from the bind pose at {}. Export the model in its bind pose", posed.join(", ")));
         }

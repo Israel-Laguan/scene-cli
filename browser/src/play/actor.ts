@@ -117,7 +117,7 @@ export class Actor {
   readonly modules: Module[]
   /** What was changed on the way in, if the file was no actor yet. */
   readonly made?: { converted: boolean, repairs: { module: string, reason: string }[] }
-  /** Some textures cannot be shown. */
+  /** Some textures or materials cannot be shown. */
   readonly untextured: boolean
   /** What became of each contact in the last frame. */
   reached: Reached[] = []

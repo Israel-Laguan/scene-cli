@@ -13,7 +13,7 @@ use glam::{Quat, Vec3};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 /// `weight` of the way from `a` to `b`. Each joint takes the short way. A joint that one of them does not name is straight there,
-/// as the renderer has it.
+/// as the renderer has it. `joints` has already named the feet.
 pub fn mix(a: &CanonicalPose, b: &CanonicalPose, weight: f32) -> CanonicalPose {
     let turn = |p: &CanonicalPose, bone| p.rotations.get(bone).map_or(Quat::IDENTITY, |q| Quat::from_array(*q).normalize());
     let bones: BTreeSet<_> = a.rotations.keys().chain(b.rotations.keys()).collect();
@@ -25,8 +25,16 @@ pub fn mix(a: &CanonicalPose, b: &CanonicalPose, weight: f32) -> CanonicalPose {
     }
 }
 
-/// The joints of a shared selection after `sec` seconds, or why it cannot fade.
+/// The joints of a shared selection after `sec` seconds with both feet, or why it cannot fade.
 fn joints(scene: &SceneDoc, asset: &AssetDef, selection: Option<&str>, sec: f32) -> Result<CanonicalPose, String> {
+    let mut pose = shared(scene, asset, selection, sec)?;
+    if let Some(rig) = &asset.rig_profile {
+        rig.rest_feet(&mut pose);
+    }
+    Ok(pose)
+}
+
+fn shared(scene: &SceneDoc, asset: &AssetDef, selection: Option<&str>, sec: f32) -> Result<CanonicalPose, String> {
     let name = selection.ok_or("a placement without a pose cannot fade")?;
     let named = scene.pose(asset, name);
     if named.is_some_and(|p| {

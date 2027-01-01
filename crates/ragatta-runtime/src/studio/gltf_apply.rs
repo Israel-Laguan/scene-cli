@@ -83,6 +83,7 @@ pub(super) fn spawn(
     };
     let (canonical_pose, canonical_root_delta, wanted) = if let Some(mut cpose) = canonical_resolved {
         let profile = a.rig_profile.as_ref().ok_or_else(|| RuntimeError::Asset(format!("asset `{}` has no rigProfile for canonical playback", a.id)))?;
+        profile.rest_feet(&mut cpose);
         let var = scene.pose_variation(p);
         let mut raw_map = BTreeMap::new();
         for (&bone, bp) in &profile.bones {

@@ -125,7 +125,7 @@ impl ContactConstraint {
         self.start_frame.is_some() || self.end_frame.is_some()
     }
 
-    fn validate_range(&self) -> Result<(), String> {
+    pub(crate) fn validate_range(&self) -> Result<(), String> {
         let fade = self.fade_frames;
         if let (Some(start), Some(end)) = (self.start_frame, self.end_frame) {
             if start > end {
@@ -459,22 +459,32 @@ fn check_frames(cut: &CutDef, base: &BTreeMap<&str, Placement>, library: &BTreeM
     if held.is_empty() && ranges.is_empty() {
         return Ok(());
     }
+    let merge = |anchor| {
+        let mut merged = base.clone();
+        for (id, o) in &cut.anchor(anchor).placements {
+            merged.entry(id.as_str()).and_modify(|p| o.apply_rig(p));
+        }
+        merged
+    };
+    let settled = |mut merged: BTreeMap<&str, Placement>, frame, at: &str| {
+        merged.values_mut().for_each(|p| hold(&mut p.contacts, Some(frame)));
+        order(merged.values()).map(drop).map_err(|e| format!("{e}{at}"))
+    };
+    // A selected anchor shows without its beats, so they cannot hide a cycle there.
+    settled(merge(CutAnchorMode::Start), 0, &format!(" (cut `{}` start)", cut.id))?;
+    settled(merge(CutAnchorMode::End), cut.duration_frames.max(1) - 1, &format!(" (cut `{}` end)", cut.id))?;
     // Frames where something changes: a beat or a contact starts or has ended, or the end anchor takes over.
     let middle = cut.duration_frames / 2;
     let changes: BTreeSet<u32> =
         held.iter().map(|(range, ..)| *range).chain(ranges).flat_map(|(start, end)| [start, end.saturating_add(1)]).chain([0, middle]).collect();
     for frame in changes.into_iter().filter(|f| *f < cut.duration_frames.max(1)) {
-        let mut merged = base.clone();
-        for (id, o) in &cut.anchor(if crate::sequence::late(cut, frame) { CutAnchorMode::End } else { CutAnchorMode::Start }).placements {
-            merged.entry(id.as_str()).and_modify(|p| o.apply_rig(p));
-        }
+        let mut merged = merge(if crate::sequence::late(cut, frame) { CutAnchorMode::End } else { CutAnchorMode::Start });
         for (_, id, contacts) in held.iter().filter(|((start, end), ..)| (*start..=*end).contains(&frame)) {
             merged.entry(id).and_modify(|p| p.contacts.clone_from(contacts));
         }
         let at = format!(" (cut `{}`, frame {frame})", cut.id);
         check(&merged, library, &at)?;
-        merged.values_mut().for_each(|p| hold(&mut p.contacts, Some(frame)));
-        order(merged.values()).map_err(|e| format!("{e}{at}"))?;
+        settled(merged, frame, &at)?;
     }
     Ok(())
 }

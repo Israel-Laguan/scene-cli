@@ -62,7 +62,8 @@ fn a_wrong_range_is_refused() {
     assert!(error(json!({"startFrame":2,"fadeFrames":2,"floorY":0})).contains("cannot fade"));
     // Also in a frame of the cut that does not show it, and in a beat.
     assert!(error(json!({"startFrame":2,"endFrame":3,"target":"nobody:head"})).contains("`nobody`"));
-    let beat = json!({"kind":"pose","id":"b","startFrame":0,"endFrame":9,"placementId":"pl_subject","poseOrAnim":"seated","contacts":hand(json!({"startFrame":5,"endFrame":4}))});
+    // The beat is after the end of the cut, so no frame shows it.
+    let beat = json!({"kind":"pose","id":"b","startFrame":20,"endFrame":30,"placementId":"pl_subject","poseOrAnim":"seated","contacts":hand(json!({"startFrame":5,"endFrame":4}))});
     let beat = Diff::UpsertBeat { cut_id: CUT.into(), beat: serde_json::from_value(beat).unwrap() };
     assert!(reconcile(&s, beat).unwrap_err().to_string().contains("startFrame 5"));
 }
@@ -101,5 +102,8 @@ fn contacts_can_wait_for_each_other_only_at_different_times() {
     let free = json!({"kind":"pose","id":"free","startFrame":0,"endFrame":9,"placementId":"pl_subject","poseOrAnim":"seated","contacts":[]});
     let hidden = reconcile(&one, Diff::UpsertBeat { cut_id: CUT.into(), beat: serde_json::from_value(free).unwrap() }).unwrap().0;
     let hidden = with(&hidden, "other", hand(json!({"target":"pl_subject:hook","startFrame":4}))).unwrap();
+    // A selected anchor does not show beats, so there they do not help.
+    let error = with(&hidden, "other", hand(json!({"target":"pl_subject:hook","startFrame":0}))).unwrap_err();
+    assert!(error.contains("cycle") && error.contains("start)"), "{error}");
     assert!(reconcile(&hidden, Diff::RemoveBeat { cut_id: CUT.into(), beat_id: "free".into() }).is_err());
 }

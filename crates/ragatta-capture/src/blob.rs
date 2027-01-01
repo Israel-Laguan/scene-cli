@@ -6,6 +6,7 @@ use sha2::{Digest, Sha256};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 pub fn sha256_hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
@@ -64,13 +65,18 @@ pub fn licences(model: &Path) -> io::Result<Vec<PathBuf>> {
     Ok(found)
 }
 
+static LICENCE_TEMP_ID: AtomicU64 = AtomicU64::new(0);
+
 /// Stores the licence files of `model` for a copy that was made of it. Copies of several models share a folder, so each has its own
-/// `<copy>.licences`.
+/// `<copy>.licences`. A file that is there already is replaced whole or not at all.
 pub fn keep_licences(model: &Path, copy: &Path) -> io::Result<()> {
     let folder = copy.with_extension("licences");
     for file in licences(model)? {
         fs::create_dir_all(&folder)?;
-        fs::write(folder.join(file.file_name().expect("a listed file has a name")), fs::read(&file)?)?;
+        // Not named like a licence, so one that a crash leaves behind is never exported.
+        let tmp = folder.join(format!(".{}.{}.tmp", std::process::id(), LICENCE_TEMP_ID.fetch_add(1, Ordering::Relaxed)));
+        let kept = folder.join(file.file_name().expect("a listed file has a name"));
+        fs::write(&tmp, fs::read(&file)?).and_then(|()| fs::rename(&tmp, kept)).inspect_err(|_| _ = fs::remove_file(&tmp))?;
     }
     Ok(())
 }
@@ -88,5 +94,23 @@ mod tests {
         assert_eq!((&h1, &p1), (&h2, &p2));
         assert_eq!(h1, sha256_hex(b"mesh-data"));
         assert_eq!(fs::read(p1).unwrap(), b"mesh-data");
+    }
+
+    #[test]
+    fn a_kept_licence_is_replaced_whole_and_a_failure_leaves_nothing() {
+        let d = tempfile::tempdir().unwrap();
+        let (model, copy) = (d.path().join("m.glb"), d.path().join("store/c.glb"));
+        let kept = copy.with_extension("licences");
+        let names = || fs::read_dir(&kept).unwrap().map(|e| e.unwrap().file_name()).collect::<Vec<_>>();
+        for text in ["old terms", "new"] {
+            fs::write(d.path().join("LICENSE"), text).unwrap();
+            keep_licences(&model, &copy).unwrap();
+            assert_eq!((fs::read_to_string(kept.join("LICENSE")).unwrap().as_str(), names().len()), (text, 1));
+        }
+        // A folder in the place of the licence cannot be replaced by a file.
+        fs::remove_file(kept.join("LICENSE")).unwrap();
+        fs::create_dir(kept.join("LICENSE")).unwrap();
+        assert!(keep_licences(&model, &copy).is_err());
+        assert_eq!(names(), ["LICENSE"], "no temporary file is left");
     }
 }

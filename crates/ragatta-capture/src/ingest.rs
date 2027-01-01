@@ -361,7 +361,7 @@ fn inspect_document(doc: &gltf::Gltf, clip_names: &[String]) -> GltfInspection {
 
 /// Morph target names across the rendered scene's meshes (or all meshes when no scene exists), in glTF mesh index order.
 /// Uses `mesh.extras.targetNames` per glTF 2.0 convention, falling back to `target<index>` for unnamed targets.
-fn extract_morph_targets(doc: &gltf::Gltf, scene_meshes: &[usize]) -> Vec<String> {
+pub(crate) fn extract_morph_targets(doc: &gltf::Gltf, scene_meshes: &[usize]) -> Vec<String> {
     let all_meshes: Vec<_> = doc.meshes().collect();
     let mut indices: Vec<usize> = if doc.scenes().next().is_some() { scene_meshes.to_vec() } else { (0..all_meshes.len()).collect() };
     indices.sort_unstable();

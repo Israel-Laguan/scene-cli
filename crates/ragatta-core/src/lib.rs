@@ -46,8 +46,8 @@ pub mod status;
 pub use action::PathSpan;
 pub use beat::{CutBeat, KnownBeat};
 pub use canonical::{
-    BoneFkError, BoneProfile, CANONICAL_CLIP_PREFIX, CANONICAL_POSE_PREFIX, CanonicalBone, CanonicalClip, CanonicalPose, FkCheckReport, QuatArr, RigProfile,
-    parse_canonical_clip_id, parse_canonical_pose_id,
+    BoneFkError, BoneProfile, CANONICAL_CLIP_PREFIX, CANONICAL_POSE_PREFIX, CanonicalBone, CanonicalClip, CanonicalPose, FaceClip, FkCheckReport, QuatArr,
+    RigProfile, parse_canonical_clip_id, parse_canonical_pose_id,
 };
 pub use clip::ObjectClip;
 pub use diff::{Diff, ReconcileError, SideEffect, reconcile};

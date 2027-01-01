@@ -57,7 +57,7 @@ See [Model tools](crates/model-tools/README.md) for conversion and optimization,
 
 - Imported models are remembered in `<blob-dir>/generated-library.json`. `photo`, `cuts`, `sequence` and `film` find them there if they get the same `--blob-dir`, which is `.ragatta/blobs` by default.
 - A model with files beside it is used where it is. Do not move it.
-- A keyframe on the face needs the avatar's own file or a shared clip; animation from a separate face file is not read.
+- A face from a separate file plays as a [face clip](docs/ai-api.md#face-clips). Its head and eye joints are not read.
 - No blend between two poses, no USD, no window, no REST.
 
 ## Licence

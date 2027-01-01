@@ -8,7 +8,7 @@ use ragatta_core::{AssetDef, AssetId, Placement};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The names that a model's tag and its shapes give to channels and joints.
-fn names(doc: &gltf::Gltf, nodes: &[gltf::Node], shapes: &[String]) -> RigProfile {
+pub(crate) fn names(doc: &gltf::Gltf, nodes: &[gltf::Node], shapes: &[String]) -> RigProfile {
     let scenes: Vec<_> = doc.scenes().take(1).filter_map(|s| s.extras().as_ref().map(|e| e.get().to_owned())).collect();
     let nodes: Vec<_> = nodes.iter().filter_map(|n| n.extras().as_ref().map(|e| e.get().to_owned())).collect();
     let found = tag::actor_tag(scenes.iter().map(String::as_str), nodes.iter().map(String::as_str));
@@ -17,10 +17,25 @@ fn names(doc: &gltf::Gltf, nodes: &[gltf::Node], shapes: &[String]) -> RigProfil
     names
 }
 
+/// The shapes of the model that is drawn. The renderer hides the nodes beside `sourceNode`.
+fn shapes(doc: &gltf::Gltf, asset: &AssetDef) -> Vec<String> {
+    let Some(source) = &asset.source_node else { return asset.morph_targets.clone() };
+    let mut groups: Vec<Vec<gltf::Node>> = doc.scenes().next().into_iter().map(|s| s.nodes().collect()).collect();
+    let mut meshes = BTreeSet::new();
+    while let Some(mut group) = groups.pop() {
+        if group.iter().any(|n| n.name() == Some(source)) {
+            group.retain(|n| n.name() == Some(source));
+        }
+        meshes.extend(group.iter().filter_map(|n| n.mesh()).map(|m| m.index()));
+        groups.extend(group.iter().map(|n| n.children().collect()));
+    }
+    crate::ingest::extract_morph_targets(doc, &meshes.into_iter().collect::<Vec<_>>())
+}
+
 /// The names of an asset's channels and joints. Those of a model without a tag if it has no file that can be read.
 pub fn model_names(asset: &AssetDef) -> RigProfile {
     match gltf::Gltf::open(&asset.source_uri) {
-        Ok(doc) => names(&doc, &drawn_nodes(&doc), &asset.morph_targets),
+        Ok(doc) => names(&doc, &drawn_nodes(&doc), &shapes(&doc, asset)),
         Err(_) => RigProfile::default(),
     }
 }
@@ -69,6 +84,21 @@ fn lost(p: &Placement, target: &Target, library: &BTreeMap<AssetId, AssetDef>, a
     }
 }
 
+/// The tracks of a placement's `faceClip` that move something and that no shape of its model plays.
+pub fn face_problems(p: &Placement, scene: &ragatta_core::SceneDoc, asset: &AssetDef) -> Vec<String> {
+    let Some(clip) = p.face_clip.as_ref().and_then(|f| scene.face(f).ok()) else { return vec![] };
+    let Ok(doc) = gltf::Gltf::open(&asset.source_uri) else { return vec![] };
+    let shapes = shapes(&doc, asset);
+    let names = names(&doc, &drawn_nodes(&doc), &shapes);
+    let plays = |track: &str| {
+        shapes.iter().map(|shape| names.channel(shape)).any(|own| {
+            // As `face_weight` finds them.
+            own == track || ragatta_core::channels::base(own) == track || own == ragatta_core::channels::base(track)
+        })
+    };
+    clip.face_tracks.iter().filter(|(name, track)| track.iter().any(|w| *w != 0.) && !plays(name)).map(|(name, _)| name.clone()).collect()
+}
+
 /// One entry for each control without effect. Empty without a score, or if the model file cannot be read, which has a warning of
 /// its own. `all` are the placements of the frame.
 pub fn problems(p: &Placement, library: &BTreeMap<AssetId, AssetDef>, all: &[Placement]) -> Vec<String> {
@@ -78,7 +108,8 @@ pub fn problems(p: &Placement, library: &BTreeMap<AssetId, AssetDef>, all: &[Pla
     }
     let Ok(doc) = gltf::Gltf::open(&asset.source_uri) else { return vec![] };
     let nodes = drawn_nodes(&doc);
-    let names = names(&doc, &nodes, &asset.morph_targets);
+    let shapes = shapes(&doc, asset);
+    let names = names(&doc, &nodes, &shapes);
     let score = match Score::parse(&acting.data, &names) {
         Ok(score) => score,
         Err(e) => return vec![format!("score: {e}")],
@@ -86,7 +117,7 @@ pub fn problems(p: &Placement, library: &BTreeMap<AssetId, AssetDef>, all: &[Pla
     let nodes: BTreeSet<_> = nodes.iter().filter_map(|n| n.name()).collect();
     // The head can have another name in this rig.
     let joint = |name: &str| nodes.contains(name) || asset.joint_nodes().get(name).is_some_and(|t| nodes.contains(t.node()));
-    let mut out = missing(&score, &names, &asset.morph_targets, &joint);
+    let mut out = missing(&score, &names, &shapes, &joint);
     for (hand, bends) in &acting.bends {
         let side = usize::from(hand == "R");
         for finger in bends.fingers.keys() {

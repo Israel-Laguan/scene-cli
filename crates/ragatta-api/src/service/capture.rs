@@ -114,6 +114,9 @@ fn dependency_warnings(state: &AppState) -> Vec<Value> {
         {
             warn("missingPoseOrClip", id);
         }
+        for track in ragatta_capture::acting::face_problems(p, scene, asset) {
+            warn("faceNotPlayed", &track);
+        }
         for problem in ragatta_capture::acting::problems(p, &state.library, &all) {
             warn("scoreNotPlayed", &problem);
         }

@@ -76,9 +76,7 @@ impl Actor {
     /// None for a placement without a score, or without a model file.
     fn new(world: &World, root: Entity, placed: &Placed) -> Result<Option<Self>, RuntimeError> {
         let (Some(acting), Some(rest)) = (&placed.placement.score, world.get::<Rest>(root)) else { return Ok(None) };
-        let mut names = super::tags::body(world, &rest.entities).unwrap_or_default();
-        let shapes: Vec<_> = holders(world, &rest.entities).into_iter().flat_map(|h| shape_names(world, h)).collect();
-        names.learn(shapes.iter().map(String::as_str));
+        let names = model_names(world, &rest.entities);
         let score = Score::parse(&acting.data, &names).map_err(|e| RuntimeError::Asset(format!("placement `{}`: score: {e}", placed.id)))?;
         Ok(Some(Self { id: placed.id.clone(), root, placed: placed.clone(), now: acting.now(), score, names, rest: rest.clone(), seat: 1. }))
     }
@@ -139,6 +137,20 @@ fn turn_in_scene(world: &mut World, e: Entity, by: Quat) {
 
 fn holders(world: &World, entities: &[Entity]) -> Vec<Entity> {
     entities.iter().copied().filter(|&e| world.get::<MorphWeights>(e).is_some()).collect()
+}
+
+/// Whether nothing between a node and its placement hides it, as for the models beside the `sourceNode` of an asset.
+fn drawn(world: &World, e: Entity) -> bool {
+    world.get::<Placed>(e).is_some()
+        || world.get::<Visibility>(e) != Some(&Visibility::Hidden) && world.get::<ChildOf>(e).is_none_or(|c| drawn(world, c.parent()))
+}
+
+/// What the model calls its joints and channels. Shapes that are not drawn do not count.
+pub(super) fn model_names(world: &World, entities: &[Entity]) -> RigProfile {
+    let mut names = super::tags::body(world, entities).unwrap_or_default();
+    let shapes: Vec<_> = holders(world, entities).into_iter().filter(|&h| drawn(world, h)).flat_map(|h| shape_names(world, h)).collect();
+    names.learn(shapes.iter().map(String::as_str));
+    names
 }
 
 /// Names of a face's shapes in the order of its weights.

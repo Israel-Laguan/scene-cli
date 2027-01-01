@@ -113,6 +113,28 @@ fn a_capture_names_what_a_score_asks_for_in_vain() {
 }
 
 #[test]
+fn a_face_clip_is_saved_and_a_capture_names_what_it_has_in_vain() {
+    let d = tempfile::tempdir().unwrap();
+    let svc = service(d.path());
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    import(&svc, "WOMAN", &root.join("tests/assets/models/rocketbox/v2/Female_Adult_01.low.glb"));
+    import(&svc, "MAN", &root.join("assets/test/CesiumMan.glb"));
+    let clip = json!({"path": root.join("docs/spikes/talk-face.gltf"), "clip_id": "talk"});
+    svc.import_canonical_clip(serde_json::from_value(clip).unwrap()).unwrap();
+    let mut scene = svc.get_scene().unwrap()["scene"].clone();
+    let face = json!({"clip": "canonical:clip/talk", "timeSec": 0.5});
+    for (id, asset) in [("w", "WOMAN"), ("m", "MAN")] {
+        scene["placements"][id] = json!({"id": id, "assetId": asset, "faceClip": face, "visible": id == "w"});
+    }
+    scene["canonicalClips"]["talk"]["faceTracks"]["Wink"] = scene["canonicalClips"]["talk"]["faceTracks"]["JawOpen"].clone();
+    svc.load_scene(LoadSceneReq { path: None, scene: Some(scene) }).unwrap();
+    assert_eq!(svc.get_scene().unwrap()["scene"]["placements"]["w"]["faceClip"], face);
+    assert_eq!(warnings(&svc), ["faceNotPlayed Wink"]);
+    update(&svc, "m", json!({"visible": true})).unwrap();
+    assert_eq!(warnings(&svc).iter().filter(|w| w.starts_with("faceNotPlayed")).count(), 1 + 9, "this man has no face");
+}
+
+#[test]
 fn only_the_scene_that_is_drawn_counts() {
     let d = tempfile::tempdir().unwrap();
     let svc = service(d.path());
@@ -130,4 +152,34 @@ fn only_the_scene_that_is_drawn_counts() {
     std::fs::write(&file, doc.to_string()).unwrap();
     let untagged = import(&svc, "PLAIN", &file);
     assert!(untagged["asset"].get("modelSockets").is_none(), "{}", untagged["asset"]["modelSockets"]);
+}
+
+#[test]
+fn a_face_clip_is_set_for_a_placement_and_for_a_cut() {
+    let d = tempfile::tempdir().unwrap();
+    let svc = service(d.path());
+    import(&svc, "BODY", &body::body().write(&d.path().join("body.gltf")));
+    let talk = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/spikes/talk-face.gltf");
+    svc.import_canonical_clip(serde_json::from_value(json!({"path": talk, "clip_id": "talk"})).unwrap()).unwrap();
+    let face = |t: f32| json!({"clip": "canonical:clip/talk", "timeSec": t});
+    add(&svc, json!({"id": "a", "asset_id": "BODY", "face_clip": face(0.5)}));
+    let own = || svc.get_scene().unwrap()["scene"]["placements"]["a"]["faceClip"].clone();
+    assert_eq!(own(), face(0.5));
+    update(&svc, "a", json!({"visible": true})).unwrap();
+    assert_eq!(own(), face(0.5), "what is left out stays");
+    update(&svc, "a", json!({"face_clip": null})).unwrap();
+    assert!(own().is_null());
+    svc.undo().unwrap();
+    assert_eq!(own(), face(0.5));
+    let error = update(&svc, "a", json!({"face_clip": {"clip": "canonical:clip/gone"}})).unwrap_err().to_string();
+    assert!(error.contains("gone") && error.contains("faceTracks"), "{error}");
+
+    let cut = |v: Value| svc.set_cut_override("c".into(), "a".into(), serde_json::from_value(v).unwrap()).map_err(|e| e.body);
+    assert_eq!(cut(json!({"face_clip": face(1.0)})).unwrap()["override"], json!({"faceClip": face(1.0)}));
+    assert_eq!(cut(json!({"visible": true})).unwrap()["override"]["faceClip"], face(1.0));
+    let none = cut(json!({"face_clip": null})).unwrap();
+    assert!(none["override"].as_object().unwrap().contains_key("faceClip") && none["override"]["faceClip"].is_null());
+    assert!(cut(json!({"unset": ["face_clip"]})).unwrap()["override"].get("faceClip").is_none());
+    assert!(cut(json!({"face_clip": face(0.0), "unset": ["face_clip"]})).is_err());
+    assert!(cut(json!({"face_clip": {"clip": "canonical:clip/gone"}})).unwrap_err().to_string().contains("faceTracks"));
 }

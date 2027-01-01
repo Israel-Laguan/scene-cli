@@ -203,6 +203,8 @@ pub struct AddPlacementReq {
     pub morph_weights: BTreeMap<String, f32>,
     /// Seeded joint offsets layered on the pose or clip: `{ seed, maxDeg, joints }` (degrees, canonical bone names).
     pub pose_variation: Option<PoseVariation>,
+    /// The face of a shared clip with faceTracks, beside whatever the body plays: `{ clip: "canonical:clip/<id>", timeSec? }`.
+    pub face_clip: Option<FaceClip>,
     /// Silent acting on top of the pose: `{ data, timeSec?, seed?, prop? }`, where `data` is a score of version 1, 2 or 3 and `prop` the placement that its grip moves.
     pub score: Option<Acting>,
 }
@@ -234,6 +236,9 @@ pub struct UpdatePlacementReq {
     /// `{ joint, target: [x,y,z] | "placement:bone", axis? (+X..-Z, default +Y) }`, or `null` to clear.
     #[serde(default, deserialize_with = "present")]
     pub aim_at: Option<Option<AimAt>>,
+    /// The face of a shared clip with faceTracks, beside whatever the body plays: `{ clip: "canonical:clip/<id>", timeSec? }`, or `null` to clear.
+    #[serde(default, deserialize_with = "present")]
+    pub face_clip: Option<Option<FaceClip>>,
     /// Silent acting on top of the pose: `{ data, timeSec?, seed?, prop? }`, where `data` is a score of version 1, 2 or 3 and `prop` the placement that its grip moves, or `null` to clear.
     #[serde(default, deserialize_with = "present")]
     pub score: Option<Option<Acting>>,
@@ -296,6 +301,9 @@ fn placement_patch_diffs(state: &AppState, scene_id: &str, id: &str, r: UpdatePl
     }
     if let Some(weights) = r.morph_weights {
         diffs.push(Diff::SetMorphWeights { scene_id: scene_id.to_owned(), placement_id: id.to_owned(), weights });
+    }
+    if let Some(face_clip) = r.face_clip {
+        diffs.push(Diff::SetFaceClip { scene_id: scene_id.to_owned(), placement_id: id.to_owned(), face_clip });
     }
     if let Some(score) = r.score {
         diffs.push(Diff::SetScore { scene_id: scene_id.to_owned(), placement_id: id.to_owned(), score });
@@ -857,6 +865,7 @@ impl Service {
             look_at: None,
             aim_at: None,
             contacts: vec![],
+            face_clip: r.face_clip,
             score: r.score,
         };
         let effects = self.dispatch_with(|state| {

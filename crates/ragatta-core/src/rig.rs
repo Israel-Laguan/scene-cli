@@ -319,8 +319,11 @@ impl PlacementOverride {
         }
     }
 
-    /// Applies what the placement wears and how its pose varies.
+    /// Applies what the placement wears, its face clip and how its pose varies.
     pub fn apply_look(&self, p: &mut Placement) {
+        if let Some(f) = &self.face_clip {
+            p.face_clip = f.clone();
+        }
         if let Some(v) = &self.pose_variation {
             p.pose_variation = v.clone();
         }

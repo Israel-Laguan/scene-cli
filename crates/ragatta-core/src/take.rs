@@ -208,6 +208,9 @@ pub fn freeze(state: &AppState, cut_id: &str) -> Result<Take, ReconcileError> {
                 uses(name.into(), json!(crate::canonical::parse_canonical_clip_id(name).and_then(|id| scene.canonical_clips.get(id))));
             }
         }
+        for name in [start, end].into_iter().filter_map(|p| Some(p.face_clip.as_ref()?.clip.as_str())) {
+            uses(format!("face {name}"), json!(crate::canonical::parse_canonical_clip_id(name).and_then(|id| scene.canonical_clips.get(id))));
+        }
         uses(format!("assembly {}", base.asset_id), json!(scene.assembly_overrides.get(&base.asset_id)));
         if let Some(id) = base.character_id.as_deref() {
             uses(format!("character {id}"), json!(state.character(scene, id)));
@@ -272,6 +275,7 @@ fn pin(then: &Placement, now: &Placement, o: &mut PlacementOverride) {
     put(&then.aim_at, &now.aim_at, &mut o.aim_at);
     put(&then.contacts, &now.contacts, &mut o.contacts);
     put(&then.morph_weights, &now.morph_weights, &mut o.morph_weights);
+    put(&then.face_clip, &now.face_clip, &mut o.face_clip);
     put(&then.score, &now.score, &mut o.score);
     put(&then.pose_variation, &now.pose_variation, &mut o.pose_variation);
     if then.pose_or_anim != now.pose_or_anim && o.pose_or_anim.is_none() {
@@ -315,6 +319,10 @@ fn fit(state: &AppState, scene: &SceneDoc, cut: &mut CutDef, problems: &mut Vec<
                 if contacts.len() != before {
                     lost.insert((id.clone(), "contacts"));
                 }
+            }
+            if o.face_clip.as_ref().and_then(Option::as_ref).is_some_and(|f| scene.face(f).is_err()) {
+                o.face_clip = None;
+                lost.insert((id.clone(), "faceClip"));
             }
             if let Some(Some(score)) = &mut o.score
                 && score.prop.as_ref().is_some_and(|prop| !scene.placements.contains_key(prop))

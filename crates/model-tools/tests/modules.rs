@@ -330,6 +330,43 @@ fn the_end_of_a_finger_is_no_limb() {
     assert_eq!((ids(&plan), repairs(&plan)), (ids(&plain), repairs(&plain)));
 }
 
+/// A claw on a finger is a part of its own, with its end and with a joint above it that moves nothing.
+#[test]
+fn a_claw_on_a_finger_keeps_its_own_joints() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = changed(dir.path(), "ogre_bare_fingers", |m| {
+        let first = list(&m.doc, "nodes").len();
+        let finger = node(&m.doc, "LeftHandIndex3");
+        m.doc["nodes"][finger]["children"] = json!([first]);
+        for (k, name) in ["ClawBase", "ClawRoot", "ClawTip"].into_iter().enumerate() {
+            let mut joint = json!({"name": name, "translation": [0, 0.02, 0]});
+            if k < 2 {
+                joint["children"] = json!([first + k + 1]);
+            }
+            list_mut(&mut m.doc, "nodes").push(joint);
+        }
+        // The skin follows the second of them where it followed the head.
+        let binds = index(&m.doc["skins"][0]["inverseBindMatrices"]).unwrap();
+        let rest = Tree::new(&m.doc).unwrap().rest(&m.doc);
+        let head = node(&m.doc, "Head");
+        let joints = list_mut(&mut m.doc["skins"][0], "joints");
+        let (old, new) = (joints.iter().position(|j| index(j) == Some(head)).unwrap(), joints.len() + 1);
+        joints.extend((first..first + 3).map(|j| json!(j)));
+        let mut values = m.arrays[binds].to_floats();
+        values.extend((first..first + 3).flat_map(|j| rest[j].inverse().as_mat4().to_cols_array()));
+        m.arrays[binds] = model_tools::array::Array::floats(16, values);
+        let used = index(&m.doc["meshes"][0]["primitives"][0]["attributes"]["JOINTS_0"]).unwrap();
+        let model_tools::array::Data::U16(used) = &mut m.arrays[used].data else { panic!() };
+        let some = used.iter_mut().filter(|j| usize::from(**j) == old).step_by(2);
+        some.for_each(|j| *j = new as u16);
+    });
+    for joints in [json!(["ClawRoot", "ClawTip"]), json!(["ClawBase", "ClawRoot", "ClawTip"])] {
+        let plan = look(&path, json!({"modules": {"claw": {"kind": "appendage", "joints": joints}}}));
+        assert!(!stops(&plan).contains(&"conflict"), "{:?}", plan.stops);
+        assert_eq!(part(&plan, "claw").joints.len(), joints.as_array().unwrap().len());
+    }
+}
+
 /// What a joint without weights has as its bind matrix or its scale changes nothing that anybody sees.
 #[test]
 fn joints_that_move_no_skin_may_have_any_bind_pose() {
@@ -399,6 +436,17 @@ fn shapes_without_names_are_not_called_missing() {
     let plan = look(&path, json!({}));
     assert_eq!((part(&plan, "face").status, part(&plan, "face").offers.len()), (Status::Missing, 0));
     assert_eq!(why(&plan), "the names of the shapes do not say what they do, and there are no face joints");
+    // These names are known, but belong to other parts.
+    for (name, id) in [("jawOpen", "jaw"), ("eyeLookUpLeft", "eyes")] {
+        let path = changed(&dir.path().join(name), "ogre", |m| {
+            let mesh = &mut m.doc["meshes"][0];
+            mesh["primitives"][0]["targets"] = json!([{"POSITION": mesh["primitives"][0]["attributes"]["POSITION"]}]);
+            mesh["extras"] = json!({"targetNames": [name]});
+        });
+        let plan = look(&path, json!({}));
+        assert_ne!(part(&plan, id).status, Status::Missing);
+        assert_eq!(why(&plan), "the shapes with known names only move the jaw or the eyes, and there are no face joints");
+    }
 }
 
 #[test]

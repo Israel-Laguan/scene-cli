@@ -417,11 +417,14 @@ test('a body that nobody recognizes is refused with the reason', async () => {
 
 test('materials that Three.js does not know are not passed over in silence', async () => {
   assert.equal((await open(files(creature('ogre')))).untextured, false)
-  const old = await open(changed(files(creature('ogre')), doc => {
-    doc.extensionsUsed = doc.extensionsRequired = ['KHR_materials_pbrSpecularGlossiness']
-    doc.materials[0].extensions = { KHR_materials_pbrSpecularGlossiness: { diffuseFactor: [1, 0, 0, 1] } }
-  }))
-  assert.equal(old.untextured, true)
+  const made = async (name: string, required: boolean) => (await open(changed(files(creature('ogre')), doc => {
+    doc.extensionsUsed = [name]
+    if (required) doc.extensionsRequired = [name]
+    doc.materials[0].extensions = { [name]: {} }
+  }))).untextured
+  assert.equal(await made('KHR_materials_pbrSpecularGlossiness', true), true)
+  assert.equal(await made('KHR_materials_pbrSpecularGlossiness', false), true)
+  for (const known of ['KHR_materials_unlit', 'KHR_materials_clearcoat']) assert.equal(await made(known, false), false, known)
 })
 
 test('a mesh below another mesh has a face of its own', async () => {

@@ -39,8 +39,9 @@ export async function parse([model, ...others]: Files, textures?: KTX2Loader): P
     const data = isText ? new TextDecoder().decode(bytes) : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
     const gltf = await loader.parseAsync(data, '')
     const { json, extensions, plugins } = gltf.parser
-    // The loader only warns about these on the console.
-    const unknown = ((json.extensionsRequired ?? []) as string[]).some(name => !extensions[name] && !plugins[name])
+    // The loader only warns about these on the console, and says nothing about a material that could do without.
+    const materials = ((json.materials ?? []) as { extensions?: object }[]).flatMap(m => Object.keys(m.extensions ?? {})).filter(name => name.includes('_materials_'))
+    const unknown = [...(json.extensionsRequired ?? []) as string[], ...materials].some(name => !extensions[name] && !plugins[name])
     return { gltf, missing: missing.size > 0 || unknown }
   } finally {
     for (const url of blobs.values()) URL.revokeObjectURL(url)

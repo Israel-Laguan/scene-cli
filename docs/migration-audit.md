@@ -2,11 +2,13 @@
 
 Does scene-cli have everything that is worth keeping from Il Teatrino and Ragatta? This is the state for tracker [#5](https://github.com/Israel-Laguan/scene-cli/issues/5) after the issues #14 to #30.
 
-**In short:** all 218 records of the inventory have an outcome (110 ported, 51 already present, 26 replaced, 19 reference, 12 declined). Nothing in either old repository is waiting to be merged. Whether to archive them is up to the owner.
+**In short:** all 218 records of the inventory have an outcome (110 ported, 51 already present, 26 replaced, 19 reference, 12 declined). Nothing in either old repository is waiting to be merged.
+
+**Decided on 2027-01-01:** scene-cli is the main copy of the shared code. Ragatta is archived. Il Teatrino is not: it stays in maintenance as the extension for Jackdaw.
 
 ## Il Teatrino
 
-Pinned at `6309cab`. Since then its `main` got two commits, #40 and #41, up to `62c298d`. They add the migration documents, one example, one comparison script and images, and change no behaviour. Thirteen branches look unmerged because their pull requests were squashed. Eleven have exactly the files of a commit on `main`, and merging the other two changes nothing.
+Pinned at `6309cab`. Since then its `main` got two commits, #40 and #41, up to `62c298d`. They add the migration documents, one example, one comparison script and images, and change no behaviour. Four more, up to `cf1663b`, change only documents and the licence text. Thirteen branches look unmerged because their pull requests were squashed. Eleven have exactly the files of a commit on `main`, and merging the other two changes nothing.
 
 ### Records
 
@@ -235,7 +237,7 @@ Pinned at `6309cab`. Since then its `main` got two commits, #40 and #41, up to `
 
 - The editor extension itself: windows, sliders, dragging, tutorials. [The operator page](il-teatrino-operators.md) says for all 218 operators which tool does the same, or that none does.
 - `.bsn` scenes are not read. The ten demos were converted.
-- Motion blur, detail levels by distance, contact windows and elbow targets.
+- Motion blur ([#49](https://github.com/Israel-Laguan/scene-cli/issues/49)), detail levels by distance ([#50](https://github.com/Israel-Laguan/scene-cli/issues/50)), contact windows ([#47](https://github.com/Israel-Laguan/scene-cli/issues/47)) and a place for an elbow to point at ([#48](https://github.com/Israel-Laguan/scene-cli/issues/48)). Each is now an issue of its own.
 - Crossfades and two clips at once in the renderer ([#3](https://github.com/Israel-Laguan/scene-cli/issues/3)). The browser has clip layers.
 
 ## The ten demos
@@ -249,7 +251,7 @@ Pictures were compared by eye, because the source has no reference pictures in i
 
 ## Ragatta
 
-Looked at `f666b62`, read only. All its branches are in `main`; two look unmerged and have exactly the files of a commit there. scene-cli started from its core, bus, capture, runtime and MCP crates, and has all of its 70 MCP tools except five. **Only Ragatta has:**
+Looked at `f666b62`, read only. That is its last commit: the repository is archived. All its branches are in `main`; two look unmerged and have exactly the files of a commit there. scene-cli started from its core, bus, capture, runtime and MCP crates, and has all of its 70 MCP tools except five. **Only Ragatta has:**
 
 | | Size | Recommendation |
 | --- | --- | --- |
@@ -272,16 +274,16 @@ Looked at `f666b62`, read only. All its branches are in `main`; two look unmerge
 | Three.js plays without Blender or a server | Proven by the browser suite, against samples of the native renderer |
 | Limits of licensed assets, CMU, KTX2 and the live editor | Listed below |
 | Source history, licences, credits and how to get assets | Proven, see below |
-| Approval to archive | **Needs you** |
+| Approval to archive | Decided: Ragatta is archived, and Il Teatrino stays in maintenance |
 
 ## Retirement checklist
 
 | Gate | State |
 | --- | --- |
 | Commits since the pins, branches, and Ragatta on its own | Proven, see above |
-| Local work that was never pushed | **Needs you.** Only your computers can tell |
+| Local work that was never pushed | One computer checked: nothing of Il Teatrino. Of Ragatta, notes of its tracker and an early version of code that was merged later. **Needs you** for any other computer |
 | An outcome for every record | Proven, see the table |
-| Sign-off for what is left out | **Needs you** |
+| Sign-off for what is left out | Given on 2027-01-01: the declined records, the editor, and what only Ragatta has |
 | Licences, credits, generators and how to get assets | Proven: `NOTICE`, both licence texts, `tools/generators`, and [the import guide](../tools/import/README.md) with checksums. No download is in Git |
 | Old scenes, saving and failed imports still work | Proven by the test suite, and by equal pictures before and after (#38) |
 | Portable and browser suites | Proven in CI |
@@ -292,8 +294,8 @@ Looked at `f666b62`, read only. All its branches are in `main`; two look unmerge
 | KTX2 textures | Kept by every tool, and drawn by the renderer. Making them smaller drops their largest levels and compresses nothing again. **Not shown** in the browser, and Blender cannot read them |
 | Matrix lifecycle | Declined. It compared the editor with a second renderer, and there is one renderer now |
 | Migration files stay available | Proven: issues link to commits. Archiving keeps those links |
-| scene-cli is authoritative | **Needs you** |
-| Approval to archive | **Needs you**, separately for each repository |
+| scene-cli is authoritative | Decided: yes. Il Teatrino gets only repairs and updates for Jackdaw |
+| Approval to archive | Decided: Ragatta is archived, and Il Teatrino stays in maintenance |
 
 ## New work after the migration
 

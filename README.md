@@ -1,4 +1,4 @@
-# scene-cli (experiment)
+# scene-cli
 
 Direct 3D scenes from JSON files, from the command line or through MCP. No window, no server.
 

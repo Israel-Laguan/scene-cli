@@ -451,6 +451,7 @@ fn needs_rig_check(diff: &Diff) -> bool {
                 | Diff::SetCutOverride { .. }
                 | Diff::UpsertCut { .. }
                 | Diff::UpsertBeat { .. }
+                | Diff::RemoveBeat { .. }
         ),
     }
 }

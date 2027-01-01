@@ -105,6 +105,62 @@ pub struct ContactConstraint {
     pub weight: f32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub floor_y: Option<f32>,
+    /// First frame of the cut where it holds. Omitted is from the start of the cut.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_frame: Option<u32>,
+    /// Last frame of the cut where it holds. Omitted is to the end of the cut.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_frame: Option<u32>,
+    /// `weight` grows over this many frames from `startFrame`, and shrinks over as many up to `endFrame`. 0 switches at once.
+    #[serde(default, skip_serializing_if = "no_frames")]
+    pub fade_frames: u32,
+}
+
+fn no_frames(n: &u32) -> bool {
+    *n == 0
+}
+
+impl ContactConstraint {
+    fn has_range(&self) -> bool {
+        self.start_frame.is_some() || self.end_frame.is_some()
+    }
+
+    fn validate_range(&self) -> Result<(), String> {
+        let fade = self.fade_frames;
+        if let (Some(start), Some(end)) = (self.start_frame, self.end_frame) {
+            if start > end {
+                return Err(format!("contact startFrame {start} is after endFrame {end}"));
+            }
+            if u64::from(end - start) < 2 * u64::from(fade) {
+                return Err(format!("contact frames {start} to {end} are too few to fade in and out over {fade}"));
+            }
+        }
+        if fade > 0 && !self.has_range() {
+            return Err("contact fadeFrames needs a startFrame or an endFrame".into());
+        }
+        if fade > 0 && self.floor_y.is_some() {
+            return Err("a contact with floorY cannot fade, because its shift to the floor has no weight".into());
+        }
+        Ok(())
+    }
+}
+
+/// Keeps the contacts that hold at `frame` of a cut, with the weight that they have there and without their range. Outside of
+/// a cut there are no frames, so only contacts without a range hold.
+pub(crate) fn hold(contacts: &mut Vec<ContactConstraint>, frame: Option<u32>) {
+    contacts.retain_mut(|c| {
+        if !c.has_range() {
+            return true;
+        }
+        let (start, end, fade) = (c.start_frame.take(), c.end_frame.take(), std::mem::take(&mut c.fade_frames));
+        let Some(frame) = frame.filter(|f| (start.unwrap_or(0)..=end.unwrap_or(u32::MAX)).contains(f)) else { return false };
+        // Frames to the nearer edge. An edge that is not given does not fade.
+        let inside = start.map(|s| frame - s).into_iter().chain(end.map(|e| e - frame)).min().unwrap_or(u32::MAX);
+        if inside < fade {
+            c.weight = c.weight.clamp(0.0, 1.0) * crate::playback::smooth((inside + 1) as f32 / (fade as f32 + 1.0));
+        }
+        true
+    });
 }
 
 /// Analytic 2-bone IK solver. Returns `(upper_world_delta, mid_world_delta, clamped, degenerate)`.
@@ -253,7 +309,8 @@ impl PlacementOverride {
     }
 }
 
-/// Placement ids with targets and socket parents before their dependents. Errors on a dependency cycle.
+/// Placement ids with targets and socket parents before their dependents. Errors on a dependency cycle. Contacts with a range
+/// do not count: they hold nothing until `hold` has settled them for a frame.
 pub fn order<'a>(placements: impl IntoIterator<Item = &'a Placement>) -> Result<Vec<&'a str>, String> {
     let all: BTreeMap<&str, &Placement> = placements.into_iter().map(|p| (p.id.as_str(), p)).collect();
     // id -> what must be evaluated before it.
@@ -268,7 +325,12 @@ pub fn order<'a>(placements: impl IntoIterator<Item = &'a Placement>) -> Result<
         if let Some(n) = p.score.as_ref().and_then(|s| needs.get_mut(s.prop.as_deref()?)) {
             n.insert(id);
         }
-        let targets = p.look_at.iter().map(|l| &l.target).chain(p.aim_at.iter().map(|a| &a.target)).chain(p.contacts.iter().map(|c| &c.target));
+        let targets = p
+            .look_at
+            .iter()
+            .map(|l| &l.target)
+            .chain(p.aim_at.iter().map(|a| &a.target))
+            .chain(p.contacts.iter().filter(|c| !c.has_range()).map(|c| &c.target));
         for (target, _) in targets.filter_map(RigTarget::bone) {
             if all.contains_key(target) {
                 needs.get_mut(id).expect("every id").insert(target);
@@ -375,13 +437,14 @@ fn check(placements: &BTreeMap<&str, Placement>, library: &BTreeMap<AssetId, Ass
         }
         for contact in &p.contacts {
             target(p, &contact.target, "contact")?;
+            contact.validate_range().map_err(|e| format!("placement `{}`{at}: {e}", p.id))?;
         }
     }
     order(placements.values()).map(drop).map_err(|e| format!("{e}{at}"))
 }
 
-/// Checks the contacts of `pose` beats together with what else holds while they are active.
-fn check_beats(cut: &CutDef, base: &BTreeMap<&str, Placement>, library: &BTreeMap<AssetId, AssetDef>) -> Result<(), String> {
+/// Checks the contacts of `pose` beats and those with a range together with what else holds while they are active.
+fn check_frames(cut: &CutDef, base: &BTreeMap<&str, Placement>, library: &BTreeMap<AssetId, AssetDef>) -> Result<(), String> {
     let held: Vec<_> = cut
         .beats
         .iter()
@@ -390,12 +453,16 @@ fn check_beats(cut: &CutDef, base: &BTreeMap<&str, Placement>, library: &BTreeMa
             _ => None,
         })
         .collect();
-    if held.is_empty() {
+    let anchored = [&cut.start, &cut.end].into_iter().flat_map(|a| a.placements.values()).filter_map(|o| o.contacts.as_ref());
+    let lists = base.values().map(|p| &p.contacts).chain(anchored).chain(held.iter().map(|(.., contacts)| *contacts));
+    let ranges: Vec<_> = lists.flatten().filter(|c| c.has_range()).map(|c| (c.start_frame.unwrap_or(0), c.end_frame.unwrap_or(u32::MAX))).collect();
+    if held.is_empty() && ranges.is_empty() {
         return Ok(());
     }
-    // Frames where something changes: a beat starts or has ended, or the end anchor takes over.
+    // Frames where something changes: a beat or a contact starts or has ended, or the end anchor takes over.
     let middle = cut.duration_frames / 2;
-    let changes: BTreeSet<u32> = held.iter().flat_map(|((start, end), ..)| [*start, end.saturating_add(1)]).chain([middle]).collect();
+    let changes: BTreeSet<u32> =
+        held.iter().map(|(range, ..)| *range).chain(ranges).flat_map(|(start, end)| [start, end.saturating_add(1)]).chain([0, middle]).collect();
     for frame in changes.into_iter().filter(|f| *f < cut.duration_frames.max(1)) {
         let mut merged = base.clone();
         for (id, o) in &cut.anchor(if crate::sequence::late(cut, frame) { CutAnchorMode::End } else { CutAnchorMode::Start }).placements {
@@ -404,7 +471,10 @@ fn check_beats(cut: &CutDef, base: &BTreeMap<&str, Placement>, library: &BTreeMa
         for (_, id, contacts) in held.iter().filter(|((start, end), ..)| (*start..=*end).contains(&frame)) {
             merged.entry(id).and_modify(|p| p.contacts.clone_from(contacts));
         }
-        check(&merged, library, &format!(" (cut `{}`, frame {frame})", cut.id))?;
+        let at = format!(" (cut `{}`, frame {frame})", cut.id);
+        check(&merged, library, &at)?;
+        merged.values_mut().for_each(|p| hold(&mut p.contacts, Some(frame)));
+        order(merged.values()).map_err(|e| format!("{e}{at}"))?;
     }
     Ok(())
 }
@@ -426,7 +496,7 @@ pub(crate) fn validate(scene: &SceneDoc, library: &BTreeMap<AssetId, AssetDef>) 
             }
             check(&merged, library, &format!(" (cut `{}` {name})", cut.id)).map_err(ReconcileError::Invalid)?;
         }
-        check_beats(cut, &base, library).map_err(ReconcileError::Invalid)?;
+        check_frames(cut, &base, library).map_err(ReconcileError::Invalid)?;
     }
     Ok(())
 }

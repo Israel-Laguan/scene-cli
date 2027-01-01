@@ -10,6 +10,7 @@
 //! and gets no frame offset. A sample on a non-playing selection, or on the end anchor of a one-frame cut, is ignored.
 //! A score (`performance.rs`) plays with the cut, whatever the pose does: its `timeSec` becomes its own plus `frame / fps`.
 //! `zoom: angle` of a cut interpolates the field of view instead of the focal length.
+//! A contact with a frame range is there only in these frames, with the weight that its fade gives it.
 //! Timeline beats (`beat.rs`) are applied last, so they act on the interpolated frame: paths first, then camera follow (world space,
 //! group transforms included), then shake.
 //! shortcut: linear easing and component-wise Euler lerp (no shortest-arc), upgrade when a cut needs ease-in/out or a >180 degree turn.
@@ -202,6 +203,7 @@ pub fn state_at(state: &AppState, cut_id: &str, frame: u32) -> Result<AppState, 
         }
     }
     crate::blend::play(src, library, &cut, &sampled, frame, scene)?;
+    scene.placements.values_mut().for_each(|p| crate::rig::hold(&mut p.contacts, Some(frame)));
     for (id, light) in &mut scene.lights {
         cut.apply_light(id, light, t);
     }

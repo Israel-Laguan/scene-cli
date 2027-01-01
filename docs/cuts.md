@@ -110,6 +110,22 @@ Between the anchors, the focal length changes evenly. With `"zoom": "angle"` the
 
 [`walk-to-stand.scene.json`](spikes/walk-to-stand.scene.json) is an example, and [this sheet](spikes/walk-to-stand.png) shows it with a switch, a fade and a contact.
 
+## Contacts for a part of a cut
+
+A contact puts a hand or a foot on a place. With `startFrame` and `endFrame`, both inclusive like those of a beat, it holds only in these frames of the cut:
+
+```json
+{"id": "wide", "changes": {"both": {"placements": {"Anna": {"contacts": [
+  {"limb": "leftHand", "target": [0.3, 0.8, 0.4], "startFrame": 12, "endFrame": 40, "fadeFrames": 6}]}}}}}
+```
+
+- Outside of these frames the contact does nothing, and with `floorY` it does not shift the body either. Without `startFrame` it holds from the start of the cut, and without `endFrame` to the end.
+- `fadeFrames` grows the weight over the first frames of the range and shrinks it over the last ones. An edge that is not given does not fade. Without `fadeFrames`, the limb jumps at the edges.
+- A range that ends before it starts is refused. So is one that is too short for its fades, and a fade with `floorY`.
+- Use `both`, because `contacts` switch from one anchor to the other in the middle of the cut.
+- Several contacts can use one limb one after the other. In a `pose` beat, a contact needs both the frames of the beat and its own, which also count from the start of the cut.
+- A contact of the scene counts its frames in each cut. It does nothing where no cut is shown.
+
 ## For a video editor
 
 `export_otio` writes the film as [OpenTimelineIO](https://opentimelineio.readthedocs.io/), with one clip for each cut at the frame rate of the scene. Lines of the notes with a frame are markers, red if they are open and green if they are done.

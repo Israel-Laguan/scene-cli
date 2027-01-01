@@ -3,7 +3,7 @@
 //! An editor track is one straight move with one pose. A cut with a mid-shot path corner or pose
 //! change is therefore split into segments, each with its first and last state.
 //!
-//! cargo run -p core --example evaluate_cuts -- library.json scene.json ... > samples.json
+//! cargo run -p ragatta-core --example evaluate_cuts -- library.json scene.json ... > samples.json
 use ragatta_core::{AppState, load_library_file, load_scene_file, state_at};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, path::Path};

@@ -243,7 +243,7 @@ fn five_hundred_shared_paths_match_the_same_paths_inline() {
 }
 
 #[test]
-#[ignore = "timing only: cargo test -p core --release --test motion -- --ignored --nocapture"]
+#[ignore = "timing only: cargo test -p ragatta-core --release --test motion -- --ignored --nocapture"]
 fn five_hundred_shared_paths_cost_about_the_same_as_inline() {
     let time = |s: &AppState| {
         let t = std::time::Instant::now();

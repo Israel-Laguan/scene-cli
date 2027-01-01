@@ -9,7 +9,7 @@ fn numbers<const N: usize>(value: &Value) -> Option<[f64; N]> {
     values.try_into().ok()
 }
 
-fn trs(node: &Value) -> (DVec3, DQuat, DVec3) {
+pub fn trs(node: &Value) -> (DVec3, DQuat, DVec3) {
     if let Some(m) = numbers(&node["matrix"]) {
         let (s, r, t) = DMat4::from_cols_array(&m).to_scale_rotation_translation();
         return (t, r, s);

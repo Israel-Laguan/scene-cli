@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Part of every plan id, so that a plan of another version is not taken for one of this.
-pub const TOOL: &str = "scene-cli modules 2";
+pub const TOOL: &str = "scene-cli modules 3";
 
 /// What somebody chose. Without any of it, the plan says what the file itself shows.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -83,6 +83,8 @@ pub struct Evidence {
     pub native: Vec<usize>,
     /// Why the body could not be recognized completely.
     pub body_problems: Vec<String>,
+    /// How many joints do not rest in the bind pose of their skins. The conversion puts them there.
+    pub posed: usize,
     /// By node.
     pub rest: Vec<Rest>,
     /// By node: the sum of all weights that follow it, over the vertices of the scene.
@@ -446,7 +448,10 @@ impl Work<'_> {
         };
         let offers = if passed { vec!["poses".into(), "sharedClips".into()] } else { vec![] };
         self.take("body", nodes.iter().chain(&self.rig.seen.native).copied());
-        let evidence = vec![format!("{} of 17 controls, by {}", found.len(), self.rig.seen.convention)];
+        let mut evidence = vec![format!("{} of 17 controls, by {}", found.len(), self.rig.seen.convention)];
+        if self.rig.seen.posed > 0 {
+            evidence.push(format!("{} joints rest in a frame of an animation and will be put into the bind pose", self.rig.seen.posed));
+        }
         let skins: BTreeSet<_> = moving.iter().flat_map(|i| &self.rig.seen.skins[*i]).collect();
         let binding = if skins.is_empty() { Binding::None } else { Binding::Skin };
         let joints = found.iter().flat_map(|(_, i)| self.rig.joints(&[*i])).collect();

@@ -20,6 +20,7 @@ plan 87b90d49939621ae, ready
 
 - **A plan is for one file, one set of options and one version of this program.** If any of them changed, its id is refused with 409.
 - **The source is never changed.** The copy is written, read again and compared: every vertex at rest and with each face shape within 0.1 mm, every vertex at and between all keys of the clips within 0.5 mm, and the same names and weights of face shapes, skin weights, materials and pictures. Otherwise nothing is imported. The controls rest in a T pose, so arms and legs that it straightened are bent back for the comparison.
+- **A model that rests in a frame of an animation** gets the bind pose of its skins back, and `body` in the plan says for how many joints. Sketchfab exports many models like that. Clips that leave such a joint alone get its old place as a key. They are compared with the file as it is, within the same 0.5 mm. Only the rest pose is compared with the source in its bind pose, and the pose that the file rested in is not kept.
 - A humanoid without a tag gets the 17 controls, as with [`canonicalize`](../crates/model-tools/README.md), and metres.
 - The same plan always gives the same bytes.
 
@@ -83,6 +84,7 @@ After an import with a plan, each joint of a chain has a name of its own: `wing.
 | Two parts use the same joint | Give each its own, or turn one off |
 | Several joints of a part share a name, so that a pose cannot tell them apart | Rename them in the source |
 | Bind matrices that are missing or cannot be inverted | Export the model again in its bind pose |
+| Joints away from the bind pose, and skins that disagree about it, have no bind matrices, give another size, or belong to meshes at different places. Or one of the 17 joints moves no skin, so that nothing says where it belongs. `body` then offers nothing and says which | Export the model in its bind pose |
 | Parts that hang on each other | Take one `attachTo` away |
 | A backpack on `back` where wings start | Turn one of them off |
 | An option for something that is not in the file | Repair the model |

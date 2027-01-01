@@ -263,7 +263,13 @@ fn unclear_rigs_are_refused_before_anything_is_written() {
     fails(&["--out", to, &save(&unrigged, tmp.path(), "unrigged.glb")], "no skin");
     let mut posed = source.clone();
     posed.doc["nodes"][arm]["rotation"] = json!([0., 0., 0., 1.]);
-    fails(&["--out", to, &save(&posed, tmp.path(), "posed.glb")], "differs from the bind pose at mixamorig:LeftArm");
+    // The bind matrices say where that arm belongs. Without them, nobody knows.
+    let bound = run(&["--dry-run", &save(&posed, tmp.path(), "posed.glb")]);
+    assert!(bound.status.success() && String::from_utf8_lossy(&bound.stdout).contains("joints put into the bind pose: 1"), "{bound:?}");
+    for skin in posed.doc["skins"].as_array_mut().unwrap() {
+        remove(skin, "inverseBindMatrices");
+    }
+    fails(&["--out", to, &save(&posed, tmp.path(), "unbound.glb")], "has no bind matrices");
     let mut stretched = source.clone();
     stretched.doc["nodes"][arm]["scale"] = json!([1., 2., 1.]);
     fails(&["--out", to, &save(&stretched, tmp.path(), "stretched.glb")], "scaled unevenly");

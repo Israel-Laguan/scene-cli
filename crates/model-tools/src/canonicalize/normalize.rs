@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// How far a joint may be from its bind pose, in metres.
-const BIND_TOLERANCE: f64 = 1e-4;
+pub const BIND_TOLERANCE: f64 = 1e-4;
 
 pub struct Space {
     /// From the source's world to metres, Y up and facing +Z.
@@ -58,12 +58,12 @@ impl Frames {
     }
 }
 
-fn name(model: &Model, node: usize) -> String {
+pub fn name(model: &Model, node: usize) -> String {
     model.doc["nodes"][node]["name"].as_str().map_or_else(|| format!("#{node}"), str::to_owned)
 }
 
 /// For each skin, the places in its list of the joints that move a vertex. Nobody sees what the others have as bind matrix or scale.
-fn moving(model: &Model) -> Result<Vec<BTreeSet<usize>>> {
+pub fn moving(model: &Model) -> Result<Vec<BTreeSet<usize>>> {
     let mut out = vec![BTreeSet::new(); list(&model.doc, "skins").len()];
     for node in list(&model.doc, "nodes") {
         let (Some(mesh), Some(skin)) = (index(&node["mesh"]), index(&node["skin"])) else { continue };

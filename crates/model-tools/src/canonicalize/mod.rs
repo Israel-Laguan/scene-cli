@@ -1,4 +1,5 @@
 //! Turn a skinned humanoid into an Il Teatrino actor.
+pub mod bind;
 pub mod controls;
 pub mod detect;
 pub mod face;
@@ -11,7 +12,7 @@ use crate::document::{Model, index};
 use crate::files::Export;
 use crate::scene::Tree;
 use detect::Rig;
-use glam::DQuat;
+use glam::{DMat4, DQuat};
 use il_teatrino_model::ModelReport;
 use il_teatrino_model::tag::actor_tag;
 use normalize::Space;
@@ -32,6 +33,8 @@ pub struct Summary {
     pub clips: Vec<(String, f64)>,
     /// The rotations of the controls that show the rest pose of the source again.
     pub before: Vec<(Bone, DQuat)>,
+    /// Joints that the source rests in a frame of an animation, with their local matrices in the bind pose.
+    pub posed: Vec<(usize, DMat4)>,
 }
 
 fn claimed(doc: &Value) -> Option<String> {
@@ -70,6 +73,8 @@ pub fn canonicalize(model: &mut Model, overrides: &[(Bone, String)]) -> Result<S
     }
     let tree = Tree::new(&model.doc)?;
     let rig = detect::detect(&model.doc, &tree, overrides)?;
+    let posed = bind::pose(model, &tree, &rig)?;
+    bind::apply(model, &posed)?;
     let rest = tree.rest(&model.doc);
     let space = normalize::measure(&rest, &rig)?;
     let joints = Bone::CORE_BONES.map(|b| (b.crosswalk_name(), detect::label(&model.doc, &tree, rig.bones[&b]))).to_vec();
@@ -83,7 +88,7 @@ pub fn canonicalize(model: &mut Model, overrides: &[(Bone, String)]) -> Result<S
     model.prune();
     let finger_controls = controls.drivers.len() - Bone::CORE_BONES.len();
     let (convention, decoded, fingers) = (rig.convention, model.decoded.clone(), controls.fingers.len());
-    Ok(Summary { convention, joints, space, decoded, fingers, finger_controls, aliases, clips, before: controls.before })
+    Ok(Summary { convention, joints, space, decoded, fingers, finger_controls, aliases, clips, before: controls.before, posed })
 }
 
 fn tag(model: &mut Model, tree: &Tree, rig: &Rig, worlds: &[glam::DMat4], controls: &controls::Controls) -> Result<usize> {
@@ -148,6 +153,9 @@ impl fmt::Display for Summary {
             writeln!(f, "    {control:<12} {node}")?;
         }
         writeln!(f, "  source space: {} up, facing {}, {} m per unit", self.space.up, self.space.facing, self.space.scale)?;
+        if !self.posed.is_empty() {
+            writeln!(f, "  joints put into the bind pose: {}", self.posed.len())?;
+        }
         if !self.decoded.is_empty() {
             writeln!(f, "  unpacked: {}", self.decoded.join(", "))?;
         }

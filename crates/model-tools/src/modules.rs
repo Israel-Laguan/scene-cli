@@ -1,7 +1,7 @@
 //! Read a rig for [`il_teatrino_model::modules`], and make a character of it whose tag says what was found. The source is never changed.
 use crate::Result;
 use crate::array::Array;
-use crate::canonicalize::{self, detect, normalize};
+use crate::canonicalize::{self, bind, detect, normalize};
 use crate::document::{Model, index, list, list_mut};
 use crate::files::{Export, beside};
 use crate::scene::{Clip, Tree, local};
@@ -79,7 +79,7 @@ pub(crate) fn look(source: &Source, options: &Options) -> Result<(Evidence, DMat
     let tree = Tree::new(doc)?;
     let count = list(doc, "nodes").len();
     let mut seen = Evidence { source_sha256: source.sha256.clone(), weights: vec![0.; count], skins: vec![vec![]; count], ..Evidence::default() };
-    let rest = tree.rest(doc);
+    let mut locals: Vec<_> = list(doc, "nodes").iter().map(local).collect();
     let mut space = DMat4::IDENTITY;
     if let Some(tag) = humanoid(doc) {
         seen.convention = "the il_teatrino tag".into();
@@ -108,17 +108,23 @@ pub(crate) fn look(source: &Source, options: &Options) -> Result<(Evidence, DMat
                 (seen.convention, seen.body, seen.body_problems) = (convention.into(), found.bones, found.problems);
                 // Whatever else a conversion would refuse.
                 if seen.body_problems.is_empty() && Bone::CORE_BONES.iter().all(|b| seen.body.contains_key(b)) {
-                    match detect::detect(doc, &tree, &chosen).and_then(|rig| normalize::measure(&rest, &rig)) {
-                        Ok(found) => space = found.world,
+                    let convert = |rig| {
+                        let posed = bind::pose(&source.model, &tree, &rig)?;
+                        posed.iter().for_each(|(i, place)| locals[*i] = *place);
+                        Ok((posed.len(), normalize::measure(&tree.worlds(locals.clone()), &rig)?.world))
+                    };
+                    match detect::detect(doc, &tree, &chosen).and_then(convert) {
+                        Ok(found) => (seen.posed, space) = found,
                         Err(e) => seen.body_problems.push(e),
                     }
                 }
             }
         }
     }
+    let rest = tree.worlds(locals.clone());
     for i in 0..count {
         let world = space * rest[i];
-        let (_, r, t) = local(&doc["nodes"][i]).to_scale_rotation_translation();
+        let (_, r, t) = locals[i].to_scale_rotation_translation();
         let turn = DMat3::from_mat4(world);
         let into = DMat3::from_cols(turn.x_axis.normalize_or_zero(), turn.y_axis.normalize_or_zero(), turn.z_axis.normalize_or_zero()).transpose();
         seen.rest.push(Rest {
@@ -324,8 +330,9 @@ fn shape_weights(model: &Model) -> Result<Vec<(Value, Vec<f32>)>> {
 }
 
 /// Compares what two models show. `space` takes the source to the metres and axes of the other one, and with the rotations of `before`, its
-/// controls stand like the source at rest.
-pub fn compare(source: &Model, derived: &Model, space: DMat4, before: &[(Bone, DQuat)]) -> Result<Comparison> {
+/// controls stand like the source at rest. `posed` has the joints of the source that were put into the bind pose on purpose. At rest they are
+/// compared there, and in clips as the file has them.
+pub fn compare(source: &Model, derived: &Model, space: DMat4, before: &[(Bone, DQuat)], posed: &[(usize, DMat4)]) -> Result<Comparison> {
     let (old, new) = (Tree::new(&source.doc)?, Tree::new(&derived.doc)?);
     let mut out = Comparison::default();
     let apart = |a: &BTreeMap<usize, Vec<DVec3>>, b: &BTreeMap<usize, Vec<DVec3>>| {
@@ -335,7 +342,9 @@ pub fn compare(source: &Model, derived: &Model, space: DMat4, before: &[(Bone, D
         let far = |(a, b): (&DVec3, &DVec3)| Some(space.transform_point3(*a).distance(*b)).filter(|d| d.is_finite()).unwrap_or(f64::INFINITY);
         a.iter().flat_map(|(i, p)| p.iter().zip(&b[i])).map(far).fold(0., f64::max)
     };
-    let still = old.rest(&source.doc);
+    let mut still: Vec<_> = list(&source.doc, "nodes").iter().map(local).collect();
+    posed.iter().for_each(|(i, place)| still[*i] = *place);
+    let still = old.worlds(still);
     let mut locals: Vec<_> = list(&derived.doc, "nodes").iter().map(local).collect();
     for (bone, turn) in before {
         let i = named(&derived.doc, &new, bone.crosswalk_name()).ok_or_else(|| format!("{} is not in the export", bone.crosswalk_name()))?;
@@ -449,10 +458,11 @@ pub fn derive_from(source: &Source, name: &str, options: &Options, expected: &st
     let (_, space) = look(source, &options)?;
     let body = first.manifest.module("body").is_some_and(|b| b.checks.iter().all(|c| c.passed));
     let converted = humanoid(&source.model.doc).is_none() && body;
-    let mut before = vec![];
+    let (mut before, mut posed) = (vec![], vec![]);
     if converted {
         let (chosen, _) = overrides(&options);
-        before = canonicalize::canonicalize(&mut made.model, &chosen)?.before;
+        let summary = canonicalize::canonicalize(&mut made.model, &chosen)?;
+        (before, posed) = (summary.before, summary.posed);
         // The controls have their own names now.
         options.body.clear();
     }
@@ -487,7 +497,7 @@ pub fn derive_from(source: &Source, name: &str, options: &Options, expected: &st
     if ragatta_core::modules::Manifest::from_tag(tag)?.as_ref() != Some(&plan.manifest) {
         return Err(Refused::Failed("the tag of the export is not the one of the plan".into()));
     }
-    let comparison = compare(&source.model, &again, if converted { space } else { DMat4::IDENTITY }, &before)?;
+    let comparison = compare(&source.model, &again, if converted { space } else { DMat4::IDENTITY }, &before, &posed)?;
     comparison.check(Tolerances::default()).map_err(|e| Refused::Failed(format!("the export would not look like the source: {e}")))?;
     Ok(Derived { export, plan, comparison, converted })
 }

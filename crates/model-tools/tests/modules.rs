@@ -423,6 +423,106 @@ fn a_model_with_hanging_arms_is_made_and_compared() {
     assert!((height("upper_arm.L") - height("hand.L")).abs() < 1e-6 && (height("upper_arm.R") - height("hand.R")).abs() < 1e-6);
 }
 
+/// An ogre that rests in a frame of an animation, as Sketchfab exports it. Its bind matrices still have the T pose.
+fn posed(dir: &Path, more: impl FnOnce(&mut Model)) -> PathBuf {
+    changed(dir, "ogre", |m| {
+        for (joint, axis, degrees) in
+            [("Hips", glam::Vec3::X, 25f32), ("Spine", glam::Vec3::Y, 30.), ("LeftArm", glam::Vec3::Z, -70.), ("RightLeg", glam::Vec3::X, 60.)]
+        {
+            let joint = node(&m.doc, joint);
+            m.doc["nodes"][joint]["rotation"] = json!(glam::Quat::from_axis_angle(axis, degrees.to_radians()).to_array());
+        }
+        let hips = node(&m.doc, "Hips");
+        m.doc["nodes"][hips]["translation"][0] = json!(0.7);
+        more(m);
+    })
+}
+
+#[test]
+fn a_model_that_rests_in_a_frame_of_a_clip_gets_its_bind_pose_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = posed(dir.path(), |_| {});
+    let (still, plan) = (look(&creature("ogre"), json!({})), look(&path, json!({})));
+    let about = |p: &Plan| part(p, "body").evidence.join(", ");
+    assert!(plan.ready && about(&plan).contains("joints rest in a frame of an animation") && !about(&still).contains("bind pose"), "{}", about(&plan));
+
+    let make = |path: &Path, plan: &Plan| {
+        derive(path, "made.glb", &Options::default(), &plan.plan_id).map_err(|e| format!("{e:?}").chars().take(300).collect::<String>()).unwrap()
+    };
+    let (made, like) = (make(&path, &plan), make(&creature("ogre"), &still));
+    // The clips are compared with the file as it is. They do not move every joint that was posed, so this needs new keys.
+    assert!(made.converted && made.comparison.clips > 0, "{:?}", made.comparison);
+    assert!(made.comparison.rest_vertex_m < 1e-5 && made.comparison.animated_vertex_m < 1e-5, "{:?}", made.comparison);
+    let worlds = |d: &model_tools::modules::Derived| {
+        let m = Model::parse(&d.export.files().last().unwrap().1, &|_: &str| Err("nothing".into())).unwrap();
+        let rest = Tree::new(&m.doc).unwrap().rest(&m.doc);
+        ["pelvis", "chest", "hand.L", "foot.R"].map(|name| rest[node(&m.doc, name)])
+    };
+    for (a, b) in worlds(&made).iter().zip(worlds(&like)) {
+        assert!(model_tools::scene::difference(a, &b) < 1e-5, "{a} {b}");
+    }
+}
+
+#[test]
+fn a_bind_pose_that_is_not_clear_is_refused_by_the_plan() {
+    let dir = tempfile::tempdir().unwrap();
+    let binds = |m: &Model| index(&m.doc["skins"][0]["inverseBindMatrices"]).unwrap();
+    // A bind matrix of a joint that moves skin.
+    let bind = |m: &mut Model, change: fn(&mut [f32])| {
+        let (a, arm) = (binds(m), node(&m.doc, "LeftArm"));
+        let k = list(&m.doc["skins"][0], "joints").iter().position(|j| *j == arm).unwrap();
+        let mut values = m.arrays[a].to_floats();
+        change(&mut values[k * 16..][..16]);
+        m.arrays[a] = model_tools::array::Array::floats(16, values);
+    };
+    let why = |name: &str, change: &dyn Fn(&mut Model)| {
+        let plan = look(&posed(&dir.path().join(name), |m| change(m)), json!({}));
+        let body = part(&plan, "body");
+        assert_eq!(body.status, Status::Approximate, "{name}");
+        body.checks.iter().filter(|c| !c.passed).map(|c| c.detail.clone()).collect::<Vec<_>>().join("; ")
+    };
+    let none = why("none", &|m| drop(model_tools::document::remove(&mut m.doc["skins"][0], "inverseBindMatrices")));
+    assert!(none.contains("has no bind matrices"), "{none}");
+    let uneven = why("uneven", &|m| bind(m, |v| v[..4].iter_mut().for_each(|x| *x *= 2.)));
+    assert!(uneven.contains("LeftArm") && uneven.contains("unevenly"), "{uneven}");
+    let mesh = |m: &Model| list(&m.doc, "nodes").iter().position(|n| !n["skin"].is_null()).unwrap();
+    let larger = why("larger", &|m| {
+        let i = mesh(m);
+        m.doc["nodes"][i]["scale"] = json!([1.2, 1.2, 1.2]);
+    });
+    assert!(larger.contains("another size"), "{larger}");
+    let places = why("places", &|m| {
+        let mut twin = m.doc["nodes"][mesh(m)].clone();
+        (twin["name"], twin["translation"]) = (json!("twin"), json!([0, 1, 0]));
+        let i = list(&m.doc, "nodes").len();
+        list_mut(&mut m.doc, "nodes").push(twin);
+        list_mut(&mut m.doc["scenes"][0], "nodes").push(json!(i));
+    });
+    assert!(places.contains("different places"), "{places}");
+    // The hand would come off a forearm whose place nobody knows, and no vertex would show it.
+    let idle = why("idle", &|m| {
+        let at = |name: &str| list(&m.doc["skins"][0], "joints").iter().position(|j| *j == node(&m.doc, name)).unwrap() as u16;
+        let (from, to) = (at("LeftForeArm"), at("LeftArm"));
+        let used = index(&m.doc["meshes"][0]["primitives"][0]["attributes"]["JOINTS_0"]).unwrap();
+        let model_tools::array::Data::U16(used) = &mut m.arrays[used].data else { panic!() };
+        used.iter_mut().filter(|j| **j == from).for_each(|j| *j = to);
+    });
+    assert!(idle.contains("LeftForeArm") && idle.contains("moves no skin"), "{idle}");
+    let two = why("two", &|m| {
+        // The same mesh once more, with a skin that has the arm somewhere else.
+        let (mut skin, mut mesh) = (m.doc["skins"][0].clone(), list(&m.doc, "nodes").iter().find(|n| !n["skin"].is_null()).unwrap().clone());
+        let other = m.arrays[binds(m)].clone();
+        skin["inverseBindMatrices"] = json!(m.push("MAT4", other));
+        bind(m, |v| v[12] += 0.1);
+        (mesh["skin"], mesh["name"]) = (json!(1), json!("twin"));
+        list_mut(&mut m.doc, "skins").push(skin);
+        let twin = list(&m.doc, "nodes").len();
+        list_mut(&mut m.doc, "nodes").push(mesh);
+        list_mut(&mut m.doc["scenes"][0], "nodes").push(json!(twin));
+    });
+    assert!(two.contains("LeftArm") && two.contains("disagree"), "{two}");
+}
+
 /// Shapes without names are there, but nobody can ask for them.
 #[test]
 fn shapes_without_names_are_not_called_missing() {
@@ -494,7 +594,7 @@ fn every_vertex_and_face_shape_is_compared() {
     let other = |change: &dyn Fn(&mut Model)| {
         let mut m = source.clone();
         change(&mut m);
-        model_tools::modules::compare(&source, &m, glam::DMat4::IDENTITY, &[]).unwrap()
+        model_tools::modules::compare(&source, &m, glam::DMat4::IDENTITY, &[], &[]).unwrap()
     };
     let same = other(&|_| {});
     assert!(same.differs.is_empty() && same.rest_vertex_m == 0. && same.animated_vertex_m == 0.);

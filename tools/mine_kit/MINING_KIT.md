@@ -1,6 +1,6 @@
 # Mining kit of Las Flores
 
-Plan for the mines, their plant and the old works. Sizes come from the Andes and mining reference of 2 January 2027, which lists its sources. Its photos are only for looking at, and some are for non-commercial use, so none goes into a file.
+Plan of 2 January 2027, and made the same day, for the mines, their plant and the old works. Sizes come from the Andes and mining reference of 2 January 2027, which lists its sources. Its photos are only for looking at, and some are for non-commercial use, so none goes into a file.
 
 ## What the lore asks for
 
@@ -26,7 +26,7 @@ Plan for the mines, their plant and the old works. Sizes come from the Andes and
 | Signs | safety signs in Spanish, hand-painted MINA box, gate, mesh fence | sign 0.5 x 0.3 m, fence panel 2.5 x 2.4 m |
 | Andes | penitentes, apacheta, moraine boulders, gabion, striped strata, salt crust | spikes 1.35 m high, gabion 5 x 1 x 1 m |
 
-Bold pieces are the style test.
+Bold pieces were the style test. Left out: a separate ramp (tilt the road), a separate head house (it is on the dome) and a separate sheet roof (it is on the house).
 
 ## Rules for the look
 

@@ -1,4 +1,6 @@
-"""The mining kit of Las Flores as GLB files. The plan is in MINING_KIT.md. These are the pieces of the style test.
+"""The mining kit of Las Flores as GLB files. The plan is in MINING_KIT.md.
+
+This file has the first nine. The others are in mine_pit.py, mine_plant.py and mine_old.py.
 
 Needs numpy, scipy and pillow. From the repository root:
     python tools/mine_kit/pieces.py target/mine_kit [NAME...]
@@ -58,9 +60,8 @@ def wheel(b, x, y, side):
     b.at()
 
 
-def haul_truck():
-    """A driverless haul truck, thirty years old: 15.1 x 9.8 x 7.7 m. The cab is boarded up, and sensors stand on the old deck."""
-    b = Build(3)
+def chassis(b):
+    """Wheels, frame, nose, deck and the boarded cab of the large trucks."""
     for s in (-1, 1):
         wheel(b, s*3.62, -4.05, s)
         for x in (2.25, 3.72):
@@ -120,6 +121,12 @@ def haul_truck():
             b.at().box((s*4.35-.13, s*4.35+.13), (y-.24, y-.12), (5.2, 5.42), 'dark')
         b.at(s*4.35, -3.3, 4.12).lathe([(.06, 0), (.06, .9), (.1, .9), (.1, 1.12), (.02, 1.12)], 'green_lamp', 10)
         b.at()
+
+
+def haul_truck():
+    """A driverless haul truck, thirty years old: 15.1 x 9.8 x 7.7 m. The cab is boarded up, and sensors stand on the old deck."""
+    b = Build(3)
+    chassis(b)
     # The tub: a shell with ribs outside, scraped steel inside.
     side = np.array([(-2.3, 3.75), (6.3, 4.35), (7.55, 5.05), (7.45, 6.35), (-3.1, 7.0)])
     wide, skin = 4.72, .1
@@ -164,7 +171,7 @@ def haul_truck():
     # The load.
     u, v = np.meshgrid(np.linspace(-1, 1, 22), np.linspace(-1, 1, 30))
     n = wavy(8)
-    heap = 5.5+1.75*np.clip(1-(abs(u)**2.2+abs(v)**2.4)*.9, -.3, 1)**.8*(1+0*u) if False else 5.35+1.9*np.cos(np.clip(u, -1, 1)*pi/2.4)*np.cos(np.clip(v, -1, 1)*pi/2.5)+.35*(n(u*.4, v*.4)-.5)
+    heap = 5.35+1.9*np.cos(np.clip(u, -1, 1)*pi/2.4)*np.cos(np.clip(v, -1, 1)*pi/2.5)+.35*(n(u*.4, v*.4)-.5)
     grid = np.stack([u*(wide-.12), 2.1+v*4.7, heap-.35*(v > .7)*(v-.7)*3], -1)
     b.sheet(grid, 'ore', smooth=False)
     rng = b.rng
@@ -172,9 +179,8 @@ def haul_truck():
     return b
 
 
-def pit_bench():
-    """24 m of a pit wall: a shelf of 8 m, then a face of 15 m at 67 degrees. Side by side it repeats. The next step goes 14.4 m back and 15 m up."""
-    b = Build(4)
+def wall(b, place):
+    """A step of the pit: a shelf, a face and fallen rock. `place` bends x, y and z, and the pattern repeats after 24 m of x."""
     back = 15/tan(radians(67))
     xs = np.linspace(-12, 12, 73)
     u = xs/24
@@ -194,19 +200,24 @@ def pit_bench():
         else:
             z = np.maximum(z, cone*.75*(1-up*3)+up*6) if up < .33 else z
             z = z-(up > .96)*.7*n(u*3, .5)
-        grid.append(np.stack([xs, y, z], 1))
+        grid.append(place(xs, y, z))
         shade.append((.86+.2*k(u*2, q*.5))*(1.06 if q < 1 else .9+.14*step(up, 0, .5)))
     grid, shade = np.array(grid), np.array(shade)
     b.sheet(grid[:14], 'rubble', shade=shade[:14], smooth=False)
     b.sheet(grid[13:], 'rock', shade=shade[13:], smooth=False)
     rng = b.rng
-    b.rocks([(rng.uniform(-11, 11), -rng.uniform(.5, 6.5)**1, .25, rng.uniform(.3, 1.5)) for _ in range(46)], 'rock')
+    b.rocks([(*place(np.array([rng.uniform(-11, 11)]), -rng.uniform(.5, 6.5), np.array([.25]))[0], rng.uniform(.3, 1.5)) for _ in range(46)], 'rock')
+
+
+def pit_bench():
+    """24 m of a pit wall: a shelf of 8 m, then a face of 15 m at 67 degrees. Side by side it repeats. The next step goes 14.4 m back and 15 m up."""
+    b = Build(4)
+    wall(b, lambda x, y, z: np.stack(np.broadcast_arrays(x, y, z), 1))
     return b
 
 
-def haul_road():
-    """24 m of a haul road, 36 m wide: a crown, wheel bands that water has darkened, a ditch on one side and a berm of 2.9 m on the other."""
-    b = Build(5)
+def road(b, place):
+    """The cross section of a haul road along x. `place` bends it, and the pattern repeats after 24 m."""
     xs, ys = np.linspace(-12, 12, 49), np.linspace(-18, 18, 145)
     x, y = np.meshgrid(xs, ys)
     n, m = wavy(21), wavy(22)
@@ -217,13 +228,20 @@ def haul_road():
     z = np.maximum(z, ridge)-.45*np.exp(-((y+15)/.9)**2)
     wet = step(n(x/24, y/80+.4), .3, .55)*ruts
     shade = 1.04-.36*wet-.1*ruts+.14*(m(x/24*2, y/20)-.5)
-    grid = np.stack([x, y, z], -1)
+    grid = place(x, y, z)
     cut = np.searchsorted(ys, 10.6)
     b.sheet(grid[:cut+1], 'dirt', shade=shade[:cut+1])
     b.sheet(grid[cut:], 'rubble', shade=1.02, smooth=False)
     rng = b.rng
-    b.rocks([(rng.uniform(-11.5, 11.5), 10.4-abs(rng.normal(0, .8)), .0, rng.uniform(.15, .6)) for _ in range(34)], 'rubble')
-    b.rocks([(rng.uniform(-11.5, 11.5), 14.2+rng.normal(0, 1.2), 2.0, rng.uniform(.4, 1.1)) for _ in range(24)], 'rubble')
+    spot = lambda x, y, z: place(np.array([x]), np.array([y]), np.array([z]))[0]
+    b.rocks([(*spot(rng.uniform(-11.5, 11.5), 10.4-abs(rng.normal(0, .8)), 0), rng.uniform(.15, .6)) for _ in range(34)], 'rubble')
+    b.rocks([(*spot(rng.uniform(-11.5, 11.5), 14.2+rng.normal(0, 1.2), 2.), rng.uniform(.4, 1.1)) for _ in range(24)], 'rubble')
+
+
+def haul_road():
+    """24 m of a haul road, 36 m wide: a crown, wheel bands that water has darkened, a ditch on one side and a berm of 2.9 m on the other."""
+    b = Build(5)
+    road(b, lambda x, y, z: np.stack([x, y, z], -1))
     return b
 
 
@@ -434,7 +452,7 @@ def pipe_burst():
             b.sheet(g[:, ::-1], 'iron', shade=.8)
     b.beam((0, 2, 3.1), (0, -2.5, 3.1), .27, 'iron', shade=.7)
     # Crust: under the hole it is thick, and it runs to -y.
-    xs, ys = np.linspace(-6, 6, 73), np.linspace(-9, 2.5, 70)
+    xs, ys = np.linspace(-6, 6, (73, 37, 19)[b.level]), np.linspace(-9, 2.5, (70, 35, 18)[b.level])
     x, y = np.meshgrid(xs, ys)
     n, m = wavy(41), wavy(42)
     far = np.hypot(x/(3.0+.28*np.clip(-y, 0, 9)), np.where(y > -1.6, (y+1.6)/2.6, (y+1.6)/6.6))+.45*(n(x/12, y/12)-.5)
@@ -535,17 +553,36 @@ def adit():
     return b
 
 
-PIECES = {'haul-truck': haul_truck, 'pit-bench': pit_bench, 'haul-road': haul_road, 'conveyor-gallery': conveyor_gallery, 'conveyor-trestle': conveyor_trestle,
-          'ore-dome': ore_dome, 'pipe-rack': pipe_rack, 'pipe-rack-burst': pipe_burst, 'old-adit': adit}
+FIRST = {'haul-truck': haul_truck, 'pit-bench': pit_bench, 'haul-road': haul_road, 'conveyor-gallery': conveyor_gallery, 'conveyor-trestle': conveyor_trestle,
+         'ore-dome': ore_dome, 'pipe-rack': pipe_rack, 'pipe-rack-burst': pipe_burst, 'old-adit': adit}
+
+
+# How much thicker the bars are that a large piece loses at a distance.
+COARSE = {'truss-bridge': 4.1, 'viaduct-tower': 4.5, 'ship-loader': 2.8, 'old-works-shed': 2.8, 'company-block': 1.7, 'transfer-tower': 3.2, 'mesh-fence': .6, 'safety-signs': .45, 'apacheta': .3, 'mine-gate': .6, 'blast-drill': 2.3,
+          'rope-shovel': 2.3, 'primary-crusher': 2.4, 'thickener': 2.3, 'ball-mill': 2.6, 'conveyor-trestle': 3.0, 'mill-shed': 2., 'ore-dome': 2.}
+
+
+def pieces():
+    import mine_old, mine_pit, mine_plant  # they borrow from this file
+    return {**FIRST, **mine_pit.PIECES, **mine_plant.PIECES, **mine_old.PIECES}
 
 
 def main():
-    out, names = Path(sys.argv[1]), sys.argv[2:] or list(PIECES)
+    made = pieces()
+    out, names = Path(sys.argv[1]), sys.argv[2:] or list(made)
     out.mkdir(parents=True, exist_ok=True)
     for name in names:
-        file = out/f'{name}.glb'
-        count, size = save(file, name, PIECES[name]())
-        print(f'{name:20}{count:7} triangles  {size[0]:.1f} x {size[1]:.1f} x {size[2]:.1f} m  {file.stat().st_size/1e6:.1f} MB', flush=True)
+        last = 1e9
+        for level in range(3):
+            Build.level, Build.coarse = level, COARSE.get(name, 1.)
+            file = out/f"{name}{f'-lod{level}' if level else ''}.glb"
+            count, size = save(file, name, made[name]())
+            first = count if not level else first
+            if count > .75*last or count < .12*first and first < 5000:  # no version that saves little, or that loses the shape
+                file.unlink()
+                continue
+            last = count
+            print(f'{file.name:28}{count:7} triangles  {size[0]:.1f} x {size[1]:.1f} x {size[2]:.1f} m  {file.stat().st_size/1e6:.1f} MB', flush=True)
 
 
 if __name__ == '__main__':

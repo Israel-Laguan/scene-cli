@@ -1,6 +1,6 @@
-"""Draw the mining pieces with Blender, each alone and then as scenes: the pit, the plant and the burst pipes.
+"""Draw the mining pieces with Blender, each alone and then as scenes.
 
-Needs bpy. From the repository root: python tools/mine_kit/look.py target/mine_kit target/mine_kit_pictures [pit plant NAME...]
+Needs bpy. From the repository root: python tools/mine_kit/look.py target/mine_kit target/mine_kit_pictures [pit plant works old NAME...]
 """
 from math import cos, pi, radians, sin
 from pathlib import Path
@@ -25,7 +25,7 @@ def put(ob, x, y, z=0., turn=0., tip=0.):
 
 
 def alone(name):
-    start(20)
+    start(10)
     ob = load(name)
     put(ob, 0, 0)
     corners = [ob.matrix_world@Vector(c) for c in ob.bound_box]
@@ -35,7 +35,7 @@ def alone(name):
     person(high.x+1.0, low.y-.2)
     way = Vector(FROM.get(name, (.75, -1., .34))).normalized()
     middle = (low+high)/2
-    shoot(middle+way*size*1.55, middle-Vector((0, 0, size*.03)), name, (900, 675), 45)
+    shoot(middle+way*size*1.55, middle-Vector((0, 0, size*.03)), name, (640, 480), 45)
 
 
 def pit():
@@ -76,7 +76,64 @@ def plant():
     shoot((134, -96, 6), (48, 4, 19), 'plant', (1600, 900), 56)
 
 
+def works():
+    """The lithium plant: halls, mills, tanks, thickener and ponds, with the train in front."""
+    start(24)
+    kit = {n: load(n) for n in ('mill-shed', 'transfer-tower', 'conveyor-gallery', 'thickener', 'flotation-row', 'cone-tank', 'autoclave', 'pipe-rack', 'brine-pond', 'lined-pond',
+                                'mine-track', 'ore-wagon', 'tank-wagon', 'mine-pickup', 'dump-slope', 'iron-chimney')}
+    sheet('sand', np.linspace(-600, 700, 70), np.linspace(-200, 1100, 60), lambda x, y: -.05+max(0, y-330)**.85*.8*(1+.25*sin(x*.012)+.12*sin(x*.03+y*.02)), flat('sand', (.44, .36, .28), spots=.08))
+    for i in range(4):
+        put(kit['mill-shed'], -30+i*24, 62)
+    put(kit['transfer-tower'], 62, 66)
+    for i in range(8):
+        put(kit['conveyor-gallery'], 72+i*11.6, 66, 10+i*2.3, 0, radians(11))
+    put(kit['flotation-row'], -20, 38)
+    put(kit['thickener'], 26, 26, 0, radians(200))
+    put(kit['autoclave'], -56, 30, 0, .1)
+    for i in range(4):
+        put(kit['cone-tank'], -38+i*4.2, 24)
+    for i in range(11):
+        put(kit['pipe-rack'], -66+i*12, -2)
+    for i, j in ((0, 0), (1, 0), (0, 1), (1, 1)):
+        put(kit['brine-pond'], 84+i*52, -4+j*36)
+    for i in range(-10, 18):
+        put(kit['mine-track'], i*12, -22)
+    for i in range(6):
+        put(kit['ore-wagon' if i < 4 else 'tank-wagon'], -44+i*12.9, -22)
+    for i in range(-5, 8):
+        put(kit['dump-slope'], i*48, 210)
+    put(kit['mine-pickup'], 8, -33, 0, 1.9)
+    person(4, -32)
+    shoot((-22, -62, 24), (22, 20, 7), 'works', (1600, 900), 62)
+
+
+def old():
+    """The old works above the town: the shed, the chimney, painted blocks along the stair, and the dump behind."""
+    start(24)
+    kit = {n: load(n) for n in ('old-works-shed', 'iron-chimney', 'company-block', 'outdoor-stair', 'high-town-house', 'roofless-house', 'dump-slope', 'old-adit', 'ore-cart', 'stone-mill', 'mina-box-sign')}
+    hill = lambda x, y: max(0, min(18, (y-6)*.5))-.05
+    sheet('ground', np.linspace(-140, 160, 90), np.linspace(-90, 60, 90), hill, flat('ground', (.42, .31, .22), spots=.3))
+    sheet('top', np.linspace(-500, 500, 30), np.linspace(60, 130, 8), lambda x, y: 17.95, flat('top', (.42, .31, .22), spots=.3))
+    for i in range(3):
+        put(kit['outdoor-stair'], 0, 12+i*12, i*6)
+    for i, (x, y) in enumerate(((-18, 13), (18, 15), (-18, 31), (18, 33))):
+        put(kit['company-block'], x, y, max(0, (y-10)*.5))
+    put(kit['old-works-shed'], 52, 62, 18)
+    put(kit['old-works-shed'], 76, 62, 18)
+    put(kit['iron-chimney'], 36, 74, 18)
+    for i, (x, y, t) in enumerate(((-30, -8, .1), (-21, -10, -.1), (-38, -6, .2), (24, -8, -.15), (33, -9, .1))):
+        put(kit['high-town-house'], x, y, 0, t)
+    put(kit['roofless-house'], 46, -7, 0, .2)
+    for i in range(-5, 6):
+        put(kit['dump-slope'], i*48, 175, 17)
+    put(kit['ore-cart'], 7, -15, 0, .7)
+    put(kit['stone-mill'], 14, -14)
+    put(kit['mina-box-sign'], -9, -16, 0, .2)
+    person(2, -12)
+    shoot((-3, -45, 7), (9, 20, 15), 'old', (1600, 900), 60)
+
+
 if __name__ == '__main__':
     OUT.mkdir(parents=True, exist_ok=True)
     for what in sys.argv[3:]:
-        dict(pit=pit, plant=plant).get(what, lambda: alone(what))()
+        dict(pit=pit, plant=plant, works=works, old=old).get(what, lambda: alone(what))()

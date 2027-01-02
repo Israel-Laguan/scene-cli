@@ -12,7 +12,7 @@ import sys
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 from scipy import ndimage
-from scipy.spatial import cKDTree
+from scipy.spatial import ConvexHull, cKDTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'plant_kit'))
 from grow import noise, relief, rgb, unit  # noqa: E402
@@ -22,7 +22,19 @@ DUST = rgb('#b9a88f')
 
 
 class Build:
-    """Triangles by material. z is up, and the front of a piece looks to -y."""
+    """Triangles by material. z is up, and the front of a piece looks to -y.
+
+    At `level` 1 and 2 it leaves out what is thin, and takes fewer sides, rows and stones, so every piece has versions for a distance.
+    """
+    level, coarse = 0, 1.  # a large piece can lose thicker bars: see COARSE in pieces.py
+
+    def thin(self, size):
+        return size < (0, .045, .12)[self.level]*self.coarse
+
+    def fewer(self, n):
+        step_ = 1 << self.level
+        return np.arange(n) if n < 5 or not self.level else np.unique(np.r_[np.arange(0, n, step_), n-1])
+
     def __init__(self, seed=1):
         self.rng, self.parts, self.move = np.random.default_rng(seed), {}, np.eye(4)
 
@@ -53,11 +65,15 @@ class Build:
         self.add(np.concatenate([q[:, [0, 1, 2]], q[:, [0, 2, 3]]]), kind, **more)
 
     def box(self, x, y, z, kind, shade=1.):
+        if self.thin(sorted(abs(q[1]-q[0]) for q in (x, y, z))[1]):
+            return
         p = np.array([(a, b, c) for c in z for b in y for a in x])
         self.quads(p[[(0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5)]], kind, shade=shade)
 
     def beam(self, a, b, w, kind, h=None, shade=1.):
         """A square bar between two points."""
+        if self.thin(max(w, h or w)):
+            return
         a, b = np.asarray(a, float), np.asarray(b, float)
         way = unit(b-a)
         side = unit(np.cross(way, (0, 0, 1) if abs(way[2]) < .95 else (0, 1, 0)))*w/2
@@ -75,6 +91,10 @@ class Build:
     def pipe(self, path, r, kind, sides=12, shade=1., ends=True):
         path = np.asarray(path, float)
         r = np.broadcast_to(r, len(path))
+        if self.thin(r.max()*2):
+            return
+        keep = self.fewer(len(path))
+        path, r, sides = path[keep], r[keep], max(min(sides, 8 if r.max() > .4 else 3), sides >> self.level)
         way = unit(np.gradient(path, axis=0))
         side = unit(np.cross(way[0], (0, 0, 1) if abs(way[0][2]) < .9 else (1, 0, 0)))
         t, rings, outs = np.linspace(0, 2*pi, sides+1), [], []
@@ -92,6 +112,11 @@ class Build:
         """A skin through rows of points. Its front is where the columns run to the right when the rows run up."""
         g = np.asarray(grid, float)
         rows, cols = g.shape[:2]
+        if self.level and max(rows, cols) > 4:
+            keep = np.ix_(self.fewer(rows), self.fewer(cols))
+            pick = lambda a: a if a is None or np.ndim(a) < 2 else np.broadcast_to(a, (rows, cols)+np.shape(a)[2:])[keep]
+            g, normals, shade, uv = g[keep], pick(normals if normals is None else np.asarray(normals, float)), pick(shade), pick(uv if uv is None else np.asarray(uv, float))
+            rows, cols = g.shape[:2]
         if normals is None:
             normals = unit(np.cross(np.gradient(g, axis=1), np.gradient(g, axis=0)))
         normals = np.asarray(normals, float)
@@ -103,12 +128,38 @@ class Build:
 
     def lathe(self, outline, kind, sides=24, shade=1.):
         """Turn (radius, height) pairs, from the bottom up, round the z axis. Each step has its own flat light."""
-        t = np.linspace(0, 2*pi, sides+1)
+        if self.thin(2*max(r for r, _ in outline)):
+            return
+        wide = max(r for r, _ in outline)
+        t = np.linspace(0, 2*pi, max(min(sides, 16 if wide > 3 else 10 if wide > .4 else 5), sides >> self.level)+1)
         for (r, z), (q, w) in zip(outline, outline[1:]):
             n = unit(np.array([w-z, r-q]))
             rows = [np.stack([a*np.cos(t), a*np.sin(t), np.full_like(t, h)], 1) for a, h in ((r, z), (q, w))]
             normal = np.stack([n[0]*np.cos(t), n[0]*np.sin(t), np.full_like(t, n[1])], 1)
             self.sheet(rows, kind, normals=[normal, normal], shade=shade)
+
+    def extrude(self, ring, lo, hi, kind, axis='x', shade=1.):
+        """A convex outline drawn out along an axis. For x the outline is (y, z), for y it is (x, z), for z it is (x, y)."""
+        put = {'x': lambda u, v, w: (w, u, v), 'y': lambda u, v, w: (u, w, v), 'z': lambda u, v, w: (u, v, w)}[axis]
+        ring = np.asarray(ring, float)
+        area = np.cross(np.c_[ring, np.zeros(len(ring))], np.c_[np.roll(ring, -1, 0), np.zeros(len(ring))])[:, 2].sum()
+        if (area < 0) != (axis == 'y'):
+            ring = ring[::-1]
+        a, b = ([put(u, v, w) for u, v in ring] for w in (lo, hi))
+        n = len(ring)
+        self.quads([(a[i], a[(i+1) % n], b[(i+1) % n], b[i]) for i in range(n)], kind, shade=shade)
+        self.add([(b[0], b[i], b[i+1]) for i in range(1, n-1)]+[(a[0], a[i+1], a[i]) for i in range(1, n-1)], kind, shade=shade)
+
+    def land(self, xs, ys, z, kind, shade=1., smooth=True):
+        """Ground with the height z(x, y)."""
+        x, y = np.meshgrid(xs, ys)
+        self.sheet(np.stack([x, y, z(x, y)*np.ones_like(x)], -1), kind, shade=shade(x, y) if callable(shade) else shade, smooth=smooth)
+
+    def tank(self, x, y, lo, hi, r, kind, sides=24, top=True):
+        keep = self.move
+        self.move = keep@np.array([[1, 0, 0, x], [0, 1, 0, y], [0, 0, 1, 0], [0, 0, 0, 1.]])
+        self.lathe([(r, lo), (r, hi)]+([(.01, hi)] if top else []), kind, sides)
+        self.move = keep
 
     def board(self, text, a, b, c, kind='sign'):
         """A picture on a rectangle: lower left corner, lower right corner, upper left corner. The front only."""
@@ -121,10 +172,11 @@ class Build:
 
     def rocks(self, spots, kind, flat=.75):
         """Sharp loose blocks: (x, y, z, size)."""
-        for x, y, z, s in spots:
+        for i, (x, y, z, s) in enumerate(spots):
             p = unit(self.rng.normal(size=(9, 3)))*s/2*self.rng.uniform(.75, 1.15, (9, 1))*(1, 1, flat)
-            from scipy.spatial import ConvexHull
-            hull = ConvexHull(p)
+            if i % (1 << self.level) or self.thin(s/2):
+                continue
+            hull = ConvexHull(p if not self.level else p[:6])
             t = p[hull.simplices]
             out = (np.cross(t[:, 1]-t[:, 0], t[:, 2]-t[:, 0])*t.mean(1)).sum(1) < 0
             t[out] = t[out][:, ::-1]
@@ -229,20 +281,20 @@ def concrete(seed, low='#8f897e', high='#b3ab9c'):
     return make
 
 
-def masonry(seed, low='#776f66', high='#a99f91'):
-    """Dressed stone in rows of 0.35 m."""
+def masonry(seed, low='#776f66', high='#a99f91', rows=8, cols=4, stained=True):
+    """Dressed stone or brick in rows. Old stone has green copper stains."""
     def make():
         rng = np.random.default_rng(seed)
         y, x = np.mgrid[:1024, :1024]/1024
-        row = np.floor(y*8).astype(int)
-        u = np.mod(x*4+(row % 2)*.5+rng.uniform(-.12, .12, 8)[row], 4)
+        row = np.floor(y*rows).astype(int)
+        u = np.mod(x*cols+(row % 2)*.5+rng.uniform(-.12, .12, rows)[row]*stained, cols)
         col = np.floor(u).astype(int)
         bend = .02*(noise(rng, 1024, 1.4, 4, 60)-.5)
-        edge = np.minimum(np.minimum(np.mod(u, 1), 1-np.mod(u, 1))/4, np.minimum(np.mod(y*8, 1), 1-np.mod(y*8, 1))/8)+bend
-        stone, grain = step(edge, .003, .012), noise(rng, 1024, .7, 10, 500)
-        tone = rng.uniform(0, 1, (8, 4))[row, col]
+        edge = np.minimum(np.minimum(np.mod(u, 1), 1-np.mod(u, 1))/cols, np.minimum(np.mod(y*rows, 1), 1-np.mod(y*rows, 1))/rows)+bend*4/rows
+        stone, grain = step(edge, .012/rows, .09/rows), noise(rng, 1024, .7, 10, 500)
+        tone = rng.uniform(0, 1, (rows, cols))[row, col]
         colour = tint(blend(np.broadcast_to(rgb(low), (1024, 1024, 3)), rgb(high), .6*tone+.4*noise(rng, 1024, 1.3, 2, 60)), .85+.25*grain)
-        green = step(noise(rng, 1024, 1.4, 1, 30, 1, 4), .82, .95)*.5
+        green = step(noise(rng, 1024, 1.4, 1, 30, 1, 4), .82, .95)*.5*stained
         return blend(blend(rgb('#4f473f')*np.ones_like(colour), colour, stone), rgb('#6f9a86'), green*stone), .8*stone+.2*grain
     return make
 
@@ -294,8 +346,17 @@ MATERIALS = dict(
     iron=(painted(20, '#4b3129', .8, .22, '#6b3d2a'), 2, .85, .1), zinc=(corrugated(21, '#6b4636', '#8a5f49', 16, .8), 1.22, .7, .1),
     rust_sheet=(corrugated(22, '#5f3a2c', '#8f6350', 16, .12), 1.22, .9, 0), tyre=(plain(23, '#6c675f', .35, .3), 1.5, .95, 0),
     belt=(plain(24, '#33302d', .2), 1, .9, 0), glass=(plain(25, '#1f2a2c', .3, .02), 2, .2, 0), wood=(painted(26, '#8b8070', .9, .3, '#5d5347'), 1.5, .95, 0),
+    tailings=(gravel(50, '#a9a69d', '#cfccc2', 1500), 9, .9, 0), liner=(plain(51, '#3a3b3d', .35, .5), 6, .55, 0),
+    sea=(plain(52, '#57a49f', .12, .15), 8, .12, 0), deep=(plain(53, '#0c1d35', .2, .15), 8, .1, 0), murky=(plain(54, '#7d8f7c', .15, .15), 8, .15, 0),
+    salt=(broken(55, '#b9b3a8', '#eeebe2', ((300, 1.), (3000, .6)), .15), 3, .85, 0), snow=(plain(56, '#dcdde0', .1, .4), 3, .7, 0),
+    adobe=(gravel(57, '#8a6f52', '#ac9170', 3000), 2, .97, 0), brick=(masonry(58, '#8a5542', '#a86f57', 24, 8, False), 2, .95, 0),
+    plaster=(painted(59, '#829677', .88, .12, '#9a8a72'), 4, .95, 0), plaster_red=(painted(60, '#8d503f', .88, .12, '#a08a74'), 4, .95, 0),
+    blue_sheet=(corrugated(61, '#3f6186', '#547aa0', 16, -1), 1.22, .7, 0), white=(painted(62, '#c9c4b6', .9, .25), 2.5, .8, 0),
+    strata=(broken(63, '#8d8580', '#b5aca4', ((400, 1.), (3000, .6)), .2), 9, .97, 0), wet_ore=(plain(64, '#6f7048', .3, .5), 4, .8, 0),
+    solar=(plain(65, '#1b2740', .1, .02), 2, .2, .2), orange=(plain(66, '#a86823', .3, .5), 3, .5, 0),
     concrete=(concrete(27), 4, .93, 0), masonry=(masonry(28), 2.8, .95, 0), panel=(panels(29), 1, .7, .1), crust=(crust(30), 4, .9, 0),
     green_lamp=(plain(31, '#58d27a', 0), 1, .4, 0), lamp=(plain(32, '#f2e8cf', 0), 1, .3, 0), red=(painted(33, '#9c2f2a', .92, .3), 2, .7, 0), dark=(plain(34, '#1c1917', .3), 2, .98, 0))
+PICTURES = {}  # drawn once for all versions of a piece
 GLOW = {'green_lamp': (.25, .9, .4), 'lamp': (.25, .23, .18)}
 
 
@@ -317,7 +378,7 @@ def sign_sheet(signs):
         sheet.paste(im.resize((wide, high), Image.LANCZOS), (0, i*high))
     a = np.array(sheet, float)
     wear = np.stack([np.tile(noise(rng, 1024, 1.25, 4, 200), (len(signs)//4+1, 1))[:a.shape[0]]]*3, -1)
-    return Image.fromarray(np.uint8(np.where(wear > .93, rgb('#6e4a38'), a*(1-.3*wear)+DUST*.3*wear)))
+    return Image.fromarray(np.uint8(np.where(wear > .95, rgb('#6e4a38'), a*(1-.3*wear)+DUST*.3*wear)))
 
 
 def save(path, name, b, dusty=('yellow', 'steel', 'blue', 'oxide')):
@@ -347,7 +408,7 @@ def save(path, name, b, dusty=('yellow', 'steel', 'blue', 'oxide')):
 
     def texture(image):
         out = io.BytesIO()
-        image.save(out, 'JPEG', quality=88)
+        image.resize([q >> b.level for q in image.size], Image.LANCZOS).save(out, 'JPEG', quality=88)
         images.append(dict(bufferView=view(out.getvalue()), mimeType='image/jpeg'))
         textures.append(dict(source=len(images)-1, sampler=0))
         return dict(index=len(images)-1)
@@ -371,7 +432,9 @@ def save(path, name, b, dusty=('yellow', 'steel', 'blue', 'oxide')):
             looks.append(dict(name=kind, pbrMetallicRoughness=dict(baseColorTexture=texture(sign_sheet(b.signs)), metallicFactor=0, roughnessFactor=.7)))
             continue
         make, _, rough, metal = MATERIALS[kind]
-        colour, height = make()
+        if kind not in PICTURES:
+            PICTURES[kind] = make()
+        colour, height = PICTURES[kind]
         look = dict(name=kind, normalTexture=texture(relief(height, 6)), pbrMetallicRoughness=dict(
             baseColorTexture=texture(Image.fromarray(np.uint8(np.clip(colour*1.11, 0, 255)))), metallicFactor=metal, roughnessFactor=rough))
         if kind in GLOW:

@@ -255,7 +255,7 @@ def yareta(p):
     shade = dark[..., None]*(1-brown+brown*np.array([.95, .62, .62]))
     uv = np.stack([a/(2*pi)*4, np.sin(b)*-1.2], -1)
     p.skin(grid[:, ::-1], uv[:, ::-1], 'wood', shade=shade[:, ::-1], closed=True)
-    return cover(89, ['#8a9138', '#99a044', '#7a8230', '#a8ac55'], '#4a5222', .016, .012, 15000), None
+    return cover(89, ['#8fa33a', '#a2b548', '#7c9030', '#b2c05c'], '#4c5a22', .016, .012, 15000), None
 
 
 PLANTS = {'huarango': (huarango, 1), 'air-plant-band': (air_plants, 2), 'lomas-flowers': (lomas, 3), 'hairy-cactus': (hairy, 4), 'sancayo-cactus': (sancayo, 5),

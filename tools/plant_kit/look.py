@@ -177,6 +177,7 @@ def valley():
     shoot((-9, -1.4, 2.6), (40, 5.5, 8.2), 'valley', (1600, 900), 68)
 
 
-OUT.mkdir(parents=True, exist_ok=True)
-for what in sys.argv[3:] or ['valley', *NAMES, 'lods']:
-    dict(valley=valley, lods=lods).get(what, lambda: alone(what))()
+if __name__ == '__main__':
+    OUT.mkdir(parents=True, exist_ok=True)
+    for what in sys.argv[3:] or ['valley', *NAMES, 'lods']:
+        dict(valley=valley, lods=lods).get(what, lambda: alone(what))()

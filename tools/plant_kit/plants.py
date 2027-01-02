@@ -56,7 +56,7 @@ def molle_sheet():
 
 
 def molle(p, k=1., thick=1., leaves=1150):
-    """Molle, Schinus molle: a short leaning trunk that forks low, and light curtains of leaves. 5 m, times k."""
+    """Molle, Schinus molle: a short leaning trunk that forks low, and light curtains of leaves. 6 m, times k."""
     rng = p.rng
     trunk = p.limb((0, 0, -.15), (.42, .12, 1), 1.75*k, .3, .35, 8)
     lumps = lambda a, m: 1+.10*np.sin(3*a+m*2.2)+.06*np.sin(5*a-m*3)+.55*np.exp(-m/.22)
@@ -64,12 +64,12 @@ def molle(p, k=1., thick=1., leaves=1150):
     hang = []
     for i in range(5):
         a = i*2*pi/5+rng.uniform(-.3, .3)
-        big = p.limb(trunk[-1]-UP*.15*thick, (cos(a), sin(a), rng.uniform(1.0, 2.2)), rng.uniform(2.3, 3.0)*k, .5, .5, 8)
+        big = p.limb(trunk[-1]-UP*.15*thick, (cos(a), sin(a), rng.uniform(1.5, 3.6)), rng.uniform(2.3, 3.2)*k, .5, .5, 8)
         p.tube(big, np.linspace(.15, .065, len(big))*thick, 12, 1, .8, lambda a, m: 1+.08*np.sin(3*a+4*m))
         for j in range(4):
             start = big[round((.5+.5*j/3)*(len(big)-1))]
             b = a+rng.uniform(-1.1, 1.1)
-            mid = p.limb(start, (cos(b), sin(b), rng.uniform(.45, 1.6)), rng.uniform(1.1, 1.8)*k, .5, -.1, 6)
+            mid = p.limb(start, (cos(b), sin(b), rng.uniform(.5, 2.0)), rng.uniform(1.1, 1.8)*k, .5, -.1, 6)
             p.tube(mid, np.linspace(.07, .03, len(mid))*thick, 8, 1, .8)
             for q in range(3):
                 c = b+rng.uniform(-1.2, 1.2)
@@ -78,7 +78,7 @@ def molle(p, k=1., thick=1., leaves=1150):
                     p.tube(thin, np.linspace(.026, .01, len(thin)), 5, 1, .8)
                 hang += [thin, mid[len(mid)//3:]]
     n, grow = p.few(leaves)
-    heart = np.array([*trunk[-1][:2], 3.9*k])
+    heart = np.array([*trunk[-1][:2], 4.3*k])
     rng = p.fine
     for _ in range(n):
         path = hang[rng.integers(len(hang))]

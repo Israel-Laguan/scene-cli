@@ -344,13 +344,10 @@ fn ids(stage: &Stage) -> Result<Vec<String>, RuntimeError> {
     Ok(order(placements).map_err(RuntimeError::Asset)?.into_iter().map(str::to_string).collect())
 }
 
-/// Solves the lookAt of every placement in `subset`, or of all, then aimAt, then moves its socketed children, in dependency order.
+/// Solves the lookAt of every placement, then aimAt, then moves its socketed children, in dependency order.
 /// A socket whose child is not projected (hidden, or outside a silhouette pass) is skipped.
-pub(super) fn apply(stage: &mut Stage, subset: Option<&HashSet<String>>) -> Result<(), RuntimeError> {
+pub(super) fn apply(stage: &mut Stage) -> Result<(), RuntimeError> {
     for id in ids(stage)? {
-        if subset.is_some_and(|s| !s.contains(&id)) {
-            continue;
-        }
         solve(stage, &id)?;
         for s in &stage[&id].placed.clone().placement.sockets {
             if stage.stands.contains_key(&s.placement_id) {
@@ -470,7 +467,7 @@ mod tests {
         );
         let gun = Place { scale: Vec3::splat(2.0), ..Place::IDENTITY };
         let mut stage = stage([(p, turned(Quat::from_rotation_y(1.0)), &RIG[..]), (placement("gun", serde_json::json!({})), gun, &[])]);
-        apply(&mut stage, None).unwrap();
+        apply(&mut stage).unwrap();
         let hand_at = stage["a"].at(HAND);
         assert!((hand_at - Vec3::new(0.5, 1.0, 0.0)).length() < 1e-4, "the arm points at +X: {hand_at}");
         let g = stage["gun"].tree.places[0];
@@ -485,7 +482,7 @@ mod tests {
         let facing = Quat::from_rotation_x(0.3);
         let mut stage = stage([(p, turned(Quat::from_rotation_y(1.0)), &RIG[..]), (placement("fx", serde_json::json!({})), Place::IDENTITY, &[])]);
         stage["fx"].facing = Some(facing);
-        apply(&mut stage, None).unwrap();
+        apply(&mut stage).unwrap();
         let t = stage["fx"].tree.places[0];
         assert!((t.translation - Vec3::new(0.0, 1.5, 0.0)).length() < 1e-4, "on the hand: {}", t.translation);
         assert_eq!(t.rotation, facing, "the socket's rotation does not turn a sprite");
@@ -495,14 +492,14 @@ mod tests {
     fn look_turns_the_chain_toward_the_target_and_rejects_a_target_on_the_joint() {
         let p = placement("a", serde_json::json!({ "lookAt": { "target": [-5.0, 1.5, 0.0], "joints": ["arm", "hand"] } }));
         let mut turns = stage([(p, Place::IDENTITY, &RIG[..])]);
-        apply(&mut turns, None).unwrap();
+        apply(&mut turns).unwrap();
         // Forward +Z turned to -X: R is a quarter turn about +Y, split over two joints.
         let r = rotation_of(turns["a"].tree.world(HAND));
         assert!((r * Vec3::Z - Vec3::NEG_X).length() < 1e-3, "the last joint faces the target: {}", r * Vec3::Z);
         assert!((rotation_of(turns["a"].tree.world(ARM)) * Vec3::Z - Vec3::new(-1.0, 0.0, 1.0).normalize()).length() < 1e-3);
 
         let p = placement("a", serde_json::json!({ "lookAt": { "target": [0.0, 1.5, 0.0], "joints": ["hand"] } }));
-        assert!(matches!(apply(&mut stage([(p, Place::IDENTITY, &RIG[..])]), None), Err(RuntimeError::Asset(m)) if m.contains("degenerate")));
+        assert!(matches!(apply(&mut stage([(p, Place::IDENTITY, &RIG[..])])), Err(RuntimeError::Asset(m)) if m.contains("degenerate")));
     }
 
     #[test]
@@ -510,7 +507,7 @@ mod tests {
         // The neck tilt moves the head, so the direction must be re-solved from the head's new position.
         let p = placement("a", serde_json::json!({ "lookAt": { "target": [0.0, 2.5, 1.0], "joints": ["arm", "hand"] } }));
         let mut tilted = stage([(p, Place::IDENTITY, &RIG[..])]);
-        apply(&mut tilted, None).unwrap();
+        apply(&mut tilted).unwrap();
         let gaze = rotation_of(tilted["a"].tree.world(HAND)) * Vec3::Z;
         let want = (Vec3::new(0.0, 2.5, 1.0) - tilted["a"].at(HAND)).normalize();
         assert!(gaze.dot(want) > 0.9999, "gaze {gaze} vs direction to the target {want}");
@@ -522,7 +519,7 @@ mod tests {
             let stand = &mut stage["a"];
             stand.gaze = rest_gaze(stand);
             stand.tree.places[HAND].rotation = Quat::from_rotation_y(FRAC_PI_2);
-            apply(&mut stage, None).unwrap();
+            apply(&mut stage).unwrap();
             rotation_of(stage["a"].tree.world(HAND)) * Vec3::Z
         };
         assert!(look(1.0).dot(Vec3::Z) > 0.9999, "the posed head is turned back to the target: {}", look(1.0));
@@ -538,7 +535,7 @@ mod tests {
             let arm = [("upper_arm.L", Vec3::Y), ("forearm.L", elbow), ("hand.L", Vec3::X - elbow)];
             let mut stage = stage([(p, root, &arm[..])]);
             let before = stage["a"].tree.world(3);
-            apply(&mut stage, None).unwrap();
+            apply(&mut stage).unwrap();
             let stand = &stage["a"];
             assert!(stand.tree.world(3).abs_diff_eq(before, 1e-5), "the hand keeps its place and its turn");
             (root.matrix().inverse().transform_point3(stand.at(2)) - Vec3::Y, stand.contacts.as_ref().unwrap()[0].degenerate)
@@ -558,7 +555,7 @@ mod tests {
             let arm = [("upper_arm.L", Vec3::ZERO), ("forearm.L", Vec3::new(0.5, 0.0, 0.5)), ("hand.L", Vec3::new(0.5, 1.0, -0.5))];
             let mut stage = stage([(p, Place { scale: Vec3::new(2.0, 1.0, 1.0), ..Place::IDENTITY }, &arm[..])]);
             let (elbow, before) = (stage["a"].at(2), stage["a"].at(3));
-            apply(&mut stage, None).unwrap();
+            apply(&mut stage).unwrap();
             let (mid, hand) = (stage["a"].at(2), stage["a"].at(3));
             assert!((hand - before).length() < 1e-5, "weight {weight}: {hand} vs {before}");
             assert!((mid - elbow).length() > 0.05);
@@ -573,7 +570,7 @@ mod tests {
     fn aim_keeps_world_alignment_under_a_non_uniformly_scaled_parent() {
         let p = placement("a", serde_json::json!({ "aimAt": { "joint": "arm", "target": [1.0, 2.0, 0.0], "axis": "+Y" } }));
         let mut stage = stage([(p, Place { scale: Vec3::new(2.0, 1.0, 1.0), ..Place::IDENTITY }, &RIG[..])]);
-        apply(&mut stage, None).unwrap();
+        apply(&mut stage).unwrap();
         let along = (stage["a"].at(HAND) - stage["a"].at(ARM)).normalize();
         assert!(along.dot(Vec3::new(1.0, 1.0, 0.0).normalize()) > 0.9999, "the arm points at the target: {along}");
     }

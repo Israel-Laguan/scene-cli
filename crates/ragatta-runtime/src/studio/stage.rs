@@ -1,7 +1,5 @@
-//! The placements of a projection as node trees, for constraints, grips and scores. [`with`] lends them out of Bevy's world, where
-//! they stay between projections, and puts the joints back where the trees have them.
+//! The placements of a picture as node trees, for constraints, grips and scores.
 
-use super::models::{place, write};
 use super::*;
 use ragatta_capture::frame::ContactObservation;
 use ragatta_capture::tree::{Model, Place, Tree};
@@ -9,7 +7,6 @@ use ragatta_core::FkCheckReport;
 use std::ops::{Index, IndexMut};
 
 /// How a placement stands, and what its constraints and its score left behind.
-#[derive(Component)]
 pub(super) struct Stand {
     pub placed: Arc<Placed>,
     pub tree: Tree,
@@ -98,51 +95,4 @@ impl IndexMut<&str> for Stage {
     fn index_mut(&mut self, id: &str) -> &mut Stand {
         self.stands.get_mut(id).expect("no placement leaves the stage")
     }
-}
-
-/// Where the camera stands.
-#[derive(Resource)]
-pub(super) struct Viewpoint(pub(super) Vec3);
-
-/// Set by `spawn_content` when a projected placement has a socket, lookAt, aimAt, contacts or a score; taken by the rig pass.
-#[derive(Resource)]
-pub(super) struct RigPending;
-
-/// The only placements that the rig pass has to solve. Without it, it solves all.
-#[derive(Resource)]
-pub(super) struct RigSubset(pub std::collections::HashSet<String>);
-
-#[derive(Resource, Default)]
-struct Fits(grip::Fitted);
-
-/// The entities behind the nodes of a [`Stand`].
-#[derive(Component)]
-pub(super) struct Nodes(pub Vec<Entity>);
-
-/// Lends the placements to `f`, then moves the entities to where it left them.
-pub(super) fn with<R>(world: &mut World, f: impl FnOnce(&mut Stage) -> R) -> R {
-    let roots: Vec<(Entity, String)> = world.query::<(Entity, &Placed)>().iter(world).map(|(e, p)| (e, p.id.clone())).collect();
-    let camera = world.get_resource::<Viewpoint>().map(|v| v.0);
-    let fitted = world.remove_resource::<Fits>().unwrap_or_default().0;
-    let mut stage = Stage { stands: BTreeMap::new(), camera, fitted };
-    for (root, id) in &roots {
-        let stand = world.entity_mut(*root).take::<Stand>();
-        let mut stand = stand.unwrap_or_else(|| Stand::bare(world.get::<Placed>(*root).expect("queried").clone()));
-        // A sprite turns with the camera between projections, and garments hide parts of a body.
-        stand.tree.places[0] = world.get::<Transform>(*root).map_or(Place::IDENTITY, place);
-        stand.facing = world.get::<sprite::Billboard>(*root).map(|b| b.0);
-        for (hidden, e) in stand.tree.hidden.iter_mut().zip(world.get::<Nodes>(*root).iter().flat_map(|n| &n.0)) {
-            *hidden = world.get::<Visibility>(*e) == Some(&Visibility::Hidden);
-        }
-        stage.stands.insert(id.clone(), stand);
-    }
-    let out = f(&mut stage);
-    for (root, id) in roots {
-        let Some(stand) = stage.stands.remove(&id) else { continue };
-        let nodes = world.entity_mut(root).take::<Nodes>().unwrap_or_else(|| Nodes(vec![root]));
-        write(world, &stand.tree, &nodes.0);
-        world.entity_mut(root).insert((stand, nodes));
-    }
-    world.insert_resource(Fits(stage.fitted));
-    out
 }

@@ -8,7 +8,6 @@ use bevy::{
     asset::{LoadState, RenderAssetUsages},
     camera::RenderTarget,
     core_pipeline::tonemapping::{DebandDither, Tonemapping},
-    gltf::GltfMaterialName,
     log::LogPlugin,
     prelude::*,
     render::{
@@ -21,8 +20,8 @@ use bevy::{
     window::ExitCondition,
     world_serialization::WorldAssetRoot,
 };
-use ragatta_capture::frame::{HEAD_TOP, PlacementObservation, mask_rgb, observed_landmarks};
-use ragatta_core::{AppState, BoneTag, BoneTarget, Placement, RenderPassMode, SceneDoc, Vec3Arr};
+use ragatta_capture::frame::{HEAD_TOP, PlacementObservation, mask_rgb};
+use ragatta_core::{AppState, BoneTarget, Placement, RenderPassMode, SceneDoc};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -30,26 +29,27 @@ use std::time::{Duration, Instant};
 mod assembly;
 mod cel;
 mod draw_order;
+mod dress;
 mod effects;
 mod files;
-mod gltf_apply;
 mod grip;
+mod list;
 mod models;
 mod motion;
 pub use effects::apply_effects;
-mod particles;
 mod performance;
 mod rig;
 mod sheen;
+mod show;
 mod sprite;
 mod stage;
 mod tags;
 mod util;
 pub use util::evaluated_bounds;
 
-pub use gltf_apply::apply_ready_gltfs;
+pub use show::apply_ready_gltfs;
 pub use sprite::face as face_sprites;
-use util::{box_color, hex_color, mask_collision, mask_color};
+use util::mask_collision;
 
 /// How long one picture may take to load its models, and then to come back from the renderer.
 pub const TIMEOUT: Duration = Duration::from_secs(30);
@@ -198,19 +198,11 @@ impl Studio {
         let req = CaptureRequest { width, height, pass: RenderPassMode::SemanticMask, out_path: Default::default() };
         let all = tally(&self.render(state, &req)?)?;
         let mut landmarks = self.landmarks();
-        let world = self.world();
-        let world_positions: HashMap<String, [f32; 3]> = world
-            .query::<(Entity, &Placed)>()
-            .iter(world)
-            .map(|(entity, placed)| (placed.id.clone(), world_matrix(world, entity).w_axis.truncate().to_array()))
-            .collect();
-        let mut stood: HashMap<_, _> = stage::with(world, |stage| {
-            let stands = stage.stands.iter().map(|(id, stand)| {
-                let at = performance::stands(stand);
-                (id.clone(), ((at.at.to_array(), at.turn.to_array()), performance::arms(stand), stand.accuracy.clone()))
-            });
-            stands.collect()
+        let stands = self.stage().stands.iter().map(|(id, stand)| {
+            let at = performance::stands(stand);
+            (id.clone(), (stand.at(0).to_array(), (at.at.to_array(), at.turn.to_array()), performance::arms(stand), stand.accuracy.clone()))
         });
+        let mut stood: HashMap<_, _> = stands.collect();
         let mut out = Vec::new();
         let lone = placements.len() == 1;
         for p in placements {
@@ -225,15 +217,17 @@ impl Studio {
                 }
             };
             let visible_px = all.get(&rgb).map_or(0, |t| t.0);
-            let world = self.world();
-            let stand = world.query::<&stage::Stand>().iter(world).find(|s| s.placed.id == p.id);
+            let stand = self.stage().stands.get(&p.id);
             let (contacts, grip_problems) = stand.map(|s| (s.contacts.clone(), s.problems.clone())).unwrap_or_default();
-            let (stands, arms, pose_accuracy) = stood.remove(&p.id).map_or((None, None, None), |(at, arms, accuracy)| (Some(at), arms, accuracy));
+            let (world_position, stands, arms, pose_accuracy) = match stood.remove(&p.id) {
+                Some((root, at, arms, accuracy)) => (Some(root), Some(at), arms, accuracy),
+                None => (None, None, None, None),
+            };
             out.push(PlacementObservation {
                 stands,
                 arms,
                 pose_accuracy,
-                world_position: world_positions.get(&p.id).copied(),
+                world_position,
                 landmarks: landmarks.remove(&p.id),
                 contacts,
                 grip_problems,
@@ -244,6 +238,11 @@ impl Studio {
             });
         }
         Ok(out)
+    }
+
+    /// How the placements of the last render stand.
+    fn stage(&mut self) -> &stage::Stage {
+        &self.world().resource::<list::Shown>().stage
     }
 
     /// Evaluated world position of each landmark node, per glTF placement of the last render.
@@ -341,7 +340,8 @@ impl Studio {
     /// What a picture still waits for: files that are not read, and placements whose model does not have what they need.
     fn waits_for(&mut self) -> String {
         let world = self.apps.main.world_mut();
-        let mut names: Vec<_> = world.query_filtered::<&Placed, With<gltf_apply::PendingGltf>>().iter(world).map(|p| format!("placement `{}`", p.id)).collect();
+        let mut names: Vec<_> = world.query_filtered::<&Placed, With<show::Waits>>().iter(world).map(|p| format!("placement `{}`", p.id)).collect();
+        names.extend(world.get_resource::<list::Shown>().iter().flat_map(|s| &s.waits).map(|id| format!("placement `{id}`")));
         let server = world.resource::<AssetServer>();
         let unread = self.resident.values().filter(|h| !server.is_loaded_with_dependencies(*h));
         names.extend(unread.filter_map(|h| Some(format!("/{}", h.path()?.path().display()))));
@@ -352,16 +352,18 @@ impl Studio {
 
     /// Rebuild from state, wait for residency, apply poses, settle, read back as PNG bytes.
     fn draw(&mut self, state: &AppState, req: &CaptureRequest) -> Result<Vec<u8>, RuntimeError> {
-        let scene = state.active_scene().ok_or(RuntimeError::NoActiveScene)?;
-        // Mask and depth are both flat unlit passes: no lights, no textures, black background, no tonemapping.
+        if state.active_scene().is_none() {
+            return Err(RuntimeError::NoActiveScene);
+        }
+        // Mask and depth are both flat unlit passes: no tonemapping and no finish.
         let mask = matches!(req.pass, RenderPassMode::SemanticMask | RenderPassMode::Depth);
-        let target = self.rebuild(state, scene, req, mask);
+        let target = self.rebuild(state, req, mask);
         self.read.note(&self.resident);
         let target = target?;
 
         let started = Instant::now();
         let mut frames = 0;
-        while !gltf_apply::apply_ready_gltfs(self.world())? {
+        while !apply_ready_gltfs(self.world())? {
             frames += 1;
             if started.elapsed() > self.timeout {
                 return Err(RuntimeError::Timeout(self.waits_for()));
@@ -404,7 +406,7 @@ impl Studio {
         Err(RuntimeError::Timeout("the picture to come back from the renderer".into()))
     }
 
-    fn rebuild(&mut self, state: &AppState, scene: &SceneDoc, req: &CaptureRequest, mask: bool) -> Result<Handle<Image>, RuntimeError> {
+    fn rebuild(&mut self, state: &AppState, req: &CaptureRequest, mask: bool) -> Result<Handle<Image>, RuntimeError> {
         let world = self.apps.main.world_mut();
         clear_projected(world);
 
@@ -414,9 +416,8 @@ impl Studio {
         image.asset_usage = RenderAssetUsages::RENDER_WORLD;
         let target = world.resource_mut::<Assets<Image>>().add(image);
 
-        let bg = if mask { Color::BLACK } else { Color::srgb(0.62, 0.68, 0.74) };
-        world.insert_resource(ClearColor(bg));
-        world.insert_resource(GlobalAmbientLight { color: Color::WHITE, brightness: if mask { 0.0 } else { 400.0 }, ..default() });
+        let shown = listed(world, &self.resident, state, req.pass, self.only.as_deref())?;
+        world.insert_resource(ClearColor(show::color(shown.picture.background)));
 
         let cam = &state.active_camera;
         let tf = Transform::from_translation(Vec3::from(cam.pos)).with_rotation(util::camera_rotation(cam));
@@ -448,87 +449,8 @@ impl Studio {
             finish_picture(&mut camera, &finish, Vec3::from(cam.pos).distance(Vec3::from(cam.target)));
         }
 
-        spawn_content(world, &mut self.resident, state, scene, req.pass, self.only.as_deref())?;
+        show::spawn(world, &mut self.resident, shown);
         Ok(target)
-    }
-
-    fn spawn_placement(
-        world: &mut World,
-        resident: &mut Resident,
-        state: &AppState,
-        p: &Placement,
-        pass: RenderPassMode,
-        hidden: bool,
-    ) -> Result<(), RuntimeError> {
-        let scene = state.active_scene().ok_or(RuntimeError::NoActiveScene)?;
-        let asset = state.compiled.get(&p.id).or_else(|| state.library.get(&p.asset_id));
-        let t = &p.transform;
-        let rotation = Quat::from_euler(EulerRot::XYZ, t.rot[0], t.rot[1], t.rot[2]);
-        // T-049: the asset's pivot point lands on the placement position, turned and scaled with the placement (every asset kind).
-        let pivot = asset.map_or(Vec3::ZERO, |a| Vec3::from(a.pivot));
-        let tf = Transform { translation: Vec3::from(t.pos) - rotation * (pivot * Vec3::from(t.scale)), rotation, scale: Vec3::from(t.scale) };
-        let mask = matches!(pass, RenderPassMode::SemanticMask | RenderPassMode::Depth);
-        let mask_c = mask.then(|| if pass == RenderPassMode::Depth { Color::WHITE } else { mask_color(&p.id) });
-        let mut mat = |c: Color| {
-            world.resource_mut::<Assets<StandardMaterial>>().add(StandardMaterial {
-                base_color: mask_c.unwrap_or(c),
-                unlit: mask,
-                perceptual_roughness: 0.9,
-                ..default()
-            })
-        };
-        let (floor_m, wall_m, magenta) = (mat(Color::srgb(0.55, 0.5, 0.45)), mat(Color::srgb(0.85, 0.83, 0.78)), mat(Color::srgb(1.0, 0.0, 1.0)));
-        let box_m = match asset {
-            // Mask and depth passes paint their own colour, so a bad `color` must not fail them.
-            Some(a) if a.source_uri == "builtin:box" && !mask => box_color(a, p)?.map_or_else(|| wall_m.clone(), &mut mat),
-            _ => wall_m.clone(),
-        };
-        // A hidden root is projected only because a visible placement depends on it (socket parent or target).
-        let vis = if hidden { Visibility::Hidden } else { Visibility::default() };
-        let placed = Placed {
-            id: p.id.clone(),
-            landmarks: vec![],
-            pivot: pivot * Vec3::from(t.scale),
-            forward: asset.and_then(|a| a.forward_axis).map_or(Vec3::Z, Vec3::from),
-            bone_map: asset.map(|a| a.joint_nodes()).unwrap_or_default(),
-            rig_profile: asset.and_then(|a| a.rig_profile.clone()),
-            sockets: asset.map(|a| a.model_sockets.clone()).unwrap_or_default(),
-            unit_scale: asset.map_or(1.0, |a| a.unit_scale),
-            placement: p.clone(),
-        };
-        let mut meshes = world.resource_mut::<Assets<Mesh>>();
-
-        match asset {
-            Some(a) if a.source_uri == "builtin:room" => {
-                let floor = meshes.add(Plane3d::default().mesh().size(14.0, 14.0));
-                let wall = meshes.add(Cuboid::new(14.0, 4.0, 0.1));
-                world.spawn((tf, vis, placed, Projected)).with_children(|c| {
-                    c.spawn((Mesh3d(floor), MeshMaterial3d(floor_m)));
-                    c.spawn((Mesh3d(wall), MeshMaterial3d(wall_m), Transform::from_xyz(0.0, 2.0, -4.5)));
-                });
-            }
-            Some(a) if a.source_uri == "builtin:box" => {
-                // F-010: unit cube resting on y=0; the placement's scale is its size in metres (furniture stand-ins).
-                let cube = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
-                world.spawn((tf, vis, placed, Projected)).with_children(|c| {
-                    c.spawn((Mesh3d(cube), MeshMaterial3d(box_m), Transform::from_xyz(0.0, 0.5, 0.0)));
-                });
-            }
-            Some(a) if a.source_uri == sprite::URI => {
-                sprite::spawn(world, resident, a, p, (tf, vis, placed), mask_c, util::camera_rotation(&state.active_camera))?;
-            }
-            Some(a) if !a.source_uri.starts_with("builtin:") => {
-                gltf_apply::spawn(world, resident, scene, a, p, (tf, vis, placed), mask_c)?;
-            }
-            _ => {
-                // Unknown asset id: visible placeholder instead of silently dropping it.
-                let capsule = meshes.add(Capsule3d::new(0.25, 1.2));
-                world.spawn((tf, vis, placed, Projected)).with_children(|c| {
-                    c.spawn((Mesh3d(capsule), MeshMaterial3d(magenta), Transform::from_xyz(0.0, 0.85, 0.0)));
-                });
-            }
-        }
-        Ok(())
     }
 }
 
@@ -556,7 +478,7 @@ fn finish_picture(camera: &mut EntityWorldMut, finish: &ragatta_core::post::Fini
 
 /// Despawns everything a previous projection spawned.
 fn clear_projected(world: &mut World) {
-    world.remove_resource::<stage::RigPending>();
+    world.remove_resource::<list::Shown>();
     let old: Vec<Entity> = world.query_filtered::<Entity, With<Projected>>().iter(world).collect();
     for e in old {
         if let Ok(em) = world.get_entity_mut(e) {
@@ -565,78 +487,22 @@ fn clear_projected(world: &mut World) {
     }
 }
 
-/// Lights, placements and particles of the active scene for `pass` (the camera and target are the caller's).
-fn spawn_content(
-    world: &mut World,
-    resident: &mut Resident,
-    state: &AppState,
-    scene: &SceneDoc,
-    pass: RenderPassMode,
-    only: Option<&str>,
-) -> Result<(), RuntimeError> {
-    let mask = matches!(pass, RenderPassMode::SemanticMask | RenderPassMode::Depth);
-    if !mask {
-        for l in scene.effective_lights(state.active_cut(), state.active_anchor).values() {
-            let color = hex_color(&l.color_hex).unwrap_or(Color::WHITE);
-            let tf = Transform::from_translation(Vec3::from(l.pos)).looking_at(Vec3::from(l.target), Vec3::Y);
-            if l.kind == "point" {
-                world.spawn((PointLight { color, intensity: l.intensity * 100_000.0, shadow_maps_enabled: l.cast_shadow, ..default() }, tf, Projected));
-            } else {
-                world.spawn((DirectionalLight { color, illuminance: l.intensity * 4_000.0, shadow_maps_enabled: l.cast_shadow, ..default() }, tf, Projected));
-            }
-        }
-    }
-
-    let all = state.effective_placements();
-    let shown: Vec<bool> = all.iter().map(|p| p.visible && only.is_none_or(|id| id == p.id)).collect();
-    let needed = rig_closure(&all, &shown);
-    if all.iter().zip(&needed).any(|(p, n)| *n && effects::constrained(p)) {
-        world.insert_resource(stage::RigPending);
-    }
-    world.insert_resource(stage::Viewpoint(Vec3::from(state.active_camera.pos)));
-    for ((p, show), need) in all.iter().zip(&shown).zip(&needed) {
-        if *need {
-            Studio::spawn_placement(world, resident, state, p, pass, !show)?;
-        }
-    }
-    if !mask {
-        particles::spawn(world, &state.particles, Vec3::from(state.active_camera.pos));
-    }
-    Ok(())
-}
-
-/// The shown placements plus, transitively, every socket parent, grip and lookAt/aimAt/score target they depend on (projected hidden),
-/// so a socketed prop still finds its hand in a silhouette pass or under a hidden parent.
-fn rig_closure(all: &[Placement], shown: &[bool]) -> Vec<bool> {
-    let index: HashMap<&str, usize> = all.iter().enumerate().map(|(i, p)| (p.id.as_str(), i)).collect();
-    let mut needed = shown.to_vec();
-    let mut stack: Vec<usize> = (0..all.len()).filter(|&i| shown[i]).collect();
-    while let Some(i) = stack.pop() {
-        let p = &all[i];
-        let parents =
-            all.iter().filter(|q| q.sockets.iter().any(|s| s.placement_id == p.id) || q.score.as_ref().is_some_and(|s| s.prop.as_ref() == Some(&p.id)));
-        let parents = parents.map(|q| q.id.as_str());
-        let targets = p.look_at.iter().map(|l| &l.target).chain(p.aim_at.iter().map(|a| &a.target)).filter_map(|t| t.bone()).map(|(id, _)| id);
-        let watched = performance::watched(p, all);
-        for j in parents.chain(targets).chain(watched.iter().map(String::as_str)).filter_map(|id| index.get(id).copied()).collect::<Vec<_>>() {
-            if !needed[j] {
-                needed[j] = true;
-                stack.push(j);
-            }
-        }
-    }
-    needed
+/// What the picture shows, with the model files that earlier ones have read.
+fn listed(world: &mut World, resident: &Resident, state: &AppState, pass: RenderPassMode, only: Option<&str>) -> Result<list::Shown, RuntimeError> {
+    let mut kept = world.remove_resource::<models::Kept>().unwrap_or_default();
+    kept.forget(resident);
+    let shown = list::list(&mut kept, state, pass, only);
+    world.insert_resource(kept);
+    shown
 }
 
 /// F-012: projects `state` into a caller-owned world (ragatta-app's live viewport), PBR only, without a camera.
 /// glTF placements finish once `apply_ready_gltfs` returns true on a later frame.
 pub fn project(world: &mut World, resident: &mut Resident, state: &AppState) -> Result<(), RuntimeError> {
     clear_projected(world);
-    world.insert_resource(effects::Library(state.library.clone()));
-    world.remove_resource::<stage::RigSubset>();
-    let Some(scene) = state.active_scene() else { return Ok(()) };
-    world.insert_resource(GlobalAmbientLight { color: Color::WHITE, brightness: 400.0, ..default() });
-    spawn_content(world, resident, state, scene, RenderPassMode::PbrLit, None)
+    let shown = listed(world, resident, state, RenderPassMode::PbrLit, None)?;
+    show::spawn(world, resident, shown);
+    Ok(())
 }
 
 #[cfg(test)]

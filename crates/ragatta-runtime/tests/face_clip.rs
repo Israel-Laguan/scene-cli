@@ -147,6 +147,11 @@ fn a_hidden_model_of_the_same_file_does_not_count() {
     let mut stage = Stage::new();
     stage.show(&state_at(&small, "c", 6).unwrap());
     assert_eq!(stage.weights("a")["jawOpen"], talk().sample_face(0.2)["JawOpen"]);
+    let shown = ["exact", "small", "other"].map(|name| {
+        let node = stage.node("a", name);
+        stage.shown(node)
+    });
+    assert_eq!(shown, [false, true, false]);
     assert!(!problems(&small).contains(&"JawOpen".into()));
     assert!(problems(&select("other")).contains(&"JawOpen".into()));
 }

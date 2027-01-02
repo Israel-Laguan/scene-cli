@@ -1,8 +1,7 @@
 //! What the tag of a loaded model says about it, and what the loaded rig really does. A tag is a claim: nothing here acts on a
-//! name that the spawned scene does not have.
+//! name that the model does not have.
 
 use super::*;
-use bevy::gltf::{GltfExtras, GltfSceneExtras};
 use il_teatrino_model::tag::{self, IlTeatrinoTag};
 use ragatta_capture::tree::{Model, Tree};
 use ragatta_core::{CanonicalPose, FkCheckReport, RigProfile};
@@ -17,10 +16,8 @@ pub(super) fn body(model: &Model) -> Option<il_teatrino_model::rig::RigProfile> 
 }
 
 /// The regions of a body that a garment covers.
-pub(super) fn covered(world: &World, entities: &[Entity]) -> Vec<String> {
-    let scenes = entities.iter().filter_map(|&e| Some(world.get::<GltfSceneExtras>(e)?.value.as_str()));
-    let nodes = entities.iter().filter_map(|&e| Some(world.get::<GltfExtras>(e)?.value.as_str()));
-    let found = scenes.chain(nodes).find_map(|raw| match tag::parse_extras_json(raw) {
+pub(super) fn covered(garment: &Model) -> Vec<String> {
+    let found = garment.extras.iter().chain(garment.nodes.iter().filter_map(|n| n.extras.as_ref())).find_map(|raw| match tag::parse_extras_json(raw) {
         Some(IlTeatrinoTag::Garment { hide_body_regions, .. }) => Some(hide_body_regions),
         _ => None,
     });

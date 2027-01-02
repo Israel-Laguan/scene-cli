@@ -27,6 +27,7 @@ pub use gesture::{Beat, Gesture};
 pub use grasp::{Grasp, Skin};
 pub use hand::{Bends, Digit, HandProfile, WRIST_LIMITS, twist_of};
 pub use hold::{Carried, Carry, Hold, Phase};
+pub use lighting::rgba;
 pub use shape::{Part, Shape, Solid};
 pub mod group;
 pub mod history;

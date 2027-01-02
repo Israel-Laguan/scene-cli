@@ -1,6 +1,6 @@
 # The old squares
 
-A plan for the town squares of Las Flores 2077: churches, town halls, parks, shops and sellers. It comes from a reference PDF of 2 January 2027 with 29 subjects in small towns of Latin America. Its photos are only for looking at: nothing of them goes into a texture, and no piece copies one real building, costume or image of a saint. Nothing is made yet.
+A plan for the town squares of Las Flores 2077: churches, town halls, parks, shops and sellers. It comes from a reference PDF of 2 January 2027 with 29 subjects in small towns of Latin America. Its photos are only for looking at: nothing of them goes into a texture, and no piece copies one real building, costume or image of a saint. All 50 pieces are made, in [`tools/square_kit`](../square_kit).
 
 ## The idea
 

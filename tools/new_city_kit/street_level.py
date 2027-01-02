@@ -253,6 +253,6 @@ def play():
     return b
 
 
-COARSE.update({'bike-rack': .7, 'kiosk': .7, 'shade-canopy': 1.6, 'play-corner': .8, 'street-bollards': .6, 'car-charger': .6, 'bus-shelter': .8})
+COARSE.update({'bike-rack': .7, 'kiosk': .7, 'shade-canopy': 1.6, 'play-corner': .8, 'street-bollards': .6, 'car-charger': .45, 'bus-shelter': .55})
 PIECES = {'cycle-track': cycle_track, 'bike-rack': bike_rack, 'bus-shelter': shelter, 'kiosk': kiosk, 'street-bollards': bollards, 'car-charger': charger,
           'shade-canopy': canopy, 'play-corner': play}

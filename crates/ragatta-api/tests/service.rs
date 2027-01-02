@@ -620,7 +620,8 @@ fn sheet_renders_evaluated_anchors_with_beats_and_keeps_live_state() {
     use ragatta_core::{CutAnchorMode, state_at_anchor};
     let states = Arc::new(Mutex::new(vec![]));
     let (svc, _d) = service(Fake { sheet_states: Some(states.clone()), ..Default::default() });
-    let mut scene: serde_json::Value = serde_json::from_str(include_str!("../../../docs/schemas/storyboard.example.json")).unwrap();
+    let mut scene: serde_json::Value =
+        serde_json::to_value(ragatta_core::three::parse(include_bytes!("../../../docs/schemas/storyboard.example.json")).unwrap()).unwrap();
     scene["cuts"][1]["beats"][0]["endFrame"] = json!(23);
     svc.load_scene(LoadSceneReq { path: None, scene: Some(scene) }).unwrap();
     svc.switch_cut("close".into(), Default::default()).unwrap();
@@ -733,7 +734,8 @@ fn seek_inherits_a_playing_pose_and_rejects_invalid_edits_atomically() {
 #[test]
 fn agent_three_shot_path_replaces_local_position_before_group_composition() {
     let (svc, _d) = service(Fake::default());
-    let mut scene: serde_json::Value = serde_json::from_str(include_str!("../../../docs/schemas/storyboard.example.json")).unwrap();
+    let mut scene: serde_json::Value =
+        serde_json::to_value(ragatta_core::three::parse(include_bytes!("../../../docs/schemas/storyboard.example.json")).unwrap()).unwrap();
     let cut = &mut scene["cuts"][1];
     cut["id"] = json!("AGENT-3SHOT");
     cut["beats"] = json!([{"kind":"placement_path","id":"walk","placementId":"actor","startFrame":1,"endFrame":12,
@@ -765,7 +767,8 @@ fn agent_three_shot_path_replaces_local_position_before_group_composition() {
 #[test]
 fn cut_authoring_clone_patch_and_scene_reads_are_scoped() {
     let (svc, _d) = service(Fake::default());
-    let mut scene: serde_json::Value = serde_json::from_str(include_str!("../../../docs/schemas/scene-manifest.example.json")).unwrap();
+    let mut scene: serde_json::Value =
+        serde_json::to_value(ragatta_core::three::parse(include_bytes!("../../../docs/schemas/scene-manifest.example.json")).unwrap()).unwrap();
     scene["cuts"][1]["start"]["placements"]["pl_subject"] = json!({ "animTimeSec": 0.35 });
     svc.load_scene(LoadSceneReq { path: None, scene: Some(scene) }).unwrap();
 
@@ -903,7 +906,8 @@ fn cut_anchor_animation_time_is_validated_and_interpolated() {
 #[test]
 fn batched_base_edits_keep_override_precedence_on_both_sharing_cuts() {
     let (svc, _d) = service(Fake::default());
-    let scene: serde_json::Value = serde_json::from_str(include_str!("../../../docs/schemas/scene-manifest.example.json")).unwrap();
+    let scene: serde_json::Value =
+        serde_json::to_value(ragatta_core::three::parse(include_bytes!("../../../docs/schemas/scene-manifest.example.json")).unwrap()).unwrap();
     svc.load_scene(LoadSceneReq { path: None, scene: Some(scene) }).unwrap();
     // Both cuts hide pl_observer at both anchors; the base edit must move it but not unhide it.
     let edit = json!({ "updates": [{ "id": "pl_observer", "visible": true, "transform": { "pos": [4, 0, 0] } }, { "id": "pl_subject", "visible": false }] });
@@ -922,7 +926,8 @@ fn batched_base_edits_keep_override_precedence_on_both_sharing_cuts() {
 #[test]
 fn cloned_cuts_edit_independently_and_cut_patches_reject_taken_orders() {
     let (svc, _d) = service(Fake::default());
-    let scene: serde_json::Value = serde_json::from_str(include_str!("../../../docs/schemas/scene-manifest.example.json")).unwrap();
+    let scene: serde_json::Value =
+        serde_json::to_value(ragatta_core::three::parse(include_bytes!("../../../docs/schemas/scene-manifest.example.json")).unwrap()).unwrap();
     svc.load_scene(LoadSceneReq { path: None, scene: Some(scene) }).unwrap();
     svc.clone_cut("CUT-01".into(), CloneCutReq { new_id: Some("CUT-01b".into()), ..Default::default() }).unwrap();
     let source = svc.inspect_cut("CUT-01").unwrap()["cut"].clone();

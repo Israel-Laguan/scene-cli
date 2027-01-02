@@ -412,7 +412,7 @@ fn run(cli: Cli) -> Result<serde_json::Value, String> {
         std::fs::create_dir(out_dir).map_err(|e| e.to_string())?;
         std::fs::write(out_dir.join("library.json"), serde_json::to_vec_pretty(&doc).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
         if let Some(scene) = state.active_scene() {
-            std::fs::write(out_dir.join("scene.json"), serde_json::to_vec_pretty(scene).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+            std::fs::write(out_dir.join("scene.json"), ragatta_core::three::to_bytes(scene).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
         }
         return Ok(serde_json::json!({"schemaVersion":2,"directory":out_dir}));
     }

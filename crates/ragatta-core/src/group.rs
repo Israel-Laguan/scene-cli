@@ -168,24 +168,35 @@ pub(crate) fn set_group(scene: &mut SceneDoc, placement_id: &PlacementId, group_
         return Err(ReconcileError::UnknownGroup(g.clone()));
     }
     let world = scene.world_transform(placement_id).ok_or_else(|| ReconcileError::UnknownPlacement(placement_id.clone()))?;
-    let old = scene.placements[placement_id].group.as_ref().and_then(|g| scene.groups.get(g)).map(|g| g.transform.clone());
+    let old = scene.placements[placement_id].group.clone();
     let new = group_id.as_ref().and_then(|g| scene.groups.get(g)).map(|g| g.transform.clone());
-    let rebase = |local: &Transform3D| {
-        let world = old.as_ref().map_or_else(|| local.clone(), |g| g.compose(local));
-        new.as_ref().map_or(world.clone(), |g| g.local_of(&world))
-    };
     let local = new.as_ref().map_or_else(|| world.clone(), |g| g.local_of(&world));
     if !(local.pos.iter().chain(&local.rot).chain(&local.scale)).all(|v| v.is_finite()) {
         return Err(ReconcileError::Invalid(format!("placement `{placement_id}`: transform is not finite in that group")));
     }
-    // Cut-anchor overrides are group-local too: re-express them so the placement does not jump in a cut.
-    // Validate every result before the first write, so a rejected rebase leaves the scene untouched.
+    let p = scene.placements.get_mut(placement_id).expect("checked above");
+    let before = (std::mem::replace(&mut p.group, group_id), std::mem::replace(&mut p.transform, local));
+    if let Err(e) = rebase_anchors(scene, placement_id, old.as_ref()) {
+        let p = scene.placements.get_mut(placement_id).expect("checked above");
+        (p.group, p.transform) = before;
+        return Err(e);
+    }
+    Ok(vec![SideEffect::SyncPlacement { placement_id: placement_id.clone() }])
+}
+
+/// Cut-anchor overrides are group-local too: after a move from group `old`, re-express them so the placement does not jump in a cut.
+/// Every result is checked before the first write, so an error leaves the scene untouched.
+pub(crate) fn rebase_anchors(scene: &mut SceneDoc, placement_id: &PlacementId, old: Option<&GroupId>) -> Result<(), ReconcileError> {
+    let place =
+        |g: Option<&GroupId>| g.map(|g| scene.groups.get(g).map(|g| g.transform.clone()).ok_or_else(|| ReconcileError::UnknownGroup(g.clone()))).transpose();
+    let (old, new) = (place(old), place(scene.placements[placement_id].group.as_ref())?);
     let finite = |t: &Transform3D| t.pos.iter().chain(&t.rot).chain(&t.scale).all(|v| v.is_finite());
     let mut rebased = vec![];
     for (i, cut) in scene.cuts.iter().enumerate() {
         for (end, anchor) in [&cut.start, &cut.end].into_iter().enumerate() {
             if let Some(t) = anchor.placements.get(placement_id).and_then(|o| o.transform.as_ref()) {
-                let t = rebase(t);
+                let world = old.clone()?.map_or_else(|| t.clone(), |g| g.compose(t));
+                let t = new.as_ref().map_or(world.clone(), |g| g.local_of(&world));
                 if !finite(&t) {
                     return Err(ReconcileError::Invalid(format!("placement `{placement_id}`: cut `{}` override is not finite in that group", cut.id)));
                 }
@@ -200,10 +211,7 @@ pub(crate) fn set_group(scene: &mut SceneDoc, placement_id: &PlacementId, group_
             *slot = t;
         }
     }
-    let p = scene.placements.get_mut(placement_id).expect("checked above");
-    p.group = group_id;
-    p.transform = local;
-    Ok(vec![SideEffect::SyncPlacement { placement_id: placement_id.clone() }])
+    Ok(())
 }
 
 /// Delete a group with its members, or ungroup them (they keep their world transform).

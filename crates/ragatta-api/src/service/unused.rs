@@ -530,7 +530,7 @@ mod tests {
     fn a_sequence_that_is_being_drawn_is_not_unused() {
         let d = tempfile::tempdir().unwrap();
         let svc = Service::new(NoRenderer, d.path().join("out"), d.path().join("blobs")).unwrap();
-        let scene = serde_json::from_str(include_str!("../../../../docs/schemas/storyboard.example.json")).unwrap();
+        let scene = serde_json::to_value(ragatta_core::three::parse(include_bytes!("../../../../docs/schemas/storyboard.example.json")).unwrap()).unwrap();
         svc.load_scene(LoadSceneReq { path: None, scene: Some(scene) }).unwrap();
         svc.save_scene(SaveSceneReq { path: Some(d.path().join("shot.json").display().to_string()) }).unwrap();
         let dir = d.path().join("out/archive");

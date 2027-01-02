@@ -56,7 +56,7 @@ impl Capturer for Fake {
 fn service(fake: Fake) -> (Service, tempfile::TempDir) {
     let d = tempfile::tempdir().unwrap();
     let svc = Service::new(fake, d.path().join("out"), d.path().join("blobs")).unwrap();
-    let mut scene: Value = serde_json::from_str(include_str!("../../../docs/schemas/storyboard.example.json")).unwrap();
+    let mut scene: Value = serde_json::to_value(ragatta_core::three::parse(include_bytes!("../../../docs/schemas/storyboard.example.json")).unwrap()).unwrap();
     // The two anchors must differ, or a report for the wrong one could not be told apart.
     scene["cuts"][1]["end"]["camera"]["pos"] = json!([3.0, 1.0, 3.0]);
     svc.load_scene(LoadSceneReq { path: None, scene: Some(scene) }).unwrap();

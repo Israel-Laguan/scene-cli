@@ -1,0 +1,417 @@
+{
+  "animations": [
+    {
+      "blendMode": 2500,
+      "duration": 0.2083,
+      "name": "Face",
+      "tracks": [
+        {
+          "name": "face.morphTargetInfluences[JawOpen]",
+          "times": [0.0417, 0.0833, 0.125, 0.1667, 0.2083],
+          "type": "number",
+          "values": [0.0, 0.1, 0.7, 0.3, 0.0]
+        }
+      ],
+      "userData": "{\"sceneCli\":{\"id\":\"face\",\"looping\":true}}",
+      "uuid": "3b2e9fdd-ed17-31de-ac22-81b869505024"
+    },
+    {
+      "blendMode": 2500,
+      "duration": 0.2083,
+      "name": "Walk",
+      "tracks": [
+        {
+          "name": "forearm.L.quaternion",
+          "times": [0.0417, 0.0833, 0.125, 0.1667, 0.2083],
+          "type": "quaternion",
+          "values": [-0.08277, 0.09143, 0.08952, -0.98832, -0.08234, 0.08763, 0.0904, -0.98862, -0.08176, 0.08523, 0.09113, -0.98881, -0.08118, 0.08748, 0.09114, -0.98866, -0.08069, 0.09759, 0.08985, -0.98787]
+        },
+        {
+          "name": "pelvis.quaternion",
+          "times": [0.0417, 0.0833, 0.125, 0.1667, 0.2083],
+          "type": "quaternion",
+          "values": [-0.02838, -2e-05, -9e-05, -0.9996, -0.02755, -7e-05, -0.00063, -0.99962, -0.02628, -0.00014, -0.00146, -0.99965, -0.02469, -0.00025, -0.00252, -0.99969, -0.02288, -0.00037, -0.00373, -0.99973]
+        },
+        {
+          "name": "upper_arm.L.quaternion",
+          "times": [0.0417, 0.0833, 0.125, 0.1667, 0.2083],
+          "type": "quaternion",
+          "values": [-0.27761, -0.35225, -0.47746, 0.75557, -0.25806, -0.33141, -0.49233, 0.76236, -0.23106, -0.30096, -0.51252, 0.7703, -0.20109, -0.26455, -0.53427, 0.77726, -0.1718, -0.22567, -0.55345, 0.7831]
+        },
+        {
+          "name": "root.position",
+          "times": [0.0417, 0.0833, 0.125, 0.1667, 0.2083],
+          "type": "vector",
+          "values": [-0.03676, -0.05146, 0.00086, -0.03676, -0.03674, 0.00061, -0.03676, -0.01752, 0.00029, -0.03676, 0.00183, -3e-05, -0.03676, 0.01697, -0.00028]
+        }
+      ],
+      "userData": "{\"sceneCli\":{\"id\":\"walk\",\"looping\":true}}",
+      "uuid": "0caec5d2-ff50-676b-0a07-fcb52a51d270"
+    }
+  ],
+  "metadata": {
+    "generator": "scene-cli",
+    "type": "Object",
+    "version": 4.7
+  },
+  "object": {
+    "children": [
+      {
+        "name": "box",
+        "position": [-2.789, 0.76, -1.083],
+        "rotation": [0.0, 2.2, 0.0],
+        "scale": [1.0, -1.0, 0.55],
+        "type": "Object3D",
+        "userData": {
+          "sceneCli": {
+            "placement": {
+              "activeTags": [],
+              "animTimeSec": null,
+              "assetId": "TEST-RIGGEDFIGURE",
+              "exact": {
+                "rot": [0.0, 2.2, 0.0],
+                "scale": [1.0, -1.0, 0.55]
+              },
+              "group": null,
+              "id": "box",
+              "materialOverrides": {},
+              "poseOrAnim": null
+            }
+          }
+        },
+        "uuid": "7812103a-4fe2-3785-d54f-4b784a2a92f9",
+        "visible": true
+      },
+      {
+        "name": "man",
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0],
+        "scale": [1.0, 1.0, 1.0],
+        "type": "Object3D",
+        "userData": {
+          "sceneCli": {
+            "placement": {
+              "activeTags": [],
+              "animTimeSec": 1.875,
+              "assetId": "TEST-CESIUMMAN",
+              "group": null,
+              "id": "man",
+              "materialOverrides": {},
+              "poseOrAnim": "canonical:clip/walk",
+              "score": {
+                "data": {
+                  "look": [
+                    {
+                      "at": [1.5, 1.2, 2],
+                      "frame": 0,
+                      "head": 0.7
+                    },
+                    {
+                      "at": "camera",
+                      "frame": 28,
+                      "head": 0.7
+                    }
+                  ],
+                  "version": 3
+                }
+              }
+            }
+          }
+        },
+        "uuid": "bbf86382-dae2-549e-9a5a-9f48d5b4ef42",
+        "visible": true
+      },
+      {
+        "children": [
+          {
+            "name": "man2",
+            "position": [1.3, 0.0, -0.7],
+            "rotation": [0.1, -0.35, 2.5],
+            "scale": [1.1, 0.9, 1.0],
+            "type": "Object3D",
+            "userData": {
+              "sceneCli": {
+                "placement": {
+                  "activeTags": [],
+                  "animTimeSec": 0.1,
+                  "assetId": "TEST-CESIUMMAN",
+                  "exact": {
+                    "rot": [0.1, -0.35, 2.5],
+                    "scale": [1.1, 0.9, 1.0]
+                  },
+                  "group": "g",
+                  "id": "man2",
+                  "materialOverrides": {},
+                  "poseOrAnim": "nod"
+                }
+              }
+            },
+            "uuid": "3d625834-d106-8f5b-f791-69d0dbf6054c",
+            "visible": true
+          }
+        ],
+        "name": "Group",
+        "position": [0.1, 0.0, 0.2],
+        "rotation": [0.0, 0.3, 0.0],
+        "scale": [1.0, 1.0, 1.0],
+        "type": "Group",
+        "userData": {
+          "sceneCli": {
+            "group": {
+              "exact": {
+                "rot": [0.0, 0.3, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+              },
+              "id": "g"
+            }
+          }
+        },
+        "uuid": "3d3a9ea7-6e5a-3541-94d5-5972752f4300",
+        "visible": true
+      },
+      {
+        "castShadow": true,
+        "color": 15463418,
+        "intensity": 2.4,
+        "name": "key",
+        "position": [-6.0, 7.0, 4.0],
+        "target": "a3286c46-8d37-ea0a-f343-f0acb0fad3e8",
+        "type": "DirectionalLight",
+        "userData": {
+          "sceneCli": {
+            "light": {
+              "colorHex": "#EBF3FA",
+              "id": "key"
+            }
+          }
+        },
+        "uuid": "219a26d7-969b-1d26-03d8-63bf809e6666"
+      },
+      {
+        "name": "key target",
+        "position": [0.0, 0.8, 1.0],
+        "type": "Object3D",
+        "uuid": "a3286c46-8d37-ea0a-f343-f0acb0fad3e8"
+      },
+      {
+        "castShadow": false,
+        "color": 16755251,
+        "intensity": 3.3,
+        "name": "lamp",
+        "position": [1.0, 2.0, 1.1],
+        "type": "PointLight",
+        "userData": {
+          "sceneCli": {
+            "light": {
+              "id": "lamp",
+              "target": [0.0, 0.0, 0.0]
+            }
+          }
+        },
+        "uuid": "bb2726c0-4a2f-58d6-51c8-e80357effd3f"
+      },
+      {
+        "animations": ["3b2e9fdd-ed17-31de-ac22-81b869505024", "0caec5d2-ff50-676b-0a07-fcb52a51d270"],
+        "name": "Clips",
+        "type": "Object3D",
+        "uuid": "1639668b-58ec-551e-8f46-94f530060a1d"
+      }
+    ],
+    "name": "Walk, then stand",
+    "type": "Scene",
+    "userData": {
+      "sceneCli": {
+        "canonicalPoses": {
+          "stand": {
+            "id": "stand",
+            "label": "Stand idle",
+            "rootTranslationHipUnits": [0.0, 0.0, 0.0],
+            "rotations": {
+              "chest": [0.0, 0.0, 0.0, 1.0],
+              "forearm.L": [0.0, -0.087156, 0.0, 0.996195],
+              "forearm.R": [0.0, 0.087156, 0.0, 0.996195],
+              "head": [0.0, 0.0, 0.0, 1.0],
+              "neck": [0.0, 0.0, 0.0, 1.0],
+              "shin.L": [0.0, 0.0, 0.0, 1.0],
+              "shin.R": [0.0, 0.0, 0.0, 1.0],
+              "spine": [0.0, 0.0, 0.0, 1.0],
+              "thigh.L": [0.0, 0.0, 0.0, 1.0],
+              "thigh.R": [0.0, 0.0, 0.0, 1.0],
+              "upper_arm.L": [0.0, 0.0, -0.62932, 0.777146],
+              "upper_arm.R": [0.0, 0.0, 0.62932, 0.777146]
+            }
+          }
+        },
+        "cuts": [
+          {
+            "beats": [
+              {
+                "endFrame": 47,
+                "id": "go",
+                "kind": "placement_path",
+                "placementId": "man",
+                "speedMetersPerSec": 0.79,
+                "startFrame": 0,
+                "waypoints": [
+                  [0.0, 0.0, 0.0],
+                  [0.0, 0.0, 0.9875]
+                ]
+              },
+              {
+                "contacts": [
+                  {
+                    "limb": "leftFoot",
+                    "target": [0.078, -0.005, 1.0106],
+                    "weight": 1.0
+                  }
+                ],
+                "endFrame": 47,
+                "fadeFrames": 12,
+                "id": "stop",
+                "kind": "pose",
+                "placementId": "man",
+                "poseOrAnim": "canonical:pose/stand",
+                "startFrame": 24,
+                "startSec": 0.0
+              }
+            ],
+            "deterministicSeed": 1,
+            "durationFrames": 48,
+            "end": {
+              "camera": {
+                "focalLengthMm": 35.0,
+                "id": "",
+                "name": "",
+                "pos": [-3.2, 0.95, 0.7],
+                "rollDeg": 0.0,
+                "sensorHeightMm": 24.0,
+                "target": [0.0, 0.75, 0.7]
+              },
+              "placements": {}
+            },
+            "id": "STOP",
+            "name": "Walk, then stand",
+            "order": 1,
+            "start": {
+              "camera": {
+                "focalLengthMm": 35.0,
+                "id": "",
+                "name": "",
+                "pos": [-3.2, 0.95, 0.7],
+                "rollDeg": 0.0,
+                "sensorHeightMm": 24.0,
+                "target": [0.0, 0.75, 0.7]
+              },
+              "placements": {}
+            }
+          },
+          {
+            "beats": [
+              {
+                "clipId": "slide",
+                "endFrame": 30,
+                "id": "s",
+                "kind": "object_clip",
+                "placementId": "box",
+                "startFrame": 0,
+                "startSec": 0.0
+              }
+            ],
+            "deterministicSeed": 1,
+            "durationFrames": 48,
+            "end": {
+              "camera": {
+                "focalLengthMm": 85.0,
+                "id": "",
+                "name": "",
+                "pos": [-3.2, 0.95, 0.7],
+                "rollDeg": 0.0,
+                "sensorHeightMm": 24.0,
+                "target": [0.0, 0.75, 0.7]
+              },
+              "placements": {
+                "box": {
+                  "visible": false
+                },
+                "man": {
+                  "lookAt": null
+                }
+              }
+            },
+            "id": "TWO",
+            "labels": ["b"],
+            "name": "Zoom",
+            "notes": "[ ] check hands",
+            "order": 2,
+            "postProcess": {
+              "vignette": 0.4
+            },
+            "start": {
+              "camera": {
+                "focalLengthMm": 35.0,
+                "id": "",
+                "name": "",
+                "pos": [-3.2, 0.95, 0.7],
+                "rollDeg": 0.0,
+                "sensorHeightMm": 24.0,
+                "target": [0.0, 0.75, 0.7]
+              },
+              "placements": {}
+            },
+            "zoom": "angle"
+          }
+        ],
+        "fps": 24,
+        "id": "walk_to_stand",
+        "objectClips": {
+          "slide": {
+            "durationSec": 1.5,
+            "pos": {
+              "interpolation": "cubic",
+              "keys": [
+                {
+                  "atSec": 0.1,
+                  "value": [0.0, 0.0, 0.0]
+                },
+                {
+                  "atSec": 1.3,
+                  "value": [0.3, 0.1, 0.0]
+                }
+              ]
+            }
+          }
+        },
+        "poseOverrides": {
+          "TEST-CESIUMMAN": {
+            "nod": {
+              "id": "nod",
+              "keys": [
+                {
+                  "atSec": 0.5,
+                  "blendInSec": 0.25,
+                  "blendOutSec": 0.4,
+                  "joints": {
+                    "Skeleton_neck_joint_1": [20.0, 0.0, 0.0]
+                  }
+                }
+              ],
+              "label": "nod",
+              "playOnce": true,
+              "rootOffset": [0.0, 0.0, 0.0],
+              "sampleTimeSec": null,
+              "sourceClip": "clip0",
+              "speed": 0.5,
+              "startSec": 0.2
+            }
+          }
+        },
+        "renderHeight": 360,
+        "renderPass": "PbrLit",
+        "renderWidth": 640,
+        "schemaVersion": 2,
+        "selectedCutId": "STOP"
+      }
+    },
+    "uuid": "7335c532-8863-9773-f026-bb4760943dde"
+  }
+}

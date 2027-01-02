@@ -134,7 +134,7 @@ pub struct ImportAssetReq {
 pub struct LoadSceneReq {
     /// Server-local path to a scene.json manifest.
     pub path: Option<String>,
-    /// Inline scene manifest (camelCase, see docs/schemas/scene-manifest.example.json).
+    /// Inline scene: three.js JSON as in docs/schemas/scene-manifest.example.json, or the camelCase form of `get_scene`.
     pub scene: Option<Value>,
 }
 
@@ -760,7 +760,7 @@ impl Service {
     pub fn load_scene(&self, r: LoadSceneReq) -> ApiResult {
         let scene: SceneDoc = match (r.path, r.scene) {
             (Some(p), None) => return self.load_file(Path::new(&p)),
-            (None, Some(v)) => serde_json::from_value(v).map_err(|e| ApiError::bad(format!("invalid scene: {e}")))?,
+            (None, Some(v)) => ragatta_core::three::from_value(v).map_err(|e| ApiError::bad(format!("invalid scene: {e}")))?,
             _ => return Err(ApiError::bad("pass exactly one of `path` or `scene`")),
         };
         let _transition = self.transition.lock().unwrap();

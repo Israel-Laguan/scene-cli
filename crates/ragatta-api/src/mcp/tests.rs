@@ -15,7 +15,7 @@ impl Capturer for NoFile {
 async fn missing_preview_preserves_metadata_and_path_only_skips_readback() {
     let d = tempfile::tempdir().unwrap();
     let service = Service::new(NoFile, d.path().join("out"), d.path().join("blobs")).unwrap();
-    let scene = serde_json::from_str(include_str!("../../../../docs/schemas/storyboard.example.json")).unwrap();
+    let scene = serde_json::to_value(ragatta_core::three::parse(include_bytes!("../../../../docs/schemas/storyboard.example.json")).unwrap()).unwrap();
     service.load_scene(LoadSceneReq { path: None, scene: Some(scene) }).unwrap();
     let mcp = RagattaMcp::new(Arc::new(service));
     let before = mcp.svc.bus.state();
@@ -186,7 +186,7 @@ fn the_documentation_matches_the_tools() {
     let svc = Service::new(NoFile, d.path().join("out"), d.path().join("blobs")).unwrap();
     let asset = json!({"id": "TEST-CESIUMMAN", "name": "man", "sourceUri": concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/test/CesiumMan.glb"), "clips": ["clip0"]});
     svc.dispatch(ragatta_core::Diff::ImportAsset { asset: serde_json::from_value(asset).unwrap() }).unwrap();
-    let scene = serde_json::from_str(include_str!("../../../../docs/schemas/storyboard.example.json")).unwrap();
+    let scene = serde_json::to_value(ragatta_core::three::parse(include_bytes!("../../../../docs/schemas/storyboard.example.json")).unwrap()).unwrap();
     svc.load_scene(LoadSceneReq { path: None, scene: Some(scene) }).unwrap();
     let mcp = RagattaMcp::new(Arc::new(svc));
     let page = include_str!("../../../../docs/ai-api.md");

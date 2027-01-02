@@ -32,7 +32,7 @@ impl CliWorld {
         serde_json::from_slice(&o.stdout).unwrap()
     }
     fn write_scene(&mut self, cut2_id: &str, distinct_end: bool) {
-        let mut m: Value = serde_json::from_slice(&std::fs::read(format!("{ROOT}/{EXAMPLE}")).unwrap()).unwrap();
+        let mut m: Value = serde_json::to_value(ragatta_core::load_scene_file(format!("{ROOT}/{EXAMPLE}").as_ref()).unwrap()).unwrap();
         m["cuts"][1]["id"] = cut2_id.into();
         if distinct_end {
             m["cuts"][1]["end"]["camera"]["pos"] = json!([-1.0, 1.6, 2.5]);

@@ -1,0 +1,736 @@
+{
+  "metadata": {},
+  "project": {
+    "renderer": "WebGLRenderer",
+    "shadows": true,
+    "shadowType": 1,
+    "toneMapping": 7,
+    "toneMappingExposure": 1
+  },
+  "camera": {
+    "metadata": {
+      "version": 4.7,
+      "type": "Object",
+      "generator": "Object3D.toJSON"
+    },
+    "object": {
+      "uuid": "390cb4ea-236b-4dee-a444-56107fcf78af",
+      "type": "PerspectiveCamera",
+      "name": "Camera",
+      "castShadow": false,
+      "receiveShadow": false,
+      "visible": true,
+      "frustumCulled": true,
+      "renderOrder": 0,
+      "static": false,
+      "matrixAutoUpdate": true,
+      "matrixWorldAutoUpdate": true,
+      "layers": 1,
+      "matrix": [1, 0, 0, 0, 0, 0.8944271909999159, -0.4472135954999579, 0, 0, 0.4472135954999579, 0.8944271909999159, 0, 0, 5, 10, 1],
+      "up": [0, 1, 0],
+      "fov": 50,
+      "zoom": 1,
+      "near": 0.001,
+      "far": 10000000000,
+      "focus": 10,
+      "aspect": 1.2774725274725274,
+      "filmGauge": 35,
+      "filmOffset": 0
+    }
+  },
+  "controls": {
+    "center": [0, 0, 0]
+  },
+  "scene": {
+    "metadata": {
+      "version": 4.7,
+      "type": "Object",
+      "generator": "Object3D.toJSON"
+    },
+    "animations": [
+      {
+        "name": "Face",
+        "duration": 0.2083,
+        "tracks": [
+          {
+            "name": "face.morphTargetInfluences[JawOpen]",
+            "times": [0.04170000180602074, 0.08330000191926956, 0.125, 0.16670000553131104, 0.20829999446868896],
+            "values": [0, 0.10000000149011612, 0.699999988079071, 0.30000001192092896, 0],
+            "type": "number"
+          }
+        ],
+        "uuid": "3b2e9fdd-ed17-31de-ac22-81b869505024",
+        "blendMode": 2500,
+        "userData": "{\"sceneCli\":{\"id\":\"face\",\"looping\":true}}"
+      },
+      {
+        "name": "Walk",
+        "duration": 0.2083,
+        "tracks": [
+          {
+            "name": "forearm.L.quaternion",
+            "times": [0.04170000180602074, 0.08330000191926956, 0.125, 0.16670000553131104, 0.20829999446868896],
+            "values": [-0.08276999741792679, 0.09143000096082687, 0.08951999992132187, -0.988319993019104, -0.08234000205993652, 0.0876300036907196, 0.09040000289678574, -0.9886199831962585, -0.0817599967122078, 0.08523000031709671, 0.09113000333309174, -0.9888100028038025, -0.08117999881505966, 0.08748000115156174, 0.09114000201225281, -0.9886599779129028, -0.08068999648094177, 0.09758999943733215, 0.08985000103712082, -0.9878699779510498],
+            "type": "quaternion"
+          },
+          {
+            "name": "pelvis.quaternion",
+            "times": [0.04170000180602074, 0.08330000191926956, 0.125, 0.16670000553131104, 0.20829999446868896],
+            "values": [-0.028379999101161957, -1.9999999494757503e-05, -9.000000136438757e-05, -0.9995999932289124, -0.027550000697374344, -7.000000186963007e-05, -0.0006300000241026282, -0.9996200203895569, -0.026280000805854797, -0.00014000000373926014, -0.0014600000577047467, -0.9996500015258789, -0.02469000034034252, -0.0002500000118743628, -0.002520000096410513, -0.9996899962425232, -0.02287999913096428, -0.0003699999942909926, -0.0037299999967217445, -0.9997299909591675],
+            "type": "quaternion"
+          },
+          {
+            "name": "upper_arm.L.quaternion",
+            "times": [0.04170000180602074, 0.08330000191926956, 0.125, 0.16670000553131104, 0.20829999446868896],
+            "values": [-0.27761000394821167, -0.35225000977516174, -0.47745999693870544, 0.7555699944496155, -0.2580600082874298, -0.3314099907875061, -0.49233001470565796, 0.7623599767684937, -0.2310599982738495, -0.3009600043296814, -0.5125200152397156, 0.7702999711036682, -0.2010899931192398, -0.26455000042915344, -0.5342699885368347, 0.7772600054740906, -0.17180000245571136, -0.2256699949502945, -0.5534499883651733, 0.7831000089645386],
+            "type": "quaternion"
+          },
+          {
+            "name": "root.position",
+            "times": [0.04170000180602074, 0.08330000191926956, 0.125, 0.16670000553131104, 0.20829999446868896],
+            "values": [-0.03675999864935875, -0.05146000161767006, 0.000859999970998615, -0.03675999864935875, -0.036740001291036606, 0.0006099999882280827, -0.03675999864935875, -0.0175199992954731, 0.0002899999963119626, -0.03675999864935875, 0.001829999964684248, -2.9999999242136255e-05, -0.03675999864935875, 0.01696999929845333, -0.0002800000074785203],
+            "type": "vector"
+          }
+        ],
+        "uuid": "0caec5d2-ff50-676b-0a07-fcb52a51d270",
+        "blendMode": 2500,
+        "userData": "{\"sceneCli\":{\"id\":\"walk\",\"looping\":true}}"
+      }
+    ],
+    "object": {
+      "uuid": "005cb8ab-2428-44ba-a958-5e0fdbf14c61",
+      "type": "Scene",
+      "name": "Scene",
+      "castShadow": false,
+      "receiveShadow": false,
+      "visible": true,
+      "frustumCulled": true,
+      "renderOrder": 0,
+      "static": false,
+      "matrixAutoUpdate": true,
+      "matrixWorldAutoUpdate": true,
+      "layers": 1,
+      "matrix": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+      "up": [0, 1, 0],
+      "children": [
+        {
+          "uuid": "7335c532-8863-9773-f026-bb4760943dde",
+          "type": "Scene",
+          "name": "Walk, then stand",
+          "castShadow": false,
+          "receiveShadow": false,
+          "visible": true,
+          "frustumCulled": true,
+          "renderOrder": 0,
+          "static": false,
+          "matrixAutoUpdate": true,
+          "matrixWorldAutoUpdate": true,
+          "userData": {
+            "sceneCli": {
+              "canonicalPoses": {
+                "stand": {
+                  "id": "stand",
+                  "label": "Stand idle",
+                  "rootTranslationHipUnits": [0, 0, 0],
+                  "rotations": {
+                    "chest": [0, 0, 0, 1],
+                    "forearm.L": [0, -0.087156, 0, 0.996195],
+                    "forearm.R": [0, 0.087156, 0, 0.996195],
+                    "head": [0, 0, 0, 1],
+                    "neck": [0, 0, 0, 1],
+                    "shin.L": [0, 0, 0, 1],
+                    "shin.R": [0, 0, 0, 1],
+                    "spine": [0, 0, 0, 1],
+                    "thigh.L": [0, 0, 0, 1],
+                    "thigh.R": [0, 0, 0, 1],
+                    "upper_arm.L": [0, 0, -0.62932, 0.777146],
+                    "upper_arm.R": [0, 0, 0.62932, 0.777146]
+                  }
+                }
+              },
+              "cuts": [
+                {
+                  "beats": [
+                    {
+                      "endFrame": 47,
+                      "id": "go",
+                      "kind": "placement_path",
+                      "placementId": "man",
+                      "speedMetersPerSec": 0.79,
+                      "startFrame": 0,
+                      "waypoints": [
+                        [0, 0, 0],
+                        [0, 0, 0.9875]
+                      ]
+                    },
+                    {
+                      "contacts": [
+                        {
+                          "limb": "leftFoot",
+                          "target": [0.078, -0.005, 1.0106],
+                          "weight": 1
+                        }
+                      ],
+                      "endFrame": 47,
+                      "fadeFrames": 12,
+                      "id": "stop",
+                      "kind": "pose",
+                      "placementId": "man",
+                      "poseOrAnim": "canonical:pose/stand",
+                      "startFrame": 24,
+                      "startSec": 0
+                    }
+                  ],
+                  "deterministicSeed": 1,
+                  "durationFrames": 48,
+                  "end": {
+                    "camera": {
+                      "focalLengthMm": 35,
+                      "id": "",
+                      "name": "",
+                      "pos": [-3.2, 0.95, 0.7],
+                      "rollDeg": 0,
+                      "sensorHeightMm": 24,
+                      "target": [0, 0.75, 0.7]
+                    },
+                    "placements": {}
+                  },
+                  "id": "STOP",
+                  "name": "Walk, then stand",
+                  "order": 1,
+                  "start": {
+                    "camera": {
+                      "focalLengthMm": 35,
+                      "id": "",
+                      "name": "",
+                      "pos": [-3.2, 0.95, 0.7],
+                      "rollDeg": 0,
+                      "sensorHeightMm": 24,
+                      "target": [0, 0.75, 0.7]
+                    },
+                    "placements": {}
+                  }
+                },
+                {
+                  "beats": [
+                    {
+                      "clipId": "slide",
+                      "endFrame": 30,
+                      "id": "s",
+                      "kind": "object_clip",
+                      "placementId": "box",
+                      "startFrame": 0,
+                      "startSec": 0
+                    }
+                  ],
+                  "deterministicSeed": 1,
+                  "durationFrames": 48,
+                  "end": {
+                    "camera": {
+                      "focalLengthMm": 85,
+                      "id": "",
+                      "name": "",
+                      "pos": [-3.2, 0.95, 0.7],
+                      "rollDeg": 0,
+                      "sensorHeightMm": 24,
+                      "target": [0, 0.75, 0.7]
+                    },
+                    "placements": {
+                      "box": {
+                        "visible": false
+                      },
+                      "man": {
+                        "lookAt": null
+                      }
+                    }
+                  },
+                  "id": "TWO",
+                  "labels": ["b"],
+                  "name": "Zoom",
+                  "notes": "[ ] check hands",
+                  "order": 2,
+                  "postProcess": {
+                    "vignette": 0.4
+                  },
+                  "start": {
+                    "camera": {
+                      "focalLengthMm": 35,
+                      "id": "",
+                      "name": "",
+                      "pos": [-3.2, 0.95, 0.7],
+                      "rollDeg": 0,
+                      "sensorHeightMm": 24,
+                      "target": [0, 0.75, 0.7]
+                    },
+                    "placements": {}
+                  },
+                  "zoom": "angle"
+                }
+              ],
+              "fps": 24,
+              "id": "walk_to_stand",
+              "objectClips": {
+                "slide": {
+                  "durationSec": 1.5,
+                  "pos": {
+                    "interpolation": "cubic",
+                    "keys": [
+                      {
+                        "atSec": 0.1,
+                        "value": [0, 0, 0]
+                      },
+                      {
+                        "atSec": 1.3,
+                        "value": [0.3, 0.1, 0]
+                      }
+                    ]
+                  }
+                }
+              },
+              "poseOverrides": {
+                "TEST-CESIUMMAN": {
+                  "nod": {
+                    "id": "nod",
+                    "keys": [
+                      {
+                        "atSec": 0.5,
+                        "blendInSec": 0.25,
+                        "blendOutSec": 0.4,
+                        "joints": {
+                          "Skeleton_neck_joint_1": [20, 0, 0]
+                        }
+                      }
+                    ],
+                    "label": "nod",
+                    "playOnce": true,
+                    "rootOffset": [0, 0, 0],
+                    "sampleTimeSec": null,
+                    "sourceClip": "clip0",
+                    "speed": 0.5,
+                    "startSec": 0.2
+                  }
+                }
+              },
+              "renderHeight": 360,
+              "renderPass": "PbrLit",
+              "renderWidth": 640,
+              "schemaVersion": 2,
+              "selectedCutId": "STOP"
+            }
+          },
+          "layers": 1,
+          "matrix": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+          "up": [0, 1, 0],
+          "children": [
+            {
+              "uuid": "7812103a-4fe2-3785-d54f-4b784a2a92f9",
+              "type": "Object3D",
+              "name": "box",
+              "castShadow": false,
+              "receiveShadow": false,
+              "visible": true,
+              "frustumCulled": true,
+              "renderOrder": 0,
+              "static": false,
+              "matrixAutoUpdate": true,
+              "matrixWorldAutoUpdate": true,
+              "userData": {
+                "sceneCli": {
+                  "placement": {
+                    "activeTags": [],
+                    "animTimeSec": null,
+                    "assetId": "TEST-RIGGEDFIGURE",
+                    "exact": {
+                      "rot": [0, 2.2, 0],
+                      "scale": [1, -1, 0.55]
+                    },
+                    "id": "box",
+                    "materialOverrides": {},
+                    "poseOrAnim": null
+                  }
+                }
+              },
+              "layers": 1,
+              "matrix": [-0.7373937155412458, 2.0518506211512104e-16, -0.6754631805511507, 0, -9.030468534489603e-17, -1, -2.0518506211512104e-16, 0, 0.37150474930313293, 4.966757693969282e-17, -0.40556654354768523, 0, -2.789, 0.76, -1.083, 1],
+              "up": [0, 1, 0]
+            },
+            {
+              "uuid": "bbf86382-dae2-549e-9a5a-9f48d5b4ef42",
+              "type": "Object3D",
+              "name": "man",
+              "castShadow": false,
+              "receiveShadow": false,
+              "visible": true,
+              "frustumCulled": true,
+              "renderOrder": 0,
+              "static": false,
+              "matrixAutoUpdate": true,
+              "matrixWorldAutoUpdate": true,
+              "userData": {
+                "sceneCli": {
+                  "placement": {
+                    "activeTags": [],
+                    "animTimeSec": 1.875,
+                    "assetId": "TEST-CESIUMMAN",
+                    "id": "man",
+                    "materialOverrides": {},
+                    "poseOrAnim": "canonical:clip/walk",
+                    "score": {
+                      "data": {
+                        "look": [
+                          {
+                            "at": [1.5, 1.2, 2],
+                            "frame": 0,
+                            "head": 0.7
+                          },
+                          {
+                            "at": "camera",
+                            "frame": 28,
+                            "head": 0.7
+                          }
+                        ],
+                        "version": 3
+                      }
+                    }
+                  }
+                }
+              },
+              "layers": 1,
+              "matrix": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 0, 2, 1],
+              "up": [0, 1, 0]
+            },
+            {
+              "uuid": "3d3a9ea7-6e5a-3541-94d5-5972752f4300",
+              "type": "Group",
+              "name": "Group",
+              "castShadow": false,
+              "receiveShadow": false,
+              "visible": true,
+              "frustumCulled": true,
+              "renderOrder": 0,
+              "static": false,
+              "matrixAutoUpdate": true,
+              "matrixWorldAutoUpdate": true,
+              "userData": {
+                "sceneCli": {
+                  "group": {
+                    "exact": {
+                      "rot": [0, 0.3, 0],
+                      "scale": [1, 1, 1]
+                    },
+                    "id": "g"
+                  }
+                }
+              },
+              "layers": 1,
+              "matrix": [0.955336489125606, 0, -0.29552020666133955, 0, 0, 1, 0, 0, 0.29552020666133955, 0, 0.955336489125606, 0, 0.1, 0, 0.2, 1],
+              "up": [0, 1, 0],
+              "children": [
+                {
+                  "uuid": "3d625834-d106-8f5b-f791-69d0dbf6054c",
+                  "type": "Object3D",
+                  "name": "man2",
+                  "castShadow": false,
+                  "receiveShadow": false,
+                  "visible": true,
+                  "frustumCulled": true,
+                  "renderOrder": 0,
+                  "static": false,
+                  "matrixAutoUpdate": true,
+                  "matrixWorldAutoUpdate": true,
+                  "userData": {
+                    "sceneCli": {
+                      "placement": {
+                        "activeTags": [],
+                        "animTimeSec": 0.1,
+                        "assetId": "TEST-CESIUMMAN",
+                        "exact": {
+                          "rot": [0.1, -0.35, 2.5],
+                          "scale": [1.1, 0.9, 1]
+                        },
+                        "id": "man2",
+                        "materialOverrides": {},
+                        "poseOrAnim": "nod"
+                      }
+                    }
+                  },
+                  "layers": 1,
+                  "matrix": [-0.8278296966683488, 0.6851983082244483, -0.23494950887444696, 0, -0.505969561413469, -0.6989885470967704, -0.25575342412293883, 0, -0.34289780745545134, -0.09378078742835363, 0.9346797620316608, 0, 1.3, 0, -0.7, 1],
+                  "up": [0, 1, 0]
+                }
+              ]
+            },
+            {
+              "uuid": "219a26d7-969b-1d26-03d8-63bf809e6666",
+              "type": "DirectionalLight",
+              "name": "key",
+              "castShadow": true,
+              "receiveShadow": false,
+              "visible": true,
+              "frustumCulled": true,
+              "renderOrder": 0,
+              "static": false,
+              "matrixAutoUpdate": true,
+              "matrixWorldAutoUpdate": true,
+              "userData": {
+                "sceneCli": {
+                  "light": {
+                    "colorHex": "#EBF3FA",
+                    "id": "key"
+                  }
+                }
+              },
+              "layers": 1,
+              "matrix": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -6, 7, 4, 1],
+              "up": [0, 1, 0],
+              "color": 15463418,
+              "intensity": 2.4,
+              "shadow": {
+                "intensity": 1,
+                "bias": 0,
+                "normalBias": 0,
+                "radius": 1,
+                "autoUpdate": true,
+                "blurSamples": 8,
+                "mapSize": [512, 512],
+                "mapType": 1009,
+                "camera": {
+                  "uuid": "9a1632e9-0d07-4987-9f6b-ef4f566b7861",
+                  "type": "OrthographicCamera",
+                  "name": "",
+                  "castShadow": false,
+                  "receiveShadow": false,
+                  "visible": true,
+                  "frustumCulled": true,
+                  "renderOrder": 0,
+                  "static": false,
+                  "matrixAutoUpdate": true,
+                  "matrixWorldAutoUpdate": true,
+                  "layers": 1,
+                  "up": [0, 1, 0],
+                  "zoom": 1,
+                  "left": -5,
+                  "right": 5,
+                  "top": 5,
+                  "bottom": -5,
+                  "near": 0.5,
+                  "far": 500
+                }
+              },
+              "target": "a3286c46-8d37-ea0a-f343-f0acb0fad3e8"
+            },
+            {
+              "uuid": "a3286c46-8d37-ea0a-f343-f0acb0fad3e8",
+              "type": "Object3D",
+              "name": "key target",
+              "castShadow": false,
+              "receiveShadow": false,
+              "visible": true,
+              "frustumCulled": true,
+              "renderOrder": 0,
+              "static": false,
+              "matrixAutoUpdate": true,
+              "matrixWorldAutoUpdate": true,
+              "layers": 1,
+              "matrix": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0.8, 1, 1],
+              "up": [0, 1, 0]
+            },
+            {
+              "uuid": "bb2726c0-4a2f-58d6-51c8-e80357effd3f",
+              "type": "PointLight",
+              "name": "lamp",
+              "castShadow": false,
+              "receiveShadow": false,
+              "visible": true,
+              "frustumCulled": true,
+              "renderOrder": 0,
+              "static": false,
+              "matrixAutoUpdate": true,
+              "matrixWorldAutoUpdate": true,
+              "userData": {
+                "sceneCli": {
+                  "light": {
+                    "id": "lamp",
+                    "target": [0, 0, 0]
+                  }
+                }
+              },
+              "layers": 1,
+              "matrix": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 2, 1.1, 1],
+              "up": [0, 1, 0],
+              "color": 16755251,
+              "intensity": 3.3,
+              "distance": 0,
+              "decay": 2,
+              "shadow": {
+                "intensity": 1,
+                "bias": 0,
+                "normalBias": 0,
+                "radius": 1,
+                "autoUpdate": true,
+                "blurSamples": 8,
+                "mapSize": [512, 512],
+                "mapType": 1009,
+                "camera": {
+                  "uuid": "975f910f-40ac-4e0f-8e6d-1054e7230e64",
+                  "type": "PerspectiveCamera",
+                  "name": "",
+                  "castShadow": false,
+                  "receiveShadow": false,
+                  "visible": true,
+                  "frustumCulled": true,
+                  "renderOrder": 0,
+                  "static": false,
+                  "matrixAutoUpdate": true,
+                  "matrixWorldAutoUpdate": true,
+                  "layers": 1,
+                  "up": [0, 1, 0],
+                  "fov": 90,
+                  "zoom": 1,
+                  "near": 0.5,
+                  "far": 500,
+                  "focus": 10,
+                  "aspect": 1,
+                  "filmGauge": 35,
+                  "filmOffset": 0
+                }
+              }
+            },
+            {
+              "uuid": "1639668b-58ec-551e-8f46-94f530060a1d",
+              "type": "Object3D",
+              "name": "Clips",
+              "castShadow": false,
+              "receiveShadow": false,
+              "visible": true,
+              "frustumCulled": true,
+              "renderOrder": 0,
+              "static": false,
+              "matrixAutoUpdate": true,
+              "matrixWorldAutoUpdate": true,
+              "layers": 1,
+              "matrix": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+              "up": [0, 1, 0],
+              "animations": ["3b2e9fdd-ed17-31de-ac22-81b869505024", "0caec5d2-ff50-676b-0a07-fcb52a51d270"]
+            }
+          ],
+          "backgroundBlurriness": 0,
+          "backgroundIntensity": 1,
+          "backgroundRotation": [0, 0, 0, "XYZ"],
+          "environmentIntensity": 1,
+          "environmentRotation": [0, 0, 0, "XYZ"]
+        },
+        {
+          "uuid": "03ea1c2e-1d82-40a1-bfa2-e46428547ed4",
+          "type": "Object3D",
+          "name": "man",
+          "castShadow": false,
+          "receiveShadow": false,
+          "visible": true,
+          "frustumCulled": true,
+          "renderOrder": 0,
+          "static": false,
+          "matrixAutoUpdate": true,
+          "matrixWorldAutoUpdate": true,
+          "userData": {
+            "sceneCli": {
+              "placement": {
+                "activeTags": [],
+                "animTimeSec": 1.875,
+                "assetId": "TEST-CESIUMMAN",
+                "id": "man",
+                "materialOverrides": {},
+                "poseOrAnim": "canonical:clip/walk",
+                "score": {
+                  "data": {
+                    "look": [
+                      {
+                        "at": [1.5, 1.2, 2],
+                        "frame": 0,
+                        "head": 0.7
+                      },
+                      {
+                        "at": "camera",
+                        "frame": 28,
+                        "head": 0.7
+                      }
+                    ],
+                    "version": 3
+                  }
+                }
+              }
+            }
+          },
+          "layers": 1,
+          "matrix": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 0, 2, 1],
+          "up": [0, 1, 0]
+        },
+        {
+          "uuid": "9848d0af-c618-42df-a206-8a9cf39c5852",
+          "type": "PointLight",
+          "name": "PointLight",
+          "castShadow": false,
+          "receiveShadow": false,
+          "visible": true,
+          "frustumCulled": true,
+          "renderOrder": 0,
+          "static": false,
+          "matrixAutoUpdate": true,
+          "matrixWorldAutoUpdate": true,
+          "layers": 1,
+          "matrix": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 3, 0, 1],
+          "up": [0, 1, 0],
+          "color": 16711680,
+          "intensity": 2,
+          "distance": 0,
+          "decay": 2,
+          "shadow": {
+            "intensity": 1,
+            "bias": 0,
+            "normalBias": 0,
+            "radius": 1,
+            "autoUpdate": true,
+            "blurSamples": 8,
+            "mapSize": [512, 512],
+            "mapType": 1009,
+            "camera": {
+              "uuid": "b1573629-1411-496c-9f96-063d3423e45d",
+              "type": "PerspectiveCamera",
+              "name": "",
+              "castShadow": false,
+              "receiveShadow": false,
+              "visible": true,
+              "frustumCulled": true,
+              "renderOrder": 0,
+              "static": false,
+              "matrixAutoUpdate": true,
+              "matrixWorldAutoUpdate": true,
+              "layers": 1,
+              "up": [0, 1, 0],
+              "fov": 90,
+              "zoom": 1,
+              "near": 0.5,
+              "far": 500,
+              "focus": 10,
+              "aspect": 1,
+              "filmGauge": 35,
+              "filmOffset": 0
+            }
+          }
+        }
+      ],
+      "backgroundBlurriness": 0,
+      "backgroundIntensity": 1,
+      "backgroundRotation": [0, 0, 0, "XYZ"],
+      "environmentIntensity": 1,
+      "environmentRotation": [0, 0, 0, "XYZ"]
+    }
+  },
+  "scripts": {},
+  "history": {
+    "undos": [],
+    "redos": []
+  },
+  "backgroundType": "Default",
+  "environmentType": "Default"
+}

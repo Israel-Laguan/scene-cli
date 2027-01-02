@@ -56,7 +56,7 @@ fn a_score_is_set_kept_saved_and_cleared() {
     update(&svc, "a", json!({"visible": true})).unwrap();
     let saved = d.path().join("shot.json").display().to_string();
     svc.save_scene(serde_json::from_value(json!({"path": saved})).unwrap()).unwrap();
-    let file: Value = serde_json::from_slice(&std::fs::read(&saved).unwrap()).unwrap();
+    let file = serde_json::to_value(ragatta_core::load_scene_file(saved.as_ref()).unwrap()).unwrap();
     assert_eq!(file["placements"]["a"]["score"]["data"], data);
     let error = update(&svc, "a", json!({"score": {"data": {"version": 3, "look": []}}})).unwrap_err().to_string();
     assert!(error.contains("score: look is not a list"), "{error}");

@@ -82,7 +82,7 @@ impl Capturer for Fake {
 fn service(fake: Fake) -> (Service, tempfile::TempDir) {
     let d = tempfile::tempdir().unwrap();
     let svc = Service::new(fake, d.path().join("out"), d.path().join("blobs")).unwrap();
-    let scene: Value = serde_json::from_str(include_str!("../../../docs/schemas/storyboard.example.json")).unwrap();
+    let scene: Value = serde_json::to_value(ragatta_core::three::parse(include_bytes!("../../../docs/schemas/storyboard.example.json")).unwrap()).unwrap();
     svc.load_scene(LoadSceneReq { path: None, scene: Some(scene) }).unwrap();
     (svc, d)
 }

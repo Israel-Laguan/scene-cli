@@ -136,7 +136,7 @@ fn a_score_acts_in_photos_cuts_and_after_a_restart() {
     assert_eq!(still(&mut client, 10), before, "seeking back");
     client.call("save_scene", json!({}));
     drop(client);
-    let saved: Value = serde_json::from_slice(&std::fs::read(&scene).unwrap()).unwrap();
+    let saved = serde_json::to_value(ragatta_core::load_scene_file(&scene).unwrap()).unwrap();
     assert_eq!(saved["placements"]["w"]["score"], json!({"data": data}));
     let mut client = stdio::Client::new(d.path(), &args);
     assert_eq!(still(&mut client, 30), acting);

@@ -1,9 +1,9 @@
 # The kit of New Las Flores
 
-Public works of the new city, from [the plan](../city_kit/NEW_CITY.md). Steps 1 and 2 are made: cable car, bus line and street pieces, and the towers and the plaza of the Financial District.
+Public works of the new city, from [the plan](../city_kit/NEW_CITY.md). Steps 1 to 3 are made: cable car, bus line and street pieces, the towers and the plaza of the Financial District, and the market, public buildings and homes.
 
     python tools/new_city_kit/make.py target/new_city_kit [NAME...]
-    python tools/new_city_kit/draw.py target/new_city_kit target/new_city_pictures [avenue roofs station plaza plaza-night NAME...]
+    python tools/new_city_kit/draw.py target/new_city_kit target/new_city_pictures [avenue roofs station plaza plaza-night market-inside barrio under-metro NAME...]
 
 The first needs numpy, scipy, pillow and the font DejaVu Sans Bold. The second needs Blender's `bpy`, and for its scenes the old kit in `target/city_kit_final` and the plants in `target/plant_kit`. The toolbox is that of [the mining kit](../mine_kit/README.md).
 
@@ -19,6 +19,12 @@ How pieces join:
 - **Walkway**, along x: `raised-walkway` is 6 m long with its floor at 8 m, and `walkway-leg` stands below it every 12 or 18 m.
 - **Plaza**: `kinetic-floor`, `pale-sidewalk` and `water-channel` are tiles of 3 x 3 m with their top at the curb, 0.15 m. Put `glow-tree`, `sensor-pole` and `light-banner` on top.
 
-Pieces with light carry it in the file: `KHR_materials_emissive_strength`, and for the tree and the banner a picture of what shines. In a dark scene nothing else is needed.
+- **Mercado Central**, along x: `market-hall` is a bay of 6 m, 18 m deep. `market-front` and, once in the middle, `market-front-sign` stand 9.2 m in front of its middle line, and `market-gable` closes the -x end. `fruit-stall` and `market-kitchen` stand on its floor.
+- **Flats**: modules of 3 m and floors of 3 m, as in the old kit, so its roofs and tanks fit. `flat-ground` is 6 m wide.
+- **Homes that grow**: `half-house` is 6 x 6 m with its right half empty. Put one of `infill-brick`, `infill-timber` or `infill-yard` at the same place, or none.
+- **Public buildings** and `show-front` are whole buildings with the street at -y. `school-bay` repeats every 6 m.
+- **`street-camp`** fits between two columns of the metro.
+
+Pieces with light carry it in the file: `KHR_materials_emissive_strength`, and for the tree and the banner a picture of what shines. In a dark scene nothing else is needed. Glass that one can look through (`clear`) is a blended material: sort it last.
 
 Names, brands and lines on the signs are invented.

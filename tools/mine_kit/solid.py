@@ -67,6 +67,10 @@ class Build:
     def box(self, x, y, z, kind, shade=1.):
         if self.thin(sorted(abs(q[1]-q[0]) for q in (x, y, z))[1]):
             return
+        # Each box is larger than the last by up to 2 mm, so that two of them never share a face.
+        self.boxes = getattr(self, 'boxes', 0)+1
+        e = (self.boxes % 5)*.0005
+        x, y, z = ((min(q)-e, max(q)+e) for q in (x, y, z))
         p = np.array([(a, b, c) for c in z for b in y for a in x])
         self.quads(p[[(0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5)]], kind, shade=shade)
 
@@ -356,6 +360,7 @@ MATERIALS = dict(
     solar=(plain(65, '#1b2740', .1, .02), 2, .2, .2), orange=(plain(66, '#a86823', .3, .5), 3, .5, 0),
     concrete=(concrete(27), 4, .93, 0), masonry=(masonry(28), 2.8, .95, 0), panel=(panels(29), 1, .7, .1), crust=(crust(30), 4, .9, 0),
     green_lamp=(plain(31, '#58d27a', 0), 1, .4, 0), lamp=(plain(32, '#f2e8cf', 0), 1, .3, 0), red=(painted(33, '#9c2f2a', .92, .3), 2, .7, 0), dark=(plain(34, '#1c1917', .3), 2, .98, 0))
+CLEAR = {}  # glass that one can look through: how much of it is there, from 0 to 1
 SHINES = set()  # materials whose picture itself gives the light
 PICTURES = {}  # drawn once for all versions of a piece
 GLOW = {'green_lamp': (.25, .9, .4), 'lamp': (.25, .23, .18)}
@@ -438,6 +443,9 @@ def save(path, name, b, dusty=('yellow', 'steel', 'blue', 'oxide')):
         colour, height = PICTURES[kind]
         look = dict(name=kind, normalTexture=texture(relief(height, 6)), pbrMetallicRoughness=dict(
             baseColorTexture=texture(Image.fromarray(np.uint8(np.clip(colour*1.11, 0, 255)))), metallicFactor=metal, roughnessFactor=rough))
+        if kind in CLEAR:
+            look['alphaMode'] = 'BLEND'
+            look['pbrMetallicRoughness']['baseColorFactor'] = [1, 1, 1, CLEAR[kind]]
         if kind in GLOW:
             strong = max(1, *GLOW[kind])
             if kind in SHINES:

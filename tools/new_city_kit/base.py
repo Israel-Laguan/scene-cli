@@ -84,6 +84,30 @@ def slats(seed, colour, count=12):
     return make
 
 
+def cells_tiles(seed, colour, count=10):
+    """Square tiles with grey joints, a few of them cracked."""
+    def make():
+        rng = np.random.default_rng(seed)
+        y, x = np.mgrid[:1024, :1024]/1024
+        i, j = np.floor(x*count).astype(int), np.floor(y*count).astype(int)
+        edge = np.minimum(np.minimum(np.mod(x*count, 1), 1-np.mod(x*count, 1)), np.minimum(np.mod(y*count, 1), 1-np.mod(y*count, 1)))
+        tone = rng.uniform(.93, 1.05, (count, count))[j, i]
+        crack = (1-step(abs(noise(rng, 1024, 1.7, 2, 120)-.5), .001, .005))*(rng.random((count, count)) < .12)[j, i]
+        tile = step(edge, .02, .05)
+        colour_ = tint(np.broadcast_to(rgb(colour), (1024, 1024, 3)), tone*(.95+.08*noise(rng, 1024, 1.4, 1, 30)))
+        return blend(blend(rgb('#7d766a')*np.ones_like(colour_), colour_, tile), rgb('#5a5148'), .6*crack), .5*tile
+    return make
+
+
+def window_on(b, x, y, z, w, h):
+    """A plain window in a wall that looks to -y."""
+    b.box((x-w/2, x+w/2), (y-.02, y+.04), (z, z+h), 'glass')
+    for a in (x-w/2, x, x+w/2):
+        b.box((a-.025, a+.025), (y-.04, y+.02), (z, z+h), 'clean')
+    for c in (z, z+h):
+        b.box((x-w/2, x+w/2), (y-.04, y+.02), (c-.025, c+.025), 'clean')
+
+
 solid.MATERIALS.update(
     boards=(boards(100), 3, .93, 0), galv=(galvanised(101), 2, .5, .45), orange_sheet=(holes(102, '#d97a2e'), 1.5, .65, 0), orange_paint=(painted(103, '#cf742c', .94, .18), 3, .6, 0),
     brick_pave=(bricks(104, '#8a5647', '#b57863'), 1.6, .95, 0), track=(plain(105, '#5f6062', .16, .25), 3, .95, 0), track_blue=(plain(106, '#4f8fb8', .3, .2), 3, .9, 0),
@@ -91,7 +115,7 @@ solid.MATERIALS.update(
     teal=(painted(110, '#2f8f88', .94, .18), 2.5, .6, 0), yellow_line=(painted(111, '#d0a22a', .84, .3, '#8a857b'), 2, .9, 0), white_line=(painted(112, '#d3d0c6', .84, .3, '#8a857b'), 2, .9, 0),
     timber=(slats(113, '#8a5f45', 10), 1.5, .85, 0), rubber=(plain(114, '#232324', .2, .1), 1, .9, 0), pad=(plain(115, '#9a4a3c', .25, .4), 1.5, .98, 0),
     cloth=(slats(116, '#8c2f45', 3), 3, .95, 0), seat=(holes(117, '#5f6669'), 1.2, .55, .3), ceiling=(plain(118, '#c9c6bd', .08), 3, .8, 0),
-    pavers=(bricks(122, '#8f8a82', '#aaa59b'), 1.6, .95, 0), line_light=(plain(119, '#f4f1e6', 0), 1, .3, 0), screen=(plain(120, '#1d3436', .2), 1, .2, 0), clean=(painted(123, '#c8c5ba', .975, .2), 2.5, .6, 0), blue_sign=(painted(121, '#2b5f9a', .96, .12), 2, .6, 0))
+    plywood=(slats(124, '#b08d5f', 5), 2, .9, 0), pavers=(bricks(122, '#8f8a82', '#aaa59b'), 1.6, .95, 0), line_light=(plain(119, '#f4f1e6', 0), 1, .3, 0), screen=(plain(120, '#1d3436', .2), 1, .2, 0), clean=(painted(123, '#c8c5ba', .975, .2), 2.5, .6, 0), blue_sign=(painted(121, '#2b5f9a', .96, .12), 2, .6, 0))
 solid.GLOW.update(line_light=(.9, .87, .78), screen=(.03, .1, .1))
 
 

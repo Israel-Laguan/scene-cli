@@ -23,11 +23,11 @@ class Shelf(dict):
     """Loads a piece the first time that it is asked for: `old:wall-window`, `plant:canary-palm` or a name of this kit."""
     def __missing__(self, name):
         kit, _, piece = name.rpartition(':')
-        folder = {'old': OLD, 'plant': PLANTS, '': NEW}[kit]
-        if kit == 'old':
-            piece = next(p.stem for p in OLD.glob('*.glb') if p.stem.split('-', 1)[1] == piece)
+        folder = {'old': OLD, 'extra': OLD/'extras', 'plant': PLANTS, '': NEW}[kit]
+        if kit in ('old', 'extra'):
+            piece = next(p.stem for p in folder.glob('*.glb') if p.stem.split('-', 1)[1] == piece)
         look.KIT = folder
-        plain = folder == OLD
+        plain = kit in ('old', 'extra')
         if plain:
             old = set(bpy.data.objects)
             bpy.ops.import_scene.gltf(filepath=str(folder/f'{piece}.glb'))
@@ -45,7 +45,7 @@ def put(ob, x, y, z=0., turn=0., tip=0., size=(1, 1, 1)):
 
 
 def alone(name):
-    start(12)
+    start(9)
     ob = look.load(name)
     hang = {'cable-cabin': 5.5, 'cable-span': 0}.get(name, 0)
     put(ob, 0, 0, hang)
@@ -274,7 +274,131 @@ def plaza_night():
     shoot((-6.5, -24.5, 2.6), (3.5, 22, 15.5), 'plaza-night', (1440, 810), 72)
 
 
+def flats(s, x, y, rng, wide, floors, turn=0.):
+    """A plain block of flats, `wide` modules of 6 m, 12 m deep. Its front is at y."""
+    c, t = np.cos(turn), np.sin(turn)
+    spot = lambda u, v: (x+u*c-v*t, y+u*t+v*c)
+    for i in range(wide):
+        put(s['flat-ground'], *spot((i+.5-wide/2)*6, 0), 0, turn)
+    for k in range(1, floors):
+        for i in range(wide*2):
+            put(s['flat-balcony' if rng.random() < .55 else 'flat-balcony-closed'], *spot((i+.5-wide)*3, 0), k*3, turn)
+    for i in range(wide*2):
+        put(s['flat-roof-edge'], *spot((i+.5-wide)*3, 0), floors*3, turn)
+        for j in range(4):
+            put(s['old:roof'], *spot((i+.5-wide)*3, 1.5+j*3), floors*3, turn)
+    for k in range(floors):
+        for j in range(4):
+            put(s['flat-side'], *spot(-wide*3, 1.5+j*3), k*3, turn-pi/2)
+            put(s['flat-side'], *spot(wide*3, 1.5+j*3), k*3, turn+pi/2)
+    for i in range(wide):
+        put(s['old:water-tank'], *spot((i+.5-wide/2)*6, 6), floors*3)
+
+
+def market_inside():
+    """Inside the new Mercado Central at noon."""
+    start(26).view_settings.exposure = .8
+    s, rng = Shelf(), np.random.default_rng(3)
+    sheet('ground', [-200, 200], [-200, 200], lambda x, y: -.1, flat('ground', (.22, .21, .2), spots=.4))
+    for i in range(8):
+        put(s['market-hall'], i*6, 0)
+        put(s['market-front-sign' if i == 4 else 'market-front'], i*6, -9.2)
+    put(s['market-gable'], -3.2, 0)
+    for i in range(14):
+        x = 1+i*3.1
+        put(s['fruit-stall'], x, 3.9, .15, 0)
+        put(s['fruit-stall'], x+.4, -4.4, .15, pi)
+    for i in range(6):
+        put(s['market-kitchen'], 2+i*3.3, 7.9, .15)
+    for i in range(5):
+        put(s['old:market-counter'], 3+i*3.1, -.2, .15)
+    for x, y in ((4.6, 1.3), (6.5, -2.0), (9.5, 1.6), (12, -1.9), (3.2, 1.9), (17, 1.1), (21, -1.5), (26, 1.2)):
+        person(x, y)
+    shoot((-2.2, .9, 2.35), (18, .2, 3.3), 'market-inside', (1600, 900), 76)
+
+
+def barrio():
+    """A street of a growing barrio: half houses that families have filled, one proud front, flats behind, the library on its hill."""
+    start(18)
+    s, rng = Shelf(), np.random.default_rng(5)
+    hill = lambda x, y: -.04+max(0, min(9, (y-34)*.6))*max(0, min(1, (x-8)/10))
+    sheet('ground', np.linspace(-120, 180, 101), np.linspace(-60, 160, 90), hill, flat('ground', (.36, .30, .24), spots=.35))
+    for x in np.arange(-42, 90, 6):
+        put(s['old:road-straight'], x+3, -6, 0, pi/2)
+    for x in np.arange(-42, 90, 3):
+        put(s['old:sidewalk'], x+1.5, -1.5)
+        put(s['old:sidewalk'], x+1.5, -10.5, 0, pi)
+    kinds = ('brick', 'timber', 'yard', 'brick', 'timber', 'brick')
+    for i, x in enumerate((-33, -27, -21, -15, 9, 15, 21, 27, 33)):
+        put(s['half-house'], x, 3.2, .15)
+        put(s['infill-'+kinds[i % 6]], x, 3.2, .15)
+    put(s['show-front'], -3, 1.2, .15)
+    flats(s, -24, 22, rng, 4, 7)
+    flats(s, -1, 25, rng, 2, 8)
+    put(s['library-rock'], 31, 60, 9.1, .25)
+    put(s['water-tower'], 47, 54, 8.9)
+    for i in range(3):
+        put(s['school-bay'], 52+i*6, 8, 0)
+    put(s['school-gate'], 46, 0, .0)
+    put(s['ambulance'], 15, -7.6, .05, pi/2)
+    put(s['kiosk'], 6, -.9, .15)
+    put(s['old:market-stall'], -11, -1.2, .15)
+    put(s['cable-tower'], 40, 24)
+    put(s['cable-span'], -35, 24)
+    put(s['cable-span'], 115, 24, 9)
+    for x in (-30, -8, 14, 30):
+        put(s['cable-cabin'], x, 20.8, 24.6-3*(1-((x+35)/75)**2))
+        put(s['cable-cabin'], x+9, 27.2, 24.5-3*(1-((x+44)/75)**2), pi)
+    for x in (-36, -18, 2, 24, 38):
+        put(s['plant:molle-young' if x % 4 else 'plant:molle-tree'], x, -11.5, .1, x)
+    for x, y in ((3.5, -1.4), (-9, -2.2), (-5, -.8), (12.5, -1), (18, -1.8), (45, -1.3), (46.5, -1.7), (-18, -1.2), (25, -1.0)):
+        person(x, y)
+    shoot((45, -17, 5.6), (13, 17, 9.0), 'barrio', (1600, 900), 66)
+
+
+def under_metro():
+    """The camp below the metro, with the towers of the Financial District behind it, at dusk."""
+    scene = start(36)
+    back = scene.world.node_tree.nodes['Background']
+    back.inputs[1].default_value = .32
+    sun = bpy.data.objects['sun']
+    sun.data.energy, sun.data.color = .7, (1, .62, .38)
+    sun.rotation_euler = (1.35, 0, -1.1)
+    for m in bpy.data.materials:
+        m.cycles.emission_sampling = 'NONE'
+    s = Shelf()
+    sheet('ground', [-300, 300], [-200, 400], lambda x, y: -.03, flat('ground', (.17, .165, .16), spots=.5))
+    for i in range(-3, 7):
+        put(s['extra:metro-track'], i*12+6, 1.5)
+    put(s['extra:metro-train'], 22, 1.5)
+    put(s['street-camp'], -1, -.5, .0, .1)
+    put(s['street-camp'], 14, 1.2, .0, pi+.2)
+    for x in np.arange(-42, 90, 3):
+        put(s['pale-sidewalk'], x, 9)
+    for x in np.arange(-42, 90, 6):
+        put(s['old:road-straight'], x, 13.5, 0, pi/2)
+    for i in range(20):
+        for j in range(4):
+            put(s['kinetic-floor'], -28+i*3, 18+j*3)
+    high_rise(s, -16, 52, 4, 4, 'l'+'www'+'g'+'wwww'+'s'+'wwwwww', 'lobby')
+    high_rise(s, 26, 56, 6, 4, 'l'+'ffffffff'+'s'+'ffffff', 'shops')
+    high_rise(s, 3, 98, 4, 4, 'l'+'w'*12+'s'+'w'*12, 'lobby')
+    for x in (-20, -8, 4, 16, 28):
+        put(s['light-banner'], x, 10.6, .15)
+        put(s['glow-tree'], x+6, 20, .15, x)
+    for x, y in ((3.3, -2.0), (-4.9, 1.6), (9, 9.2), (10.2, 9.4)):
+        person(x, y)
+    lamp = bpy.data.objects.new('fire', bpy.data.lights.new('fire', 'POINT'))
+    lamp.data.energy, lamp.data.color, lamp.data.shadow_soft_size = 160, (1, .45, .15), .25
+    lamp.location = (.62, -1.5, 1.25)
+    scene.collection.objects.link(lamp)
+    for m in bpy.data.materials:
+        m.cycles.emission_sampling = 'NONE'
+    scene.view_settings.exposure = .9
+    shoot((-4.5, -12.0, 1.9), (2.6, 14, 5.0), 'under-metro', (1600, 900), 62)
+
+
 if __name__ == '__main__':
     OUT.mkdir(parents=True, exist_ok=True)
     for what in sys.argv[3:]:
-        {'avenue': avenue, 'roofs': roofs, 'station': station, 'plaza': plaza, 'plaza-night': plaza_night}.get(what, lambda: alone(what))()
+        {'avenue': avenue, 'roofs': roofs, 'station': station, 'plaza': plaza, 'plaza-night': plaza_night, 'market-inside': market_inside, 'barrio': barrio, 'under-metro': under_metro}.get(what, lambda: alone(what))()

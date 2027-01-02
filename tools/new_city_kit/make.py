@@ -12,8 +12,12 @@ import bus_line
 import street_level
 import tower
 import plaza
+import market
+import public
+import living
 
-PIECES = {**cable_car.PIECES, **bus_line.PIECES, **street_level.PIECES, **tower.PIECES, **plaza.PIECES}
+PIECES = {**cable_car.PIECES, **bus_line.PIECES, **street_level.PIECES, **tower.PIECES, **plaza.PIECES,
+          **market.PIECES, **public.PIECES, **living.PIECES}
 
 if __name__ == '__main__':
     names = sys.argv[2:]

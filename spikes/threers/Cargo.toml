@@ -1,0 +1,26 @@
+# Spike for issue #1. Its own workspace, so the normal build and its lock file do not have threers.
+[workspace]
+
+[package]
+name = "threers-spike"
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+ragatta-core = { path = "../../crates/ragatta-core" }
+ragatta-capture = { path = "../../crates/ragatta-capture" }
+ragatta-runtime = { path = "../../crates/ragatta-runtime" }
+threers = { version = "=0.1.8", default-features = false, features = ["render", "jpeg"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+serde_json = "1"
+tempfile = "3"
+
+[profile.dev]
+debug = false
+opt-level = 2
+strip = "debuginfo"
+
+[profile.dev.package."*"]
+opt-level = 2

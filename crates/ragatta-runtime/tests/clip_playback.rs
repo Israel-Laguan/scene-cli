@@ -81,10 +81,11 @@ fn a_clip_name_selects_its_animation() {
         eprintln!("SKIP: no render engine: {m}");
         return engine.shutdown();
     }
-    let (walk, part) = (shot(at("walk"), "b.png"), shot(at("part"), "c.png"));
+    let (walk, part, again) = (shot(at("walk"), "b.png"), shot(at("part"), "c.png"), shot(at("part"), "d.png"));
     engine.shutdown();
     assert_eq!(first.unwrap(), *walk.as_ref().unwrap(), "`walk` is the original animation");
-    assert_ne!(walk.unwrap(), part.unwrap(), "`part` must play the second animation");
+    assert_ne!(walk.as_ref().unwrap(), part.as_ref().unwrap(), "`part` must play the second animation");
+    assert_eq!(part.unwrap(), again.unwrap(), "the first picture of another clip of a loaded file shows it too");
 }
 
 /// B-014: a clip name the glTF does not have is an error, not the animation at the same position in `clips`.

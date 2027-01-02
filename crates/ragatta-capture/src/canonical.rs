@@ -796,7 +796,7 @@ fn hermite<const N: usize>(v: &[[f32; N]], i0: usize, i1: usize, s: f32, dt: f32
 }
 
 /// The keys on both sides of a time, and how far it is from the first to the second.
-fn keys_at(times: &[f32], t: f32, interpolation: Interpolation) -> (usize, usize, f32) {
+pub(crate) fn keys_at(times: &[f32], t: f32, interpolation: Interpolation) -> (usize, usize, f32) {
     if times.len() == 1 || t <= times[0] {
         (0, 0, 0.0)
     } else if t >= *times.last().unwrap() {

@@ -25,9 +25,8 @@ fn inner(_: &std::fs::Metadata) -> [i64; 3] {
     [0; 3]
 }
 
-/// The file of a resident entry. Clips have their own entries beside their model.
+/// The file of a resident entry.
 fn file(key: &str) -> PathBuf {
-    let key = key.strip_prefix("\0clip\0").map_or(key, |label| label.rsplit_once('#').map_or(label, |(path, _)| path));
     Path::new("/").join(key.trim_start_matches('/'))
 }
 
@@ -40,7 +39,6 @@ impl Read {
         self.0.retain(|key, _| resident.contains_key(key));
         let changed: HashSet<PathBuf> =
             self.0.iter().filter(|(_, files)| files.iter().any(|(path, was)| stamp(path) != *was)).map(|(key, _)| file(key)).collect();
-        // A model and its clips are one file, and go together.
         let gone: HashSet<String> = resident.keys().filter(|key| changed.contains(&file(key))).cloned().collect();
         self.0.retain(|key, _| !gone.contains(key));
         gone
@@ -65,7 +63,7 @@ mod tests {
 
     #[test]
     fn entries_lead_to_their_files() {
-        for (key, path) in [("a/b.glb", "/a/b.glb"), ("\0clip\0a/b#1.glb#Animation0", "/a/b#1.glb"), ("/a/c.png", "/a/c.png")] {
+        for (key, path) in [("a/b.glb", "/a/b.glb"), ("/a/c.png", "/a/c.png")] {
             assert_eq!(file(key), Path::new(path));
         }
     }

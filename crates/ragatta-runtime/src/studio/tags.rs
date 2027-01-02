@@ -4,6 +4,7 @@
 use super::*;
 use bevy::gltf::{GltfExtras, GltfSceneExtras};
 use il_teatrino_model::tag::{self, IlTeatrinoTag};
+use ragatta_capture::tree::Tree;
 use ragatta_core::{CanonicalPose, FkCheckReport, RigProfile};
 
 /// Largest error between a bone and the shared pose that still counts as the same pose, in degrees.
@@ -37,11 +38,10 @@ pub(super) fn covered(world: &World, entities: &[Entity]) -> Vec<String> {
 }
 
 /// Compare the joints with the shared pose that was just put on them, before anything else turns them.
-pub(super) fn measure_pose(world: &mut World, root: Entity, entities: &[Entity], pose: &CanonicalPose, profile: &RigProfile) {
-    let from_root = world_matrix(world, root).inverse();
-    let report = profile.fk_report(pose, POSE_THRESHOLD_DEG, |bone| {
-        let e = entities.iter().copied().find(|&e| world.get::<Name>(e).is_some_and(|n| n.as_str() == bone.node_name))?;
-        Some((from_root * world_matrix(world, e)).to_scale_rotation_translation().1)
-    });
-    world.entity_mut(root).insert(PoseAccuracy(report));
+pub(super) fn measure_pose(tree: &Tree, pose: &CanonicalPose, profile: &RigProfile) -> PoseAccuracy {
+    let from_root = tree.world(0).inverse();
+    PoseAccuracy(profile.fk_report(pose, POSE_THRESHOLD_DEG, |bone| {
+        let node = tree.model.find(&bone.node_name)?;
+        Some((from_root * tree.world(node)).to_scale_rotation_translation().1)
+    }))
 }

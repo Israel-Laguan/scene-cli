@@ -2,12 +2,16 @@
 
 use super::util::{SlotValue, accumulated_scale, add_variation, descendants, euler_deg, hex_color, resolve_bones, slot_values, tag_mesh};
 use super::*;
+use bevy::mesh::morph::MorphWeights;
+use ragatta_capture::tree::{Place, Tree, edit_weights};
 use ragatta_core::{AssetDef, FaceBlend};
 
 /// A glTF placement whose node-selection / pose / materials still need applying after spawn.
 #[derive(Component, Clone)]
 pub(super) struct PendingGltf {
     pub(super) handle: UntypedHandle,
+    /// The file, from the root of the file system.
+    pub(super) path: String,
     pub(super) source_node: Option<String>,
     pub(super) pose: BTreeMap<String, Quat>,
     pub(super) root_offset: Vec3Arr,
@@ -17,9 +21,7 @@ pub(super) struct PendingGltf {
     /// Active bone tags, each with the name of the node it sits on (B-018).
     pub(super) tags: Vec<(BoneTag, String)>,
     /// A baked clip to show and the time in seconds.
-    pub(super) clip: Option<(Handle<AnimationClip>, f32)>,
-    /// The projection has a socket or lookAt/aimAt: a clip is evaluated and frozen before the rig pass reads the joints.
-    pub(super) rigged: bool,
+    pub(super) clip: Option<(String, f32)>,
     /// What the placement wears (T-069).
     pub(super) assembly: super::assembly::Plan,
     /// Morph target weights applied to base and rebound garment meshes (T-089).
@@ -41,6 +43,8 @@ pub(super) struct PendingGltf {
 /// T-030: glTF textures are kept render-world only (no CPU copy after upload): -300 MB on the classroom, -1.3 GB with a 4k character, same PNG bytes.
 fn gltf_settings(s: &mut bevy::gltf::GltfLoaderSettings) {
     s.load_materials = RenderAssetUsages::RENDER_WORLD;
+    // `models` reads the clips.
+    s.load_animations = false;
 }
 
 /// Spawns a glTF placement's scene root; node selection, pose, clip and materials land in `apply_ready_gltfs` once it loads.
@@ -105,37 +109,24 @@ pub(super) fn spawn(
         (None, None, None)
     };
     // A baked clip to show: the placement's own, or a pose's `sourceClip` (T-051): frozen at `sampleTimeSec`, else at the
-    // placement's `animTimeSec`, which `state_at` advances through a cut. The glTF animation index is looked up by name (B-014).
-    let clip_at = match named {
-        Some(np) if np.shared_clip().is_some() => None,
-        Some(np) => match np.source_clip.as_ref() {
-            Some(c) => {
-                key_sec = np.clip_sec(p.anim_time_sec.unwrap_or(0.0), clip::animation_index(&path, c)?.1);
-                Some((c, key_sec))
-            }
-            None => None,
-        },
-        None => p.pose_or_anim.as_ref().filter(|id| a.clips.contains(*id)).map(|id| (id, p.anim_time_sec.unwrap_or(0.0))),
+    // placement's `animTimeSec`, which `state_at` advances through a cut.
+    let clip = match named {
+        Some(np) => np.source_clip.as_ref().filter(|_| np.shared_clip().is_none()).map(|id| (id, Some(np))),
+        None => p.pose_or_anim.as_ref().filter(|id| a.clips.contains(*id)).map(|id| (id, None)),
     };
-    let clip = match clip_at {
-        Some((id, seconds)) => {
-            let (i, _) = clip::animation_index(&path, id)?;
-            let label = bevy::asset::AssetPath::from_path_buf(std::path::PathBuf::from(&path)).with_label(GltfAssetLabel::Animation(i).to_string());
-            // Resident like the scene: a clip dropped by a render without this placement would reload the whole file,
-            // and the next render would capture before the reloaded meshes reach the GPU (T-060: lost silhouettes).
-            // The key starts with NUL, which no file path contains, so it cannot collide with a scene or texture entry.
-            let server = world.resource::<AssetServer>().clone();
-            let load = || server.load_builder().with_settings(gltf_settings).load::<AnimationClip>(label.clone()).untyped();
-            let h = resident.entry(format!("\0clip\0{label}")).or_insert_with(load);
-            // A failed load is retried, as for textures, so a fixed file is picked up.
-            if matches!(server.load_state(&*h), LoadState::Failed(_)) {
-                *h = load();
+    let clip = match clip {
+        Some((id, np)) => {
+            let model = models::model(world, &path, handle.id().untyped())?;
+            let duration = model.clip(id).map_err(|e| RuntimeError::Asset(format!("`{path}`: {e}")))?.duration_sec;
+            let seconds = p.anim_time_sec.unwrap_or(0.0);
+            if let Some(np) = np {
+                key_sec = np.clip_sec(seconds, duration);
             }
-            Some((h.clone().typed(), seconds))
+            Some((id.clone(), if np.is_some() { key_sec } else { seconds }))
         }
         None => None,
     };
-    resident.entry(path).or_insert_with(|| handle.clone().untyped());
+    resident.entry(path.clone()).or_insert_with(|| handle.clone().untyped());
     let server = world.resource::<AssetServer>().clone();
     // Masks are flat colours: skip slot parsing and texture loads.
     let colors = if mask {
@@ -185,7 +176,6 @@ pub(super) fn spawn(
     };
     let root_offset = named.map(|np| np.root_offset).unwrap_or_default();
     let tf = Transform { scale: tf.scale * a.unit_scale, ..tf };
-    let rigged = world.contains_resource::<rig::RigPending>();
     let assembly = super::assembly::plan(scene.assembly(a), p, |uri| {
         let path = uri.trim_start_matches('/').to_string();
         let handle: Handle<WorldAsset> = world
@@ -201,6 +191,7 @@ pub(super) fn spawn(
         WorldAssetRoot(handle.clone()),
         PendingGltf {
             handle: handle.untyped(),
+            path,
             source_node: a.source_node.clone(),
             pose,
             root_offset,
@@ -215,7 +206,6 @@ pub(super) fn spawn(
                 a.bone_tags.iter().filter(|t| p.active_tags.contains(&t.id)).map(|t| (t.clone(), node(t))).collect()
             },
             clip,
-            rigged,
             assembly,
             morph_weights: p.morph_weights.clone(),
             face_clip,
@@ -247,26 +237,8 @@ pub(super) fn spawn(
     Ok(())
 }
 
-/// Updates the animation system needs to show a freshly sought clip in the joints' transforms.
-const LAYER_WAIT: u8 = 2;
-
-/// Bone overrides waiting for the clip under them to be evaluated (T-051). The animation system rewrites every animated joint
-/// each frame, so the overrides go on after the first evaluation, and the players are then removed to keep the result.
-#[derive(Component)]
-pub(super) struct LayerPose {
-    pose: BTreeMap<String, Quat>,
-    morph_weights: BTreeMap<String, f32>,
-    face_clip: BTreeMap<String, f32>,
-    face: BTreeMap<String, FaceBlend>,
-    entities: Vec<Entity>,
-    /// Calls to `apply_ready_gltfs` (one update each) still to wait.
-    wait: u8,
-    /// The placement's work, re-queued if the scene instance is respawned before the overrides land.
-    retry: Box<PendingGltf>,
-}
-
 /// Applies node selection, pose and materials to glTF placements whose scene has spawned.
-/// Returns true once none are pending. A placement whose file, texture or clip failed to load stops being pending
+/// Returns true once none are pending. A placement whose file or texture failed to load stops being pending
 /// (so the others still get applied and later calls do not repeat the error); the first such error is returned.
 pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
     let pending: Vec<Entity> = world.query_filtered::<Entity, With<PendingGltf>>().iter(world).collect();
@@ -276,50 +248,19 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
     let (garments_waiting, garment_error) = super::assembly::apply_garments(world);
     all_done &= !garments_waiting;
     first_error = first_error.or(garment_error);
-    // Phase 2 of a posed clip: one update has run since `play_clip`, so the joints hold the clip's pose.
-    let layered: Vec<Entity> = world.query_filtered::<Entity, With<LayerPose>>().iter(world).collect();
-    for root in layered {
-        let mut layer = world.entity_mut(root).take::<LayerPose>().expect("queried");
-        if layer.wait > 0 {
-            layer.wait -= 1;
-            all_done = false;
-            world.entity_mut(root).insert(layer);
-            continue;
-        }
-        // Loading a clip the file never had resident reloads the whole file, and the scene instance can be respawned under
-        // the same root after `play_clip` ran on the old joints. Start this placement over on the new instance.
-        if layer.entities.iter().any(|&e| world.get_entity(e).is_err()) {
-            all_done = false;
-            world.entity_mut(root).insert(*layer.retry);
-            continue;
-        }
-        let LayerPose { pose, morph_weights, face_clip, face, entities, .. } = layer;
-        for &e in &entities {
-            let joint = world.get::<Name>(e).and_then(|n| pose.get(n.as_str())).copied();
-            if let (Some(r), Some(mut t)) = (joint, world.get_mut::<Transform>(e)) {
-                t.rotation *= r;
-            }
-            world.entity_mut(e).remove::<AnimationPlayer>();
-        }
-        play_face(world, &entities, &face_clip);
-        if let Err(e) = blend_face(world, &entities, &face) {
-            first_error.get_or_insert(e);
-        }
-        apply_morph_weights(world, &entities, &morph_weights);
-    }
     for root in pending {
         let p = world.get::<PendingGltf>(root).expect("queried");
         let server = world.resource::<AssetServer>();
         let textures = p.colors.values().filter_map(|v| if let SlotValue::Texture(h) = v { Some(h.id().untyped()) } else { None });
         let skins = p.assembly.skins.iter().map(|(_, h)| h.id());
-        let deps: Vec<_> = std::iter::once(p.handle.id()).chain(textures).chain(p.clip.as_ref().map(|(c, _)| c.id().untyped())).chain(skins).collect();
+        let deps: Vec<_> = std::iter::once(p.handle.id()).chain(textures).chain(skins).collect();
         let failed = deps.iter().find_map(|&id| if let Some(LoadState::Failed(err)) = server.get_load_state(id) { Some(err.to_string()) } else { None });
         if let Some(err) = failed {
             world.entity_mut(root).remove::<PendingGltf>();
             first_error.get_or_insert(RuntimeError::Asset(err));
             continue;
         }
-        // The root scene is checked by the node lookup below; textures and the clip must be loaded first.
+        // The root scene is checked by the node lookup below; textures must be loaded first.
         let textures_pending = deps[1..].iter().any(|&id| !matches!(server.get_load_state(id), Some(LoadState::Loaded)));
         if textures_pending {
             all_done = false;
@@ -340,23 +281,36 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
                 true
             })
             .collect();
-        let named = |w: &World, name: &str| all.iter().copied().find(|&e| w.get::<Name>(e).is_some_and(|n| n.as_str() == name));
-        let node = match &p.source_node {
-            Some(n) => named(world, n),
-            None => (all.len() > 1).then_some(root),
+        if all.len() == 1 {
+            all_done = false;
+            continue;
+        }
+        let (path, scene) = (p.path.clone(), p.handle.id());
+        let found = models::model(world, &path, scene).and_then(|model| {
+            let entities = models::entities(world, root, &model).ok_or_else(|| RuntimeError::Asset(format!("`{path}` changed while it was loaded")))?;
+            Ok((model, entities))
+        });
+        let (model, nodes) = match found {
+            Ok(found) => found,
+            Err(e) => {
+                world.entity_mut(root).remove::<PendingGltf>();
+                first_error.get_or_insert(e);
+                continue;
+            }
         };
-        let Some(node) = node else {
+        let p = world.get::<PendingGltf>(root).expect("queried");
+        let Some(node) = p.source_node.as_ref().map_or(Some(0), |n| model.find(n)) else {
             all_done = false;
             continue;
         };
-        let missing = p.key_nodes.iter().find(|n| named(world, n).is_none()).cloned();
+        let missing = p.key_nodes.iter().find(|n| model.find(n).is_none()).cloned();
         let pending = world.entity_mut(root).take::<PendingGltf>().expect("queried");
         if let Some(joint) = missing {
             first_error.get_or_insert(RuntimeError::Asset(format!("a keyframe names the joint `{joint}`, which the model lacks")));
             continue;
         }
         // A retry must not add the root offset twice to a root that survives the respawn.
-        let retry = Box::new(PendingGltf { root_offset: if node == root { [0.0; 3] } else { pending.root_offset }, ..pending.clone() });
+        let retry = Box::new(PendingGltf { root_offset: if node == 0 { [0.0; 3] } else { pending.root_offset }, ..pending.clone() });
         let PendingGltf {
             pose,
             root_offset,
@@ -366,7 +320,6 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
             bind_reset,
             tags,
             clip,
-            rigged,
             assembly,
             morph_weights,
             face_clip,
@@ -376,84 +329,62 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
             canonical_root_delta,
             ..
         } = pending;
-        world.entity_mut(root).insert(Applied { retry: retry.clone(), entities: all.clone() });
-        // Reset first: it rewrites every joint Transform, which would undo the node placement and root offset below if one is a joint.
+        world.entity_mut(root).insert(Applied { retry, entities: all.clone() });
+        let mut tree = Tree::new(model, world.get::<Transform>(root).map_or(Place::IDENTITY, models::place));
+        // Reset first: it puts every joint, which would undo the node placement and root offset below if one is a joint.
         if bind_reset {
-            super::bind::reset_to_bind_pose(world, &all);
+            tree.reset_to_bind();
+            models::write(world, &tree, &nodes);
         }
         // Before any pose or clip lands: lookAt measures its head turn from the rest gaze.
         super::rig::capture_rest_gaze(world, root);
         super::performance::capture_rest(world, root, &all);
 
-        // A rigged projection also waits on a clip without overrides: the rig pass must read (and may write) evaluated joints,
-        // and the dropped player can no longer overwrite lookAt/aimAt rotations.
-        let layer = clip.is_some() && (!pose.is_empty() || !morph_weights.is_empty() || !face_clip.is_empty() || !face.is_empty() || rigged);
-        if let Some((handle, seconds)) = clip {
-            super::clip::play_clip(world, &all, handle, seconds)?;
-        }
-        if layer {
-            all_done = false;
-            world.entity_mut(root).insert(LayerPose {
-                pose: pose.clone(),
-                morph_weights: morph_weights.clone(),
-                face_clip: face_clip.clone(),
-                face: face.clone(),
-                entities: all.clone(),
-                wait: LAYER_WAIT,
-                retry,
-            });
-        }
         if source_node.is_some() {
-            let parent = world.get::<ChildOf>(node).map(|c| c.parent());
-            let siblings: Vec<Entity> = parent.and_then(|pa| world.get::<Children>(pa)).map(|c| c.iter().filter(|&e| e != node).collect()).unwrap_or_default();
+            let parent = world.get::<ChildOf>(nodes[node]).map(|c| c.parent());
+            let siblings = parent.and_then(|pa| world.get::<Children>(pa)).map(|c| c.iter().filter(|&e| e != nodes[node]).collect());
+            let siblings: Vec<Entity> = siblings.unwrap_or_default();
             for s in siblings {
                 world.entity_mut(s).insert(Visibility::Hidden);
             }
             // The placement transform positions the model; keep its authored height/scale.
-            if let Some(mut t) = world.get_mut::<Transform>(node) {
-                t.translation.x = 0.0;
-                t.translation.z = 0.0;
-            }
+            let at = &mut tree.places[node].translation;
+            (at.x, at.z) = (0.0, 0.0);
         }
-        if let Some(mut t) = world.get_mut::<Transform>(node) {
-            t.translation += Vec3::from(root_offset);
-        }
+        tree.places[node].translation += Vec3::from(root_offset);
         for (tag, node_name) in &tags {
             if let Err(e) = spawn_tag(world, &all, tag, node_name) {
                 first_error.get_or_insert(e);
             }
         }
-        for &e in &all {
-            if let Some(cmap) = &canonical_pose {
-                if let Some(q_raw) = world.get::<Name>(e).and_then(|n| cmap.get(n.as_str())).copied()
-                    && let Some(mut t) = world.get_mut::<Transform>(e)
-                {
-                    t.rotation = q_raw;
+        if let Some((clip, seconds)) = &clip
+            && let Err(e) = tree.play(clip, *seconds)
+        {
+            first_error.get_or_insert(RuntimeError::Asset(e));
+        }
+        if let Some(turns) = &canonical_pose {
+            for (node, place) in tree.model.nodes.iter().zip(&mut tree.places) {
+                if let Some(turn) = turns.get(&node.name) {
+                    place.rotation = *turn;
                 }
-                if let Some((pelvis_name, delta)) = &canonical_root_delta
-                    && world.get::<Name>(e).is_some_and(|n| n.as_str() == pelvis_name)
-                    && let Some(mut t) = world.get_mut::<Transform>(e)
-                {
-                    t.translation += *delta;
+                if let Some((_, delta)) = canonical_root_delta.as_ref().filter(|(pelvis, _)| *pelvis == node.name) {
+                    place.translation += *delta;
                 }
             }
         }
         if let Some((pose, profile)) = &wanted {
-            super::tags::measure_pose(world, root, &all, pose, profile);
+            world.entity_mut(root).insert(super::tags::measure_pose(&tree, pose, profile));
         }
-        for &e in &all {
-            let joint = world.get::<Name>(e).and_then(|n| pose.get(n.as_str())).copied();
-            if let (Some(r), Some(mut t)) = (joint.filter(|_| !layer), world.get_mut::<Transform>(e)) {
-                t.rotation *= r;
-            }
+        tree.turn(&pose);
+        if !face_clip.is_empty() {
+            let names = super::performance::model_names(world, &all);
+            play_face(&mut tree, &names, &face_clip);
         }
-        if !layer {
-            play_face(world, &all, &face_clip);
-            if let Err(e) = blend_face(world, &all, &face) {
-                first_error.get_or_insert(e);
-            }
-            apply_morph_weights(world, &all, &morph_weights);
+        if let Err(e) = blend_face(&mut tree, &face) {
+            first_error.get_or_insert(e);
         }
+        tree.edit_weights(set(&morph_weights));
+        models::write(world, &tree, &nodes);
         restyle(world, &all, &colors, mask);
         super::assembly::toggle_nodes(world, &all, &assembly);
         super::assembly::pick_hands(world, &all, &assembly);
@@ -505,25 +436,14 @@ fn restart_replaced(world: &mut World) -> bool {
     !replaced.is_empty()
 }
 
-/// Sets named (or `target<index>`) morph target weights on every morphed mesh under `entities` (T-089).
-pub(super) fn apply_morph_weights(world: &mut World, entities: &[Entity], weights: &BTreeMap<String, f32>) {
-    if !weights.is_empty() {
-        edit_morph_weights(world, entities, |name, slot| {
-            if let Some(&w) = weights.get(name) {
-                *slot = w;
-            }
-            weights.contains_key(name)
-        });
-    }
+/// Gives each weight its value in `weights`, by name or as `target<index>` (T-089).
+fn set(weights: &BTreeMap<String, f32>) -> impl FnMut(&str, &mut f32) -> bool {
+    |name, slot| weights.get(name).inspect(|w| *slot = **w).is_some()
 }
 
 /// Puts the weights of a shared face clip on the shapes that play its channels. Other shapes stay as they are.
-fn play_face(world: &mut World, entities: &[Entity], face: &BTreeMap<String, f32>) {
-    if face.is_empty() {
-        return;
-    }
-    let names = super::performance::model_names(world, entities);
-    edit_morph_weights(world, entities, |name, slot| {
+fn play_face(tree: &mut Tree, names: &il_teatrino_model::rig::RigProfile, face: &BTreeMap<String, f32>) {
+    tree.edit_weights(|name, slot| {
         let weight = ragatta_core::canonical::face_weight(face, names.channel(name));
         *slot = weight.unwrap_or(*slot);
         weight.is_some()
@@ -531,12 +451,9 @@ fn play_face(world: &mut World, entities: &[Entity], face: &BTreeMap<String, f32
 }
 
 /// Moves face shapes from the clip's weights toward those of the pose's keys. A shape that no mesh has is an error.
-fn blend_face(world: &mut World, entities: &[Entity], face: &BTreeMap<String, FaceBlend>) -> Result<(), RuntimeError> {
-    if face.is_empty() {
-        return Ok(());
-    }
+fn blend_face(tree: &mut Tree, face: &BTreeMap<String, FaceBlend>) -> Result<(), RuntimeError> {
     let mut found = std::collections::BTreeSet::new();
-    edit_morph_weights(world, entities, |name, slot| {
+    tree.edit_weights(|name, slot| {
         let Some(b) = face.get(name) else { return false };
         *slot = *slot * b.keep + b.add;
         found.insert(name.to_owned());
@@ -548,40 +465,13 @@ fn blend_face(world: &mut World, entities: &[Entity], face: &BTreeMap<String, Fa
     }
 }
 
-/// Offers every morph weight under `entities` to `edit` by its name, then as `target<index>` unless the name was taken.
-/// Handles both `MorphWeights` (node holders spawned by `bevy_gltf`) and `MeshMorphWeights::Value` (rebound garments).
-fn edit_morph_weights(world: &mut World, entities: &[Entity], mut edit: impl FnMut(&str, &mut f32) -> bool) {
-    let mut targets: Vec<(Entity, Option<Vec<String>>, bool)> = Vec::new();
-    {
-        let meshes = world.get_resource::<Assets<Mesh>>();
-        let names_of =
-            |handle: &Handle<Mesh>| meshes.and_then(|m| m.get(handle)).and_then(|m| m.try_morph_target_names().ok().flatten()).map(<[String]>::to_vec);
-        for &e in entities {
-            if let Some(mw) = world.get::<bevy::mesh::morph::MorphWeights>(e) {
-                targets.push((e, mw.first_mesh().and_then(names_of), true));
-            } else if let Some(bevy::mesh::morph::MeshMorphWeights::Value { .. }) = world.get::<bevy::mesh::morph::MeshMorphWeights>(e) {
-                targets.push((e, world.get::<Mesh3d>(e).and_then(|m| names_of(&m.0)), false));
-            }
-        }
-    }
-    let mut write = |slice: &mut [f32], names: &Option<Vec<String>>| {
-        for (i, slot) in slice.iter_mut().enumerate() {
-            let name = names.as_ref().and_then(|ns| ns.get(i)).filter(|n| !n.is_empty());
-            if !name.is_some_and(|n| edit(n, slot)) {
-                edit(&format!("target{i}"), slot);
-            }
-        }
-    };
-    for (e, names, is_holder) in targets {
-        if is_holder {
-            if let Some(mut mw) = world.get_mut::<bevy::mesh::morph::MorphWeights>(e) {
-                write(mw.weights_mut(), &names);
-            }
-        } else if let Some(mut mmw) = world.get_mut::<bevy::mesh::morph::MeshMorphWeights>(e)
-            && let bevy::mesh::morph::MeshMorphWeights::Value { weights: slice } = mmw.as_mut()
-        {
-            write(slice, &names);
-        }
+/// Sets the weights of a garment, which is not in the tree of its wearer.
+pub(super) fn apply_morph_weights(world: &mut World, entities: &[Entity], weights: &BTreeMap<String, f32>) {
+    for &e in entities {
+        let Some(first) = world.get::<MorphWeights>(e).map(|w| w.first_mesh().cloned()) else { continue };
+        let mesh = first.and_then(|m| world.get_resource::<Assets<Mesh>>()?.get(&m));
+        let names = mesh.and_then(|m| m.try_morph_target_names().ok().flatten()).map(<[String]>::to_vec).unwrap_or_default();
+        edit_weights(world.get_mut::<MorphWeights>(e).expect("seen above").weights_mut(), &names, set(weights));
     }
 }
 
@@ -662,6 +552,7 @@ mod tests {
         let placement: Placement = serde_json::from_value(serde_json::json!({"id": "a", "assetId": "A", "lookAt": {"target": [0, 1, 1]}})).unwrap();
         let retry = PendingGltf {
             handle: UntypedHandle::Uuid { type_id: std::any::TypeId::of::<WorldAsset>(), uuid: bevy::asset::uuid::Uuid::nil() },
+            path: String::new(),
             source_node: None,
             pose: BTreeMap::new(),
             root_offset: [0.0; 3],
@@ -670,7 +561,6 @@ mod tests {
             bind_reset: false,
             tags: vec![],
             clip: None,
-            rigged: true,
             assembly: Default::default(),
             morph_weights: BTreeMap::new(),
             face_clip: BTreeMap::new(),
@@ -748,27 +638,5 @@ mod tests {
         let other = Assets::<Image>::default().add(Image::default());
         let out = edit_material(hair(AlphaMode::Blend), None, Some(SlotValue::Texture(other.clone())));
         assert_eq!((out.base_color, out.base_color_texture), (Color::WHITE.with_alpha(0.5), Some(other)), "another texture keeps the opacity");
-    }
-
-    #[test]
-    fn morph_weights_apply_by_target_name_and_index_fallback() {
-        let mut world = World::new();
-        let mut meshes = Assets::<Mesh>::default();
-        let mut mesh = Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, RenderAssetUsages::default());
-        mesh.set_morph_target_names(vec!["body_fullness".into(), String::new(), "muscularity".into()]);
-        let handle = meshes.add(mesh);
-        world.insert_resource(meshes);
-
-        let holder = world.spawn(bevy::mesh::morph::MorphWeights::new(vec![0.0, 0.0, 0.2], Some(handle.clone())).unwrap()).id();
-        let direct = world.spawn((Mesh3d(handle), bevy::mesh::morph::MeshMorphWeights::Value { weights: vec![0.0, 0.0, 0.2] })).id();
-        let weights = BTreeMap::from([("body_fullness".into(), 0.75), ("target1".into(), 0.4), ("unused".into(), 1.0)]);
-
-        apply_morph_weights(&mut world, &[holder, direct], &weights);
-
-        assert_eq!(world.get::<bevy::mesh::morph::MorphWeights>(holder).unwrap().weights(), &[0.75, 0.4, 0.2]);
-        let bevy::mesh::morph::MeshMorphWeights::Value { weights: got } = world.get::<bevy::mesh::morph::MeshMorphWeights>(direct).unwrap() else {
-            panic!("expected direct weights");
-        };
-        assert_eq!(got.as_slice(), &[0.75, 0.4, 0.2]);
     }
 }

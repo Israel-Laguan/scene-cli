@@ -42,6 +42,7 @@ mod performance;
 mod rig;
 mod sheen;
 mod sprite;
+mod stage;
 mod tags;
 mod util;
 pub use util::evaluated_bounds;
@@ -203,15 +204,13 @@ impl Studio {
             .iter(world)
             .map(|(entity, placed)| (placed.id.clone(), world_matrix(world, entity).w_axis.truncate().to_array()))
             .collect();
-        let placed: Vec<_> = world.query::<(Entity, &Placed)>().iter(world).map(|(e, p)| (e, p.clone())).collect();
-        let mut stood: HashMap<_, _> = placed
-            .iter()
-            .map(|(e, p)| {
-                let at = performance::stands(world, *e, p);
-                (p.id.clone(), ((at.at.to_array(), at.turn.to_array()), performance::arms(world, *e, p)))
-            })
-            .collect();
-        let mut accuracy: HashMap<_, _> = world.query::<(&Placed, &tags::PoseAccuracy)>().iter(world).map(|(p, a)| (p.id.clone(), a.0.clone())).collect();
+        let mut stood: HashMap<_, _> = stage::with(world, |stage| {
+            let stands = stage.stands.iter().map(|(id, stand)| {
+                let at = performance::stands(stand);
+                (id.clone(), ((at.at.to_array(), at.turn.to_array()), performance::arms(stand), stand.accuracy.clone()))
+            });
+            stands.collect()
+        });
         let mut out = Vec::new();
         let lone = placements.len() == 1;
         for p in placements {
@@ -226,18 +225,18 @@ impl Studio {
                 }
             };
             let visible_px = all.get(&rgb).map_or(0, |t| t.0);
-            let contacts = self.world().query::<(&Placed, &rig::SolvedContacts)>().iter(self.world()).find(|(pl, _)| pl.id == p.id).map(|(_, sc)| sc.0.clone());
-            let pose_accuracy = accuracy.remove(&p.id);
-            let problems = self.world().query::<(&Placed, &grip::GripProblems)>().iter(self.world()).find(|(pl, _)| pl.id == p.id).map(|(_, g)| g.0.clone());
-            let (stands, arms) = stood.remove(&p.id).unzip();
+            let world = self.world();
+            let stand = world.query::<&stage::Stand>().iter(world).find(|s| s.placed.id == p.id);
+            let (contacts, grip_problems) = stand.map(|s| (s.contacts.clone(), s.problems.clone())).unwrap_or_default();
+            let (stands, arms, pose_accuracy) = stood.remove(&p.id).map_or((None, None, None), |(at, arms, accuracy)| (Some(at), arms, accuracy));
             out.push(PlacementObservation {
                 stands,
-                arms: arms.flatten(),
+                arms,
                 pose_accuracy,
                 world_position: world_positions.get(&p.id).copied(),
                 landmarks: landmarks.remove(&p.id),
                 contacts,
-                grip_problems: problems.unwrap_or_default(),
+                grip_problems,
                 id: p.id,
                 visible_px,
                 silhouette_px,
@@ -557,7 +556,7 @@ fn finish_picture(camera: &mut EntityWorldMut, finish: &ragatta_core::post::Fini
 
 /// Despawns everything a previous projection spawned.
 fn clear_projected(world: &mut World) {
-    world.remove_resource::<rig::RigPending>();
+    world.remove_resource::<stage::RigPending>();
     let old: Vec<Entity> = world.query_filtered::<Entity, With<Projected>>().iter(world).collect();
     for e in old {
         if let Ok(em) = world.get_entity_mut(e) {
@@ -592,9 +591,9 @@ fn spawn_content(
     let shown: Vec<bool> = all.iter().map(|p| p.visible && only.is_none_or(|id| id == p.id)).collect();
     let needed = rig_closure(&all, &shown);
     if all.iter().zip(&needed).any(|(p, n)| *n && effects::constrained(p)) {
-        world.insert_resource(rig::RigPending);
+        world.insert_resource(stage::RigPending);
     }
-    world.insert_resource(performance::Viewpoint(Vec3::from(state.active_camera.pos)));
+    world.insert_resource(stage::Viewpoint(Vec3::from(state.active_camera.pos)));
     for ((p, show), need) in all.iter().zip(&shown).zip(&needed) {
         if *need {
             Studio::spawn_placement(world, resident, state, p, pass, !show)?;
@@ -634,7 +633,7 @@ fn rig_closure(all: &[Placement], shown: &[bool]) -> Vec<bool> {
 pub fn project(world: &mut World, resident: &mut Resident, state: &AppState) -> Result<(), RuntimeError> {
     clear_projected(world);
     world.insert_resource(effects::Library(state.library.clone()));
-    world.remove_resource::<effects::RigSubset>();
+    world.remove_resource::<stage::RigSubset>();
     let Some(scene) = state.active_scene() else { return Ok(()) };
     world.insert_resource(GlobalAmbientLight { color: Color::WHITE, brightness: 400.0, ..default() });
     spawn_content(world, resident, state, scene, RenderPassMode::PbrLit, None)

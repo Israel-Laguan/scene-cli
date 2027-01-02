@@ -1,12 +1,11 @@
 //! Incremental live PBR projection. Resolve a burst against its final effective placements.
 use super::*;
 use ragatta_core::{AssetDef, SideEffect};
+use stage::RigSubset;
 use std::collections::HashSet;
 
 #[derive(Resource)]
 pub(super) struct Library(pub BTreeMap<String, AssetDef>);
-#[derive(Resource)]
-pub(super) struct RigSubset(pub HashSet<String>);
 
 fn links(p: &Placement) -> impl Iterator<Item = &str> {
     p.sockets.iter().map(|s| s.placement_id.as_str()).chain(p.score.as_ref().and_then(|s| s.prop.as_deref())).chain(
@@ -46,7 +45,7 @@ pub fn apply_effects(world: &mut World, resident: &mut Resident, state: &AppStat
             }
             SideEffect::SyncCamera if !camera => {
                 camera = true;
-                world.insert_resource(performance::Viewpoint(Vec3::from(state.active_camera.pos)));
+                world.insert_resource(stage::Viewpoint(Vec3::from(state.active_camera.pos)));
                 face_sprites(world, &state.active_camera);
                 for mut t in world.query_filtered::<&mut Transform, With<particles::Quad>>().iter_mut(world) {
                     let pos = t.translation;
@@ -104,8 +103,8 @@ pub fn apply_effects(world: &mut World, resident: &mut Resident, state: &AppStat
         world.entity_mut(e).despawn();
     }
     if all.iter().any(|p| changed.contains(&p.id) && constrained(p)) {
-        if !world.contains_resource::<rig::RigPending>() {
-            world.insert_resource(rig::RigPending);
+        if !world.contains_resource::<stage::RigPending>() {
+            world.insert_resource(stage::RigPending);
             world.insert_resource(RigSubset(changed.clone()));
         } else if let Some(mut pending) = world.get_resource_mut::<RigSubset>() {
             pending.0.extend(changed.iter().cloned());

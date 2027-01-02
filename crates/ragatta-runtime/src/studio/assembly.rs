@@ -9,6 +9,7 @@ use super::util::{SlotValue, descendants};
 use super::*;
 use bevy::mesh::morph::{MeshMorphWeights, MorphWeights};
 use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
+use ragatta_capture::tree::Model;
 use ragatta_core::AssetDef;
 use ragatta_core::assembly::{CharacterAssemblyDef, Component as Part, IBM_TOLERANCE};
 use std::collections::HashSet;
@@ -93,11 +94,11 @@ fn hide_region(world: &mut World, base: &[Entity], region: &str) {
 }
 
 /// A high-poly body has two pairs of hands in one place. Show the plain one unless a slot chooses.
-pub(super) fn pick_hands(world: &mut World, all: &[Entity], plan: &Plan) {
+pub(super) fn pick_hands(world: &mut World, all: &[Entity], model: &Model, plan: &Plan) {
     const HANDS: [&str; 2] = ["body_hands", "body_hands_fingers"];
     let has = |name: &str| all.iter().any(|&e| world.get::<Name>(e).is_some_and(|n| n.as_str() == name));
     let chosen = plan.show.iter().chain(&plan.hide).any(|n| HANDS.contains(&n.as_str()));
-    if !chosen && HANDS.into_iter().all(has) && super::tags::body(world, all).is_some() {
+    if !chosen && HANDS.into_iter().all(has) && super::tags::body(model).is_some() {
         hide_region(world, all, "hands_fingers");
     }
 }

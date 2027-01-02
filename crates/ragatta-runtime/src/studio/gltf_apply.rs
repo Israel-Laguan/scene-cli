@@ -1,5 +1,6 @@
 //! Applying node selection, pose and materials to glTF placements once their scene has spawned.
 
+use super::stage::Stand;
 use super::util::{SlotValue, accumulated_scale, add_variation, descendants, euler_deg, hex_color, resolve_bones, slot_values, tag_mesh};
 use super::*;
 use bevy::mesh::morph::MorphWeights;
@@ -311,6 +312,8 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
         }
         // A retry must not add the root offset twice to a root that survives the respawn.
         let retry = Box::new(PendingGltf { root_offset: if node == 0 { [0.0; 3] } else { pending.root_offset }, ..pending.clone() });
+        // A model that is loaded again keeps the size that its socket gave it: that is in its root already.
+        let size = world.get::<Stand>(root).and_then(|s| s.size);
         let PendingGltf {
             pose,
             root_offset,
@@ -330,15 +333,19 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
             ..
         } = pending;
         world.entity_mut(root).insert(Applied { retry, entities: all.clone() });
-        let mut tree = Tree::new(model, world.get::<Transform>(root).map_or(Place::IDENTITY, models::place));
+        let placed = world.get::<Placed>(root).expect("every projected model is a placement").clone();
+        let at = world.get::<Transform>(root).map_or(Place::IDENTITY, models::place);
+        let mut stand = Stand { size, ..Stand::new(placed, Tree::new(model.clone(), at)) };
         // Reset first: it puts every joint, which would undo the node placement and root offset below if one is a joint.
         if bind_reset {
-            tree.reset_to_bind();
-            models::write(world, &tree, &nodes);
+            stand.tree.reset_to_bind();
+            // The tags below are as large as the joints that they sit on.
+            models::write(world, &stand.tree, &nodes);
         }
         // Before any pose or clip lands: lookAt measures its head turn from the rest gaze.
-        super::rig::capture_rest_gaze(world, root);
-        super::performance::capture_rest(world, root, &all);
+        stand.gaze = super::rig::rest_gaze(&stand);
+        stand.rest = Some(stand.tree.places.iter().map(|p| p.rotation).collect());
+        let tree = &mut stand.tree;
 
         if source_node.is_some() {
             let parent = world.get::<ChildOf>(nodes[node]).map(|c| c.parent());
@@ -347,6 +354,8 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
             for s in siblings {
                 world.entity_mut(s).insert(Visibility::Hidden);
             }
+            let parent = model.nodes[node].parent.unwrap_or(0);
+            model.nodes[parent].children.iter().filter(|&&n| n != node).for_each(|&n| tree.hidden[n] = true);
             // The placement transform positions the model; keep its authored height/scale.
             let at = &mut tree.places[node].translation;
             (at.x, at.z) = (0.0, 0.0);
@@ -373,21 +382,22 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
             }
         }
         if let Some((pose, profile)) = &wanted {
-            world.entity_mut(root).insert(super::tags::measure_pose(&tree, pose, profile));
+            stand.accuracy = Some(super::tags::measure_pose(tree, pose, profile));
         }
         tree.turn(&pose);
         if !face_clip.is_empty() {
-            let names = super::performance::model_names(world, &all);
-            play_face(&mut tree, &names, &face_clip);
+            let names = super::performance::model_names(tree);
+            play_face(tree, &names, &face_clip);
         }
-        if let Err(e) = blend_face(&mut tree, &face) {
+        if let Err(e) = blend_face(tree, &face) {
             first_error.get_or_insert(e);
         }
         tree.edit_weights(set(&morph_weights));
-        models::write(world, &tree, &nodes);
+        models::write(world, tree, &nodes);
+        world.entity_mut(root).insert((stand, super::stage::Nodes(nodes)));
         restyle(world, &all, &colors, mask);
         super::assembly::toggle_nodes(world, &all, &assembly);
-        super::assembly::pick_hands(world, &all, &assembly);
+        super::assembly::pick_hands(world, &all, &model, &assembly);
         if !assembly.skins.is_empty() {
             all_done = false;
             super::assembly::spawn_garments(world, root, &assembly, &colors, mask, &morph_weights);
@@ -401,8 +411,9 @@ pub fn apply_ready_gltfs(world: &mut World) -> Result<bool, RuntimeError> {
         return Ok(false);
     }
     // T-057/T-062: once every pose and clip is in the joints, solve constraints and sockets (once per projection).
-    if all_done && world.remove_resource::<super::rig::RigPending>().is_some() {
-        super::performance::play(world)?;
+    if all_done && world.remove_resource::<super::stage::RigPending>().is_some() {
+        let subset = world.remove_resource::<super::stage::RigSubset>().map(|s| s.0);
+        super::stage::with(world, |stage| super::performance::play(stage, subset))?;
     }
     Ok(all_done)
 }
@@ -425,11 +436,11 @@ fn restart_replaced(world: &mut World) -> bool {
         unsolved.extend(world.get::<Placed>(root).filter(|p| effects::constrained(&p.placement)).map(|p| p.id.clone()));
     }
     if !unsolved.is_empty() {
-        if !world.contains_resource::<rig::RigPending>() {
+        if !world.contains_resource::<stage::RigPending>() {
             // The rig pass was over: solve these placements again, and no other.
-            world.insert_resource(rig::RigPending);
-            world.insert_resource(effects::RigSubset(unsolved));
-        } else if let Some(mut pending) = world.get_resource_mut::<effects::RigSubset>() {
+            world.insert_resource(stage::RigPending);
+            world.insert_resource(stage::RigSubset(unsolved));
+        } else if let Some(mut pending) = world.get_resource_mut::<stage::RigSubset>() {
             pending.0.extend(unsolved);
         }
     }
@@ -585,17 +596,17 @@ mod tests {
             world.spawn((Applied { retry: Box::new(retry.clone()), entities: vec![gone] }, placed.clone()));
             assert!(restart_replaced(world) && !restart_replaced(world));
         };
-        let subset = |world: &World| world.get_resource::<effects::RigSubset>().map(|s| s.0.iter().cloned().collect::<std::collections::BTreeSet<_>>());
+        let subset = |world: &World| world.get_resource::<stage::RigSubset>().map(|s| s.0.iter().cloned().collect::<std::collections::BTreeSet<_>>());
         // Another placement waits already.
-        world.insert_resource(rig::RigPending);
-        world.insert_resource(effects::RigSubset(["b".to_string()].into()));
+        world.insert_resource(stage::RigPending);
+        world.insert_resource(stage::RigSubset(["b".to_string()].into()));
         lose(&mut world);
         assert_eq!(subset(&world), Some(["a", "b"].map(String::from).into()));
         // A pass for everything has no list, and needs none.
-        world.remove_resource::<effects::RigSubset>();
+        world.remove_resource::<stage::RigSubset>();
         lose(&mut world);
         assert_eq!(subset(&world), None);
-        world.remove_resource::<rig::RigPending>();
+        world.remove_resource::<stage::RigPending>();
         lose(&mut world);
         assert_eq!(subset(&world), Some(["a".to_string()].into()));
     }

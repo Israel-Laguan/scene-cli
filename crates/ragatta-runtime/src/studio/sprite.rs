@@ -134,9 +134,9 @@ fn matte_of(world: &mut World, texture: &Handle<Image>, file: &std::path::Path) 
 /// calls this each frame, so sprites follow the orbit view between projections; a capture is already built facing its camera.
 pub fn face(world: &mut World, cam: &CameraDef) {
     let q = camera_rotation(cam);
-    for (mut t, mut b, placed, size) in world.query::<(&mut Transform, &mut Billboard, &Placed, Option<&super::rig::SocketSize>)>().iter_mut(world) {
+    for (mut t, mut b, placed, stand) in world.query::<(&mut Transform, &mut Billboard, &Placed, Option<&super::stage::Stand>)>().iter_mut(world) {
         if b.0 != q {
-            let pivot = placed.pivot * size.map_or(Vec3::ONE, |s| s.0);
+            let pivot = placed.pivot * stand.map_or(Vec3::ONE, |s| s.socket_size());
             t.translation += b.0 * pivot - q * pivot;
             (t.rotation, b.0) = (q, q);
         }
@@ -173,7 +173,7 @@ mod tests {
         let mut world = World::new();
         let q0 = camera_rotation(&cam([0.0, 1.0, 4.0], 0.0));
         let anchor = Vec3::new(0.0, 1.0, 0.0);
-        let e = world.spawn((Transform::from_translation(anchor - q0 * placed.pivot).with_rotation(q0), Billboard(q0), placed)).id();
+        let e = world.spawn((Transform::from_translation(anchor - q0 * placed.pivot).with_rotation(q0), Billboard(q0), placed.clone())).id();
         let turned = cam([3.0, 2.0, 1.0], 25.0);
         face(&mut world, &turned);
         let t = *world.get::<Transform>(e).unwrap();
@@ -182,7 +182,8 @@ mod tests {
         // A socket of the model can make it smaller, and its pivot with it.
         let small = Vec3::splat(0.5);
         let pivot = small * Vec3::new(0.0, -0.3, 0.0);
-        world.entity_mut(e).insert((Transform::from_translation(anchor - q0 * pivot).with_rotation(q0), Billboard(q0), super::super::rig::SocketSize(small)));
+        let stand = super::super::stage::Stand { size: Some(small), ..super::super::stage::Stand::bare(placed) };
+        world.entity_mut(e).insert((Transform::from_translation(anchor - q0 * pivot).with_rotation(q0), Billboard(q0), stand));
         face(&mut world, &turned);
         let t = *world.get::<Transform>(e).unwrap();
         assert!((t.translation + t.rotation * pivot - anchor).length() < 1e-5, "so does the pivot of a smaller one");

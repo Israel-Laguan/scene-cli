@@ -1,4 +1,4 @@
-//! The nodes of a model and how they stand: names, places, skins, face weights and clips, read from glTF without a renderer.
+//! The nodes of a model and how they stand: names, places, skins, surfaces, face weights and clips, read from glTF without a renderer.
 //! A [`Model`] is what the file says. A [`Tree`] is one placement of it, which a clip or the bind pose moves.
 
 use crate::canonical::{keys_at, load_gltf_with_buffers};
@@ -41,13 +41,29 @@ pub struct Node {
     pub weights: Vec<f32>,
     /// What the face shapes behind `weights` are called. Shorter, or with empty names, where the file does not say.
     pub shapes: Vec<String>,
+    /// What the file says about the node, as JSON.
+    pub extras: Option<String>,
     skin: Option<usize>,
+    mesh: Option<usize>,
 }
 
 #[derive(Debug)]
 struct Skin {
-    /// Each joint with its inverse bind matrix.
-    joints: Vec<(usize, Mat4)>,
+    /// Each joint with its inverse bind matrix. None for one that is not in the scene.
+    joints: Vec<Option<(usize, Mat4)>>,
+}
+
+/// One part of a mesh that joints or face shapes move.
+#[derive(Debug, Default)]
+pub struct Surface {
+    pub points: Vec<Vec3>,
+    /// Up to four joints of the skin for each point, and how much each of them moves it. Empty without a skin.
+    pub joints: Vec<[u16; 4]>,
+    pub shares: Vec<[f32; 4]>,
+    /// Three for each triangle.
+    pub corners: Vec<usize>,
+    /// Where each face shape moves the points, one shape after the other.
+    pub moves: Vec<Vec3>,
 }
 
 #[derive(Debug)]
@@ -84,16 +100,30 @@ struct Track {
 #[derive(Debug)]
 pub struct Model {
     pub nodes: Vec<Node>,
+    /// What the file says about the scene, as JSON.
+    pub extras: Option<String>,
     skins: Vec<Skin>,
+    /// By the index of the mesh in the file. Empty for a mesh that stays as it is.
+    meshes: Vec<Vec<Surface>>,
     clips: Result<Vec<Clip>, String>,
 }
 
 impl Model {
+    /// A model without surfaces or clips: each node with its name, its parent and its place. The root is node 0, and not in the list.
+    pub fn of_nodes(nodes: impl IntoIterator<Item = (String, usize, Place)>) -> Self {
+        let mut all = vec![Node::root()];
+        for (name, parent, rest) in nodes {
+            let i = all.len();
+            all[parent].children.insert(0, i);
+            all.push(Node { name, parent: Some(parent), rest, ..Node::root() });
+        }
+        Self { nodes: all, extras: None, skins: vec![], meshes: vec![], clips: Ok(vec![]) }
+    }
+
     pub fn read(path: &Path) -> Result<Self, String> {
         let (doc, buffers) = load_gltf_with_buffers(path)?;
         let scene = doc.scenes().next().ok_or_else(|| format!("{} has no scene", path.display()))?;
-        let root = Node { name: String::new(), parent: None, children: vec![], rest: Place::IDENTITY, weights: vec![], shapes: vec![], skin: None };
-        let mut nodes = vec![root];
+        let mut nodes = vec![Node::root()];
         let mut of_file = vec![None; doc.nodes().len()];
         let mut open: Vec<_> = scene.nodes().map(|n| (n, 0)).collect();
         while let Some((node, parent)) = open.pop() {
@@ -111,9 +141,16 @@ impl Model {
                 .read_inverse_bind_matrices()
                 .map(|all| all.map(|m| Mat4::from_cols_array_2d(&m)).collect());
             let bind = |i: usize| binds.as_ref().map_or(Some(Mat4::IDENTITY), |all| all.get(i).copied());
-            Skin { joints: skin.joints().enumerate().filter_map(|(i, j)| Some((of_file[j.index()]?, bind(i)?))).collect() }
+            Skin { joints: skin.joints().enumerate().map(|(i, j)| Some((of_file[j.index()]?, bind(i)?))).collect() }
         });
         let skins = skins.collect();
+        let skinned: HashSet<usize> = nodes.iter().filter(|n| n.skin.is_some()).filter_map(|n| n.mesh).collect();
+        let used: HashSet<usize> = nodes.iter().filter_map(|n| n.mesh).collect();
+        let mesh = |mesh: gltf::Mesh| {
+            let parts = mesh.primitives().filter(|p| used.contains(&mesh.index()) && (skinned.contains(&mesh.index()) || p.morph_targets().len() > 0));
+            parts.filter_map(|p| read_surface(&p, &buffers)).collect()
+        };
+        let meshes = doc.meshes().map(mesh).collect();
         // A model whose clips share a name can stand still, but not play.
         let clips = animation_names(&doc).map_err(|e| e.to_string()).map(|names| {
             let clip = |(animation, name): (gltf::Animation, String)| {
@@ -127,7 +164,32 @@ impl Model {
             };
             doc.animations().zip(names).map(clip).collect()
         });
-        Ok(Self { nodes, skins, clips })
+        let extras = scene.extras().as_ref().map(|e| e.get().to_owned());
+        Ok(Self { nodes, extras, skins, meshes, clips })
+    }
+
+    /// The node and everything above it, up to the root.
+    pub fn above(&self, node: usize) -> impl Iterator<Item = usize> {
+        std::iter::successors(Some(node), |&n| self.nodes[n].parent)
+    }
+
+    /// Every surface that joints or face shapes move, with its node. The last one comes first, and those of a node come after
+    /// those below it: whoever adds up their points gets the same sum each time.
+    pub fn surfaces(&self) -> Vec<(usize, &Surface)> {
+        let mut out = vec![];
+        self.surfaces_of(0, &mut out);
+        out
+    }
+
+    fn surfaces_of<'a>(&'a self, node: usize, out: &mut Vec<(usize, &'a Surface)>) {
+        self.nodes[node].children.iter().rev().for_each(|&c| self.surfaces_of(c, out));
+        let own = self.nodes[node].mesh.and_then(|m| self.meshes.get(m));
+        out.extend(own.into_iter().flatten().rev().map(|s| (node, s)));
+    }
+
+    /// The joints that move the surfaces of a node, each with its inverse bind matrix, by the numbers in [`Surface::joints`].
+    pub fn skin(&self, node: usize) -> &[Option<(usize, Mat4)>] {
+        self.nodes[node].skin.and_then(|s| self.skins.get(s)).map_or(&[], |s| &s.joints)
     }
 
     /// The node that a name means.
@@ -143,6 +205,36 @@ impl Model {
             format!("clip `{name}` is not an animation of the model (it has: {})", names.join(", "))
         })
     }
+}
+
+impl Node {
+    fn root() -> Self {
+        let rest = Place::IDENTITY;
+        Self { name: String::new(), parent: None, children: vec![], rest, weights: vec![], shapes: vec![], extras: None, skin: None, mesh: None }
+    }
+}
+
+/// None for a surface without points.
+fn read_surface(primitive: &gltf::Primitive, buffers: &[Vec<u8>]) -> Option<Surface> {
+    let reader = primitive.reader(|b| buffers.get(b.index()).map(Vec::as_slice));
+    let points: Vec<Vec3> = reader.read_positions()?.map(Vec3::from).collect();
+    let moves = reader.read_morph_targets().flat_map(|(moves, ..)| {
+        let mut moves: Vec<_> = moves.into_iter().flatten().map(Vec3::from).collect();
+        moves.resize(points.len(), Vec3::ZERO);
+        moves
+    });
+    let mut surface = Surface {
+        moves: moves.collect(),
+        joints: reader.read_joints(0).map(|j| j.into_u16().collect()).unwrap_or_default(),
+        shares: reader.read_weights(0).map(|w| w.into_f32().collect()).unwrap_or_default(),
+        corners: reader.read_indices().map(|i| i.into_u32().map(|i| i as usize).collect()).unwrap_or_default(),
+        points,
+    };
+    // A part cannot be moved by joints that it names for some of its points only.
+    if surface.joints.len() != surface.points.len() || surface.shares.len() != surface.points.len() {
+        (surface.joints, surface.shares) = (vec![], vec![]);
+    }
+    Some(surface)
 }
 
 fn read_node(node: &gltf::Node, parent: usize) -> Node {
@@ -167,7 +259,9 @@ fn read_node(node: &gltf::Node, parent: usize) -> Node {
         rest,
         weights,
         shapes,
+        extras: node.extras().as_ref().map(|e| e.get().to_owned()),
         skin: node.mesh().and(node.skin()).map(|s| s.index()),
+        mesh: node.mesh().map(|m| m.index()),
     }
 }
 
@@ -228,6 +322,8 @@ pub struct Tree {
     /// By the index of the node in the model.
     pub places: Vec<Place>,
     pub weights: Vec<Vec<f32>>,
+    /// Which nodes are not drawn, and with them all below.
+    pub hidden: Vec<bool>,
 }
 
 impl Tree {
@@ -236,7 +332,18 @@ impl Tree {
         let mut places: Vec<_> = model.nodes.iter().map(|n| n.rest).collect();
         places[0] = root;
         let weights = model.nodes.iter().map(|n| n.weights.clone()).collect();
-        Self { model, places, weights }
+        let hidden = vec![false; places.len()];
+        Self { model, places, weights, hidden }
+    }
+
+    /// The place of the parent of a node in the scene.
+    pub fn world_above(&self, node: usize) -> Mat4 {
+        self.above(node, &[])
+    }
+
+    /// Whether neither a node nor one above it is hidden. The root does not count.
+    pub fn drawn(&self, node: usize) -> bool {
+        self.model.above(node).filter(|&n| n > 0).all(|n| !self.hidden[n])
     }
 
     /// The place of a node in the scene.
@@ -267,10 +374,10 @@ impl Tree {
         let model = self.model.clone();
         let mut known = vec![None; self.places.len()];
         for skin in model.nodes.iter().filter_map(|n| model.skins.get(n.skin?)) {
-            let joints: HashSet<usize> = skin.joints.iter().map(|j| j.0).collect();
+            let joints: HashSet<usize> = skin.joints.iter().flatten().map(|j| j.0).collect();
             // A plain node may be between joints, so every ancestor counts.
-            let top = |joint: usize| std::iter::successors(Some(joint), |&n| model.nodes[n].parent).filter(|n| joints.contains(n)).last().unwrap_or(joint);
-            let bound: Vec<_> = skin.joints.iter().map(|&(joint, bind)| (joint, self.above(top(joint), &known) * bind.inverse())).collect();
+            let top = |joint: usize| model.above(joint).filter(|n| joints.contains(n)).last().unwrap_or(joint);
+            let bound: Vec<_> = skin.joints.iter().flatten().map(|&(joint, bind)| (joint, self.above(top(joint), &known) * bind.inverse())).collect();
             for (joint, at) in bound {
                 known[joint] = Some(at);
             }
@@ -349,11 +456,11 @@ mod tests {
 
     /// Nodes with their parents and places. One skin of a mesh on the last node puts each joint at a height in its frame.
     fn bound(nodes: &[(usize, Place)], skin: &[(usize, f32)]) -> Tree {
-        let node = |parent, rest| Node { name: String::new(), parent, children: vec![], rest, weights: vec![], shapes: vec![], skin: None };
+        let node = |parent, rest| Node { parent, rest, ..Node::root() };
         let mut nodes: Vec<_> = std::iter::once(node(None, Place::IDENTITY)).chain(nodes.iter().map(|&(p, at)| node(Some(p), at))).collect();
         nodes.push(Node { skin: Some(0), ..node(Some(0), at(5., 0.)) });
-        let skins = vec![Skin { joints: skin.iter().map(|&(joint, y)| (joint, up(y).inverse())).collect() }];
-        let mut tree = Tree::new(Arc::new(Model { nodes, skins, clips: Ok(vec![]) }), at(0., 9.));
+        let skins = vec![Skin { joints: skin.iter().map(|&(joint, y)| Some((joint, up(y).inverse()))).collect() }];
+        let mut tree = Tree::new(Arc::new(Model { nodes, skins, ..Model::of_nodes([]) }), at(0., 9.));
         tree.reset_to_bind();
         tree
     }
@@ -468,6 +575,25 @@ mod tests {
         assert_eq!(length(json!({"animations": [clip(json!([holds]), &[1])]})), (3., 0., 1), "one key");
         let elsewhere = json!({"scenes": [{"nodes": [2]}, {"nodes": [0]}], "nodes": [{"children": [1]}, {}, {}], "animations": [clip(json!([moves]), &[1])]});
         assert_eq!(length(elsewhere), (3., 3., 0), "a track of another scene");
+    }
+
+    #[test]
+    fn surfaces_are_read_where_joints_or_shapes_move_them() {
+        // Node 1 has the face of the model, and node 2 a mesh that nothing moves.
+        let still = json!({"primitives": [{"attributes": {"POSITION": 5}}]});
+        let face = json!({"primitives": [{"attributes": {"POSITION": 5}, "targets": [{"POSITION": 5}, {"POSITION": 5}]}, {"attributes": {"POSITION": 5}}]});
+        let nodes = |skin: serde_json::Value| json!([{"children": [1, 2]}, {"mesh": 0}, {"mesh": 1, "skin": skin}, {}]);
+        let found = model(json!({"meshes": [face, still], "nodes": nodes(json!(null))})).unwrap();
+        let [(node, surface)] = found.surfaces()[..] else { panic!("{:?}", found.surfaces()) };
+        assert_eq!((found.nodes[node].weights.len(), surface.points.len()), (2, 3));
+        assert_eq!(surface.moves, [&surface.points[..], &surface.points[..]].concat(), "one shape after the other");
+        assert!(found.skin(node).is_empty());
+        // Node 3 is not in the scene. The joint after it keeps its number.
+        let found = model(json!({"meshes": [face, still], "nodes": nodes(json!(0)), "skins": [{"joints": [3, 0]}]})).unwrap();
+        let of: Vec<_> = found.surfaces().iter().map(|(node, _)| *node).collect();
+        let skinned = found.nodes[1].children[1];
+        assert_eq!(of, [skinned, found.nodes[1].children[0]], "the last node first");
+        assert_eq!(found.skin(skinned), [None, Some((1, Mat4::IDENTITY))]);
     }
 
     #[test]

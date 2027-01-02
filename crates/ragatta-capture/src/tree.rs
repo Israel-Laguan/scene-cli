@@ -43,8 +43,19 @@ pub struct Node {
     pub shapes: Vec<String>,
     /// What the file says about the node, as JSON.
     pub extras: Option<String>,
+    /// The material of each part of its mesh, in the order of the file.
+    pub parts: Vec<Material>,
     skin: Option<usize>,
     mesh: Option<usize>,
+}
+
+/// What decides how a material can be changed. The rest of it is in the file.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Material {
+    pub name: Option<String>,
+    pub alpha: f32,
+    /// Neither a cutout nor blended.
+    pub opaque: bool,
 }
 
 #[derive(Debug)]
@@ -176,15 +187,19 @@ impl Model {
     /// Every surface that joints or face shapes move, with its node. The last one comes first, and those of a node come after
     /// those below it: whoever adds up their points gets the same sum each time.
     pub fn surfaces(&self) -> Vec<(usize, &Surface)> {
-        let mut out = vec![];
-        self.surfaces_of(0, &mut out);
-        out
+        let own = |node: usize| self.nodes[node].mesh.and_then(|m| self.meshes.get(m)).into_iter().flatten().rev().map(move |s| (node, s));
+        self.from_below().into_iter().flat_map(own).collect()
     }
 
-    fn surfaces_of<'a>(&'a self, node: usize, out: &mut Vec<(usize, &'a Surface)>) {
-        self.nodes[node].children.iter().rev().for_each(|&c| self.surfaces_of(c, out));
-        let own = self.nodes[node].mesh.and_then(|m| self.meshes.get(m));
-        out.extend(own.into_iter().flatten().rev().map(|s| (node, s)));
+    /// Every node after those below it, and the last child first.
+    pub fn from_below(&self) -> Vec<usize> {
+        fn add(model: &Model, node: usize, out: &mut Vec<usize>) {
+            model.nodes[node].children.iter().rev().for_each(|&c| add(model, c, out));
+            out.push(node);
+        }
+        let mut out = vec![];
+        add(self, 0, &mut out);
+        out
     }
 
     /// The joints that move the surfaces of a node, each with its inverse bind matrix, by the numbers in [`Surface::joints`].
@@ -210,7 +225,7 @@ impl Model {
 impl Node {
     fn root() -> Self {
         let rest = Place::IDENTITY;
-        Self { name: String::new(), parent: None, children: vec![], rest, weights: vec![], shapes: vec![], extras: None, skin: None, mesh: None }
+        Self { name: String::new(), parent: None, children: vec![], rest, weights: vec![], shapes: vec![], extras: None, parts: vec![], skin: None, mesh: None }
     }
 }
 
@@ -252,6 +267,11 @@ fn read_node(node: &gltf::Node, parent: usize) -> Node {
         let extras = mesh.extras().as_ref().and_then(|e| serde_json::from_str::<serde_json::Value>(e.get()).ok());
         shapes = extras.and_then(|e| serde_json::from_value(e.get("targetNames")?.clone()).ok()).unwrap_or_default();
     }
+    let material = |m: gltf::Material| Material {
+        name: m.name().map(str::to_owned),
+        alpha: m.pbr_metallic_roughness().base_color_factor()[3],
+        opaque: m.alpha_mode() == gltf::material::AlphaMode::Opaque,
+    };
     Node {
         name: node.name().map_or_else(|| format!("GltfNode{}", node.index()), str::to_owned),
         parent: Some(parent),
@@ -260,6 +280,7 @@ fn read_node(node: &gltf::Node, parent: usize) -> Node {
         weights,
         shapes,
         extras: node.extras().as_ref().map(|e| e.get().to_owned()),
+        parts: node.mesh().into_iter().flat_map(|m| m.primitives().map(|p| material(p.material())).collect::<Vec<_>>()).collect(),
         skin: node.mesh().and(node.skin()).map(|s| s.index()),
         mesh: node.mesh().map(|m| m.index()),
     }
@@ -324,6 +345,14 @@ pub struct Tree {
     pub weights: Vec<Vec<f32>>,
     /// Which nodes are not drawn, and with them all below.
     pub hidden: Vec<bool>,
+}
+
+/// Of the same model, and standing the same way.
+impl PartialEq for Tree {
+    fn eq(&self, other: &Self) -> bool {
+        let same = Arc::ptr_eq(&self.model, &other.model) || self.model.nodes.len() == 1 && other.model.nodes.len() == 1;
+        same && self.places == other.places && self.weights == other.weights && self.hidden == other.hidden
+    }
 }
 
 impl Tree {

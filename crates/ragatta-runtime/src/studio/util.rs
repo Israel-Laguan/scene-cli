@@ -1,5 +1,6 @@
 //! Pure helpers for `Studio`: colours, rotations, hierarchy walks and material-slot values.
 
+use super::list::Rgba;
 use crate::RuntimeError;
 use bevy::asset::{LoadState, RenderAssetUsages};
 use ragatta_capture::frame::mask_rgb;
@@ -12,8 +13,9 @@ use std::collections::{BTreeMap, HashMap};
 /// What a material slot is set to: a `#hex` colour, or a texture file used as base colour.
 #[derive(Clone)]
 pub(super) enum SlotValue {
-    Color(Color),
-    Texture(Handle<Image>),
+    Color(Rgba),
+    /// The file, as [`texture_asset_path`] has it.
+    Texture(String),
     /// None takes away what the asset says.
     Sheen(Option<ragatta_core::post::Sheen>),
 }
@@ -51,16 +53,19 @@ pub(super) fn load_texture(server: &AssetServer, resident: &mut super::Resident,
 
 /// The capture camera's orientation, roll included.
 pub(super) fn camera_rotation(cam: &CameraDef) -> Quat {
-    let mut tf = Transform::from_translation(Vec3::from(cam.pos)).looking_at(Vec3::from(cam.target), Vec3::Y);
-    tf.rotate_local_z(-cam.roll_deg.to_radians());
-    tf.rotation
+    looking(Vec3::from(cam.target) - Vec3::from(cam.pos)) * Quat::from_rotation_z(-cam.roll_deg.to_radians())
+}
+
+/// Turns -Z along `way`, with +Y as far up as that allows. To the last bit what Bevy's `Transform::look_to` does.
+pub(super) fn looking(way: Vec3) -> Quat {
+    let length = way.length();
+    let back = -(if length.is_finite() && length > 0. { way / length } else { Vec3::NEG_Z });
+    let right = Vec3::Y.cross(back).try_normalize().unwrap_or_else(|| Vec3::Y.any_orthonormal_vector());
+    Quat::from_mat3(&Mat3::from_cols(right, back.cross(right), back))
 }
 
 /// Parses slot -> value strings; later entries win. A `#` value must be a valid colour, anything else is a texture file.
-pub(super) fn slot_values<'a>(
-    slots: impl Iterator<Item = (&'a String, &'a String)>,
-    mut texture: impl FnMut(&str) -> Handle<Image>,
-) -> Result<BTreeMap<String, SlotValue>, RuntimeError> {
+pub(super) fn slot_values<'a>(slots: impl Iterator<Item = (&'a String, &'a String)>) -> Result<BTreeMap<String, SlotValue>, RuntimeError> {
     slots
         .map(|(slot, v)| {
             let value = if ragatta_core::post::sheen_slot(slot).is_some() {
@@ -68,7 +73,7 @@ pub(super) fn slot_values<'a>(
             } else if v.starts_with('#') {
                 SlotValue::Color(hex_color(v).ok_or_else(|| RuntimeError::Asset(format!("material slot `{slot}`: invalid colour `{v}`")))?)
             } else {
-                SlotValue::Texture(texture(&texture_asset_path(v)))
+                SlotValue::Texture(texture_asset_path(v))
             };
             Ok((slot.clone(), value))
         })
@@ -77,7 +82,7 @@ pub(super) fn slot_values<'a>(
 
 /// T-054: a `builtin:box` is coloured by its `color` slot (the placement's `materialOverrides`, else the asset's `materialSlots`).
 /// `None`: the default furniture beige. Only a `#` colour makes sense on a flat box.
-pub(super) fn box_color(asset: &AssetDef, p: &Placement) -> Result<Option<Color>, RuntimeError> {
+pub(super) fn box_color(asset: &AssetDef, p: &Placement) -> Result<Option<Rgba>, RuntimeError> {
     let Some(v) = p.material_overrides.get("color").or_else(|| asset.material_slots.get("color")) else { return Ok(None) };
     Some(v)
         .filter(|v| v.starts_with('#'))
@@ -86,8 +91,8 @@ pub(super) fn box_color(asset: &AssetDef, p: &Placement) -> Result<Option<Color>
         .ok_or_else(|| RuntimeError::Asset(format!("builtin:box slot `color` must be a #RRGGBB colour, got `{v}`")))
 }
 
-pub(super) fn hex_color(s: &str) -> Option<Color> {
-    Srgba::hex(s.trim_start_matches('#')).ok().map(Color::Srgba)
+pub(super) fn hex_color(s: &str) -> Option<Rgba> {
+    Some(ragatta_core::rgba(&format!("#{}", s.trim_start_matches('#')))?.map(|v| f32::from(v) / 255.))
 }
 
 /// The first two ids whose mask colours are equal: their pixel counts would merge.
@@ -179,11 +184,6 @@ pub fn evaluated_bounds(world: &World, root: Entity, head: Option<Entity>) -> Op
     low.cmple(high).all().then(|| (ragatta_core::Bounds3 { min: low.to_array(), max: high.to_array() }, top.map(|p| p.to_array())))
 }
 
-pub(super) fn mask_color(id: &str) -> Color {
-    let [r, g, b] = mask_rgb(id);
-    Color::srgb_u8(r, g, b)
-}
-
 /// Renames pose joints (and applies per-axis signs) through the asset's bone map; names without an entry are used as written.
 pub(super) fn resolve_bones(pose: &BTreeMap<String, Vec3Arr>, map: &BTreeMap<String, BoneTarget>) -> BTreeMap<String, Vec3Arr> {
     pose.iter().map(|(bone, rot)| resolve_bone(bone, *rot, map)).collect()
@@ -210,26 +210,6 @@ pub(super) fn euler_deg(r: Vec3Arr) -> Quat {
     Quat::from_euler(EulerRot::XYZ, r[0].to_radians(), r[1].to_radians(), r[2].to_radians())
 }
 
-/// The product of the local scales from `e` up to the root: what the entity's own local scale is multiplied by in the world.
-pub(super) fn accumulated_scale(world: &World, e: Entity) -> Vec3 {
-    let mut scale = Vec3::ONE;
-    let mut cur = Some(e);
-    while let Some(c) = cur {
-        scale *= world.get::<Transform>(c).map_or(Vec3::ONE, |t| t.scale);
-        cur = world.get::<ChildOf>(c).map(|p| p.parent());
-    }
-    scale
-}
-
-/// A bone tag's marker mesh: a unit-sized primitive, sized by the tag's scale.
-pub(super) fn tag_mesh(shape: &str) -> Option<Mesh> {
-    match shape {
-        "sphere" => Some(Sphere::new(0.5).into()),
-        "cube" | "box" => Some(Cuboid::new(1.0, 1.0, 1.0).into()),
-        _ => None,
-    }
-}
-
 pub(super) fn descendants(world: &World, root: Entity) -> Vec<Entity> {
     let mut out = Vec::new();
     let mut stack = vec![root];
@@ -254,15 +234,9 @@ mod tests {
     fn colours_and_textures_are_told_apart_and_later_wins() {
         let base = map(&[("Skin", "#D9B8A0"), ("Hair", "#000000")]);
         let over = map(&[("Skin", "/tmp/skin.png")]);
-        let mut loaded = vec![];
-        let v = slot_values(base.iter().chain(over.iter()), |p| {
-            loaded.push(p.to_string());
-            Handle::default()
-        })
-        .unwrap();
+        let v = slot_values(base.iter().chain(over.iter())).unwrap();
         assert!(matches!(v["Hair"], SlotValue::Color(_)));
-        assert!(matches!(v["Skin"], SlotValue::Texture(_)));
-        assert_eq!(loaded, ["tmp/skin.png"]);
+        assert!(matches!(&v["Skin"], SlotValue::Texture(file) if file == "tmp/skin.png"));
     }
 
     #[test]
@@ -274,13 +248,11 @@ mod tests {
     }
 
     #[test]
-    fn accumulated_scale_is_the_product_up_to_the_root() {
-        let mut w = World::new();
-        let root = w.spawn(Transform::from_scale(Vec3::new(2.0, 1.0, -1.0))).id();
-        let mid = w.spawn((Transform::from_scale(Vec3::splat(0.5)), ChildOf(root))).id();
-        let leaf = w.spawn((Transform::from_scale(Vec3::new(1.0, 4.0, 1.0)), ChildOf(mid))).id();
-        assert_eq!(accumulated_scale(&w, leaf), Vec3::new(1.0, 2.0, -0.5));
-        assert_eq!(accumulated_scale(&w, root), Vec3::new(2.0, 1.0, -1.0));
+    fn looking_is_what_bevy_does() {
+        let ways = [[0., 0., -1.], [0.3, -0.2, 5.], [-7.1, 0.013, 2.9], [0., 1., 0.], [0., -3., 0.], [1e-3, 9., 1e-3], [0.; 3]];
+        for way in ways.map(Vec3::from) {
+            assert_eq!(looking(way), Transform::IDENTITY.looking_to(way, Vec3::Y).rotation, "{way}");
+        }
     }
 
     #[test]
@@ -299,7 +271,7 @@ mod tests {
     #[test]
     fn invalid_colour_is_an_error_not_ignored() {
         let bad = map(&[("Skin", "#nothex")]);
-        assert!(slot_values(bad.iter(), |_| Handle::default()).is_err());
+        assert!(slot_values(bad.iter()).is_err());
     }
 
     #[test]

@@ -85,7 +85,7 @@ fn rebound_garment_follows_live_base_joint_transforms() {
 
     rebind_skinned_mesh(&mut world, &base_map, &ibm_map, garment_mesh, 1e-4).expect("rebind succeeds");
 
-    // Rotate base spine joint as `gltf_apply.rs` does.
+    // Rotate base spine joint as `dress.rs` does.
     let rot = Quat::from_rotation_x(0.5);
     world.get_mut::<Transform>(base_joints[1]).unwrap().rotation = rot;
 

@@ -125,19 +125,16 @@ impl<'a> Skin<'a> {
     }
 }
 
-/// Plays the scores of the placements in `subset`, or of all, and solves the rig. Called once per projection, when each pose is in
-/// its joints.
-pub(super) fn play(stage: &mut Stage, subset: Option<HashSet<String>>) -> Result<(), RuntimeError> {
+/// Plays the scores and solves the rig. Called once per picture, when each pose is in its joints.
+pub(super) fn play(stage: &mut Stage) -> Result<(), RuntimeError> {
     let mut actors = vec![];
     for (id, stand) in &stage.stands {
-        if subset.as_ref().is_none_or(|s| s.contains(id))
-            && let Some(actor) = Actor::new(stand)?
-        {
+        if let Some(actor) = Actor::new(stand)? {
             actors.push(Actor { seat: super::rig::seat(stage, id), ..actor });
         }
     }
     actors.iter().for_each(|a| hands(stage, a));
-    super::rig::apply(stage, subset.as_ref())?;
+    super::rig::apply(stage)?;
     for a in &actors {
         act(stage, a);
     }
@@ -149,9 +146,8 @@ pub(super) fn play(stage: &mut Stage, subset: Option<HashSet<String>>) -> Result
     // Mouths, heads and replaced models carry what hangs on them, and an eye can look at that.
     let kept: HashMap<_, _> = actors.iter().filter(|a| a.score.turns_eyes()).map(|a| (a.id.clone(), a.eye_nodes(&stage[&a.id]))).collect();
     let turned: HashSet<String> = actors.iter().map(|a| a.id.clone()).collect();
-    let moved: HashSet<String> = subset.into_iter().flatten().chain(turned.iter().cloned()).collect();
-    if !moved.is_empty() {
-        super::rig::follow(stage, moved, turned, &kept)?;
+    if !turned.is_empty() {
+        super::rig::follow(stage, turned.clone(), turned, &kept)?;
     }
     for (a, _) in &turns {
         eyes(stage, a);

@@ -1,121 +1,37 @@
-//! Incremental live PBR projection. Resolve a burst against its final effective placements.
+//! Incremental live PBR projection: only what is another thing than before is drawn anew.
 use super::*;
-use ragatta_core::{AssetDef, SideEffect};
-use stage::RigSubset;
+use ragatta_core::SideEffect;
 use std::collections::HashSet;
-
-#[derive(Resource)]
-pub(super) struct Library(pub BTreeMap<String, AssetDef>);
-
-fn links(p: &Placement) -> impl Iterator<Item = &str> {
-    p.sockets.iter().map(|s| s.placement_id.as_str()).chain(p.score.as_ref().and_then(|s| s.prop.as_deref())).chain(
-        p.look_at
-            .iter()
-            .map(|l| &l.target)
-            .chain(p.aim_at.iter().map(|a| &a.target))
-            .chain(p.contacts.iter().filter_map(|c| c.target.as_ref()))
-            .filter_map(|t| t.bone().map(|(id, _)| id)),
-    )
-}
-
-/// Whether the rig pass has something to do for a placement.
-pub(super) fn constrained(p: &Placement) -> bool {
-    p.score.is_some() || !p.sockets.is_empty() || p.look_at.is_some() || p.aim_at.is_some() || !p.contacts.is_empty()
-}
 
 /// Returns whether the caller should poll asset readiness. The live camera belongs to the app.
 /// Capture pass changes have no effect on the PBR viewport.
 pub fn apply_effects(world: &mut World, resident: &mut Resident, state: &AppState, effects: &[SideEffect]) -> Result<bool, RuntimeError> {
-    if effects.contains(&SideEffect::RebuildProjection) || !world.contains_resource::<Library>() {
+    if effects.contains(&SideEffect::RebuildProjection) || !world.contains_resource::<list::Shown>() {
         project(world, resident, state)?;
         return Ok(true);
     }
-    let mut camera = false;
-    let mut ids = HashSet::new();
-    let mut assets = HashSet::new();
-    for effect in effects {
-        match effect {
-            SideEffect::SyncPlacement { placement_id } | SideEffect::DespawnPlacement { placement_id } => {
-                ids.insert(placement_id.clone());
-            }
-            SideEffect::LoadAsset { asset_id } => {
-                if world.resource::<Library>().0.get(asset_id) != state.library.get(asset_id) {
-                    assets.insert(asset_id);
-                }
-            }
-            SideEffect::SyncCamera if !camera => {
-                camera = true;
-                world.insert_resource(stage::Viewpoint(Vec3::from(state.active_camera.pos)));
-                face_sprites(world, &state.active_camera);
-                for mut t in world.query_filtered::<&mut Transform, With<particles::Quad>>().iter_mut(world) {
-                    let pos = t.translation;
-                    t.look_at(pos + (pos - Vec3::from(state.active_camera.pos)), Vec3::Y);
-                }
-            }
-            SideEffect::SyncCamera | SideEffect::SyncRenderPass | SideEffect::RebuildProjection => {}
-        }
-    }
-    let all = state.effective_placements();
-    // An actor that looks into the camera turns with it.
-    let followers: HashSet<String> =
-        all.iter().filter(|p| camera && p.score.as_ref().is_some_and(ragatta_core::Acting::follows_camera)).map(|p| p.id.clone()).collect();
-    if ids.is_empty() && assets.is_empty() && followers.is_empty() {
-        return Ok(false);
-    }
-    let shown: Vec<_> = all.iter().map(|p| p.visible).collect();
-    let needed = if all.iter().any(constrained) { rig_closure(&all, &shown) } else { shown };
-    let mut query = world.query::<(Entity, &Placed)>();
-    let old: HashMap<_, _> = query.iter(world).map(|(e, p)| (p.id.clone(), (e, &p.placement))).collect();
-    let mut changed = HashSet::new();
-    for (p, need) in all.iter().zip(&needed) {
-        if *need && (assets.contains(&p.asset_id) || followers.contains(&p.id) || (ids.contains(&p.id) && old.get(&p.id).is_none_or(|(_, prev)| *prev != p))) {
-            changed.insert(p.id.clone());
-        }
-    }
-    let wanted: HashSet<_> = all.iter().zip(&needed).filter(|(_, n)| **n).map(|(p, _)| &p.id).collect();
-    changed.extend(old.keys().filter(|id| !wanted.contains(*id)).cloned());
-    let before: Vec<Placement> = old.values().map(|(_, p)| (*p).clone()).collect();
-    // Include both graphs so removing a socket also restores its former child's transform.
-    loop {
-        let count = changed.len();
-        for p in all.iter().chain(old.values().map(|(_, p)| *p)).filter(|p| constrained(p)) {
-            // A target that is gone or renamed can only be found among the old placements.
-            let watched = [&all, &before].map(|all| performance::watched(p, all)).concat();
-            for id in links(p).chain(watched.iter().map(String::as_str)) {
-                if changed.contains(&p.id) || changed.contains(id) {
-                    changed.insert(p.id.clone());
-                    changed.insert(id.to_owned());
-                }
-            }
-        }
-        if count == changed.len() {
-            break;
-        }
-    }
-    let removed: Vec<_> = changed.iter().filter_map(|id| old.get(id).map(|(e, _)| *e)).collect();
-    if !assets.is_empty() {
-        world.insert_resource(Library(state.library.clone()));
-    }
-    if changed.is_empty() {
-        return Ok(false);
-    }
-    for e in removed {
+    let next = listed(world, resident, state, RenderPassMode::PbrLit, None)?;
+    let before = world.remove_resource::<list::Shown>().expect("checked above");
+    let stays: HashSet<&str> = {
+        let old: HashMap<&str, &list::Thing> = before.picture.things.iter().map(|t| (t.id.as_str(), t)).collect();
+        next.picture.things.iter().filter(|t| old.get(t.id.as_str()) == Some(t)).map(|t| t.id.as_str()).collect()
+    };
+    let gone: Vec<Entity> = world.query::<(Entity, &Placed)>().iter(world).filter(|(_, p)| !stays.contains(p.id.as_str())).map(|(e, _)| e).collect();
+    let changed = !gone.is_empty() || stays.len() < next.picture.things.len() || next.error.is_some();
+    for e in gone {
         world.entity_mut(e).despawn();
     }
-    if all.iter().any(|p| changed.contains(&p.id) && constrained(p)) {
-        if !world.contains_resource::<stage::RigPending>() {
-            world.insert_resource(stage::RigPending);
-            world.insert_resource(RigSubset(changed.clone()));
-        } else if let Some(mut pending) = world.get_resource_mut::<RigSubset>() {
-            pending.0.extend(changed.iter().cloned());
-        }
+    for thing in next.picture.things.iter().filter(|t| !stays.contains(t.id.as_str())) {
+        show::spawn_thing(world, resident, thing, &next.stage);
     }
-    for (p, need) in all.iter().zip(needed) {
-        if need && changed.contains(&p.id) {
-            Studio::spawn_placement(world, resident, state, p, RenderPassMode::PbrLit, !p.visible)?;
-        }
+    if next.picture.specks != before.picture.specks {
+        show::replace_specks(world, &next.picture.specks);
     }
-    Ok(true)
+    if effects.contains(&SideEffect::SyncCamera) {
+        face_sprites(world, &state.active_camera);
+    }
+    world.insert_resource(next);
+    Ok(changed)
 }
 
 #[cfg(test)]

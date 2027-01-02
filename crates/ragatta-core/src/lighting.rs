@@ -2,7 +2,8 @@
 use crate::{CutAnchorMode, CutDef, LightDef, SceneDoc};
 use std::collections::BTreeMap;
 
-pub(crate) fn rgba(color: &str) -> Option<[u8; 4]> {
+/// The parts of a `#RGB`, `#RGBA`, `#RRGGBB` or `#RRGGBBAA` colour.
+pub fn rgba(color: &str) -> Option<[u8; 4]> {
     let h = color.strip_prefix('#')?;
     if !matches!(h.len(), 3 | 4 | 6 | 8) || !h.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;

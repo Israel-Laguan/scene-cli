@@ -2,7 +2,7 @@
 //! A [`Model`] is what the file says. A [`Tree`] is one placement of it, which a clip or the bind pose moves.
 
 use crate::canonical::{keys_at, load_gltf_with_buffers};
-use crate::ingest::animation_names;
+use crate::ingest::{animation_duration, animation_names};
 use glam::{Mat4, Quat, Vec3, Vec4};
 use gltf::animation::{Interpolation, util::ReadOutputs};
 use std::collections::HashSet;
@@ -53,7 +53,10 @@ struct Skin {
 #[derive(Debug)]
 pub struct Clip {
     name: String,
+    /// The time of its last key.
     pub duration_sec: f32,
+    /// Where it starts again: the last key of what moves. A track with one key does not, and a track of another scene counts.
+    loop_sec: f32,
     tracks: Vec<Track>,
 }
 
@@ -115,8 +118,12 @@ impl Model {
         let clips = animation_names(&doc).map_err(|e| e.to_string()).map(|names| {
             let clip = |(animation, name): (gltf::Animation, String)| {
                 let tracks: Vec<_> = animation.channels().filter_map(|channel| read_track(&channel, &of_file, &buffers)).collect();
-                let duration_sec = tracks.iter().filter(|t| t.times.len() > 1).filter_map(|t| t.times.last()).copied().fold(0., f32::max);
-                Clip { name, duration_sec, tracks }
+                let ends = animation.channels().filter_map(|c| {
+                    let times: Vec<f32> = c.reader(|b| buffers.get(b.index()).map(Vec::as_slice)).read_inputs()?.collect();
+                    times.last().copied().filter(|_| times.len() > 1)
+                });
+                let (duration_sec, loop_sec) = (animation_duration(&animation).unwrap_or(0.), ends.fold(0., f32::max));
+                Clip { name, duration_sec, loop_sec, tracks }
             };
             doc.animations().zip(names).map(clip).collect()
         });
@@ -282,7 +289,7 @@ impl Tree {
         }
         let model = self.model.clone();
         let clip = model.clip(clip)?;
-        let seconds = if clip.duration_sec > 0. { seconds.rem_euclid(clip.duration_sec) } else { 0. };
+        let seconds = if clip.loop_sec > 0. { seconds.rem_euclid(clip.loop_sec) } else { 0. };
         for track in &clip.tracks {
             let (value, place) = (track.at(seconds), &mut self.places[track.node]);
             match track.part {
@@ -397,10 +404,12 @@ mod tests {
         for (i, (all, (kind, width))) in numbers.iter().zip([("SCALAR", 1), ("VEC3", 3), ("VEC4", 4), ("SCALAR", 1), ("VEC3", 3), ("VEC3", 3)]).enumerate() {
             views.push(json!({"buffer": 0, "byteOffset": bytes.len(), "byteLength": all.len() * 4}));
             accessors.push(
-                json!({"bufferView": i, "componentType": 5126, "type": kind, "count": all.len() / width, "min": vec![0.; width], "max": vec![9.; width]}),
+                json!({"bufferView": i, "componentType": 5126, "type": kind, "count": all.len() / width, "min": vec![0.; width], "max": vec![if i == 0 { 3. } else { 9. }; width]}),
             );
             bytes.extend(all.iter().flat_map(|v| v.to_le_bytes()));
         }
+        accessors.push(json!({"bufferView": 0, "byteOffset": 4, "componentType": 5126, "type": "SCALAR", "count": 1, "min": [3.], "max": [3.]}));
+        accessors.push(json!({"bufferView": 1, "componentType": 5126, "type": "VEC3", "count": 1}));
         let sampler = |output: usize, by: &str| json!({"input": 0, "output": output, "interpolation": by});
         let channel = |sampler: usize, path: &str| json!({"sampler": sampler, "target": {"node": 1, "path": path}});
         let clip = |name: &str, output: usize, by: &str, path: &str| json!({"name": name, "samplers": [sampler(output, by)], "channels": [channel(0, path)]});
@@ -441,6 +450,24 @@ mod tests {
         assert!((face[0] - 0.4).abs() < 1e-6 && (face[1] - 0.6).abs() < 1e-6, "{face:?}");
         // Half way: half the way, and an eighth of the first slope times 2 s.
         assert_eq!(play("curve", 2.), moved(1.25, 0., 0.));
+    }
+
+    #[test]
+    fn a_clip_is_as_long_as_its_last_key_and_starts_again_when_nothing_moves() {
+        // Accessor 6 is one key at 3 s, and accessor 7 one place.
+        let clip = |samplers: serde_json::Value, nodes: &[usize]| {
+            let channels: Vec<_> = nodes.iter().enumerate().map(|(i, node)| json!({"sampler": i, "target": {"node": node, "path": "translation"}})).collect();
+            json!({"name": "c", "samplers": samplers, "channels": channels})
+        };
+        let (moves, holds) = (json!({"input": 0, "output": 1}), json!({"input": 6, "output": 7}));
+        let length = |more: serde_json::Value| {
+            let model = model(more).unwrap();
+            let clip = model.clip("c").unwrap();
+            (clip.duration_sec, clip.loop_sec, clip.tracks.len())
+        };
+        assert_eq!(length(json!({"animations": [clip(json!([holds]), &[1])]})), (3., 0., 1), "one key");
+        let elsewhere = json!({"scenes": [{"nodes": [2]}, {"nodes": [0]}], "nodes": [{"children": [1]}, {}, {}], "animations": [clip(json!([moves]), &[1])]});
+        assert_eq!(length(elsewhere), (3., 3., 0), "a track of another scene");
     }
 
     #[test]

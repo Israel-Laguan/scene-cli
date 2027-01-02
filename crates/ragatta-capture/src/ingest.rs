@@ -451,7 +451,7 @@ pub(crate) fn animation_names(doc: &gltf::Gltf) -> Result<Vec<String>, IngestErr
     }
 }
 
-fn animation_duration(animation: &gltf::Animation) -> Option<f32> {
+pub(crate) fn animation_duration(animation: &gltf::Animation) -> Option<f32> {
     let ends = animation.samplers().filter_map(|s| s.input().max().and_then(|v| v.get(0)?.as_f64()));
     ends.filter(|t| t.is_finite() && *t >= 0.0).reduce(f64::max).map(|seconds| seconds as f32).filter(|s| s.is_finite())
 }

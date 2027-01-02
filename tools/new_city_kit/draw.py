@@ -47,7 +47,7 @@ def put(ob, x, y, z=0., turn=0., tip=0., size=(1, 1, 1)):
 def alone(name):
     start(9)
     ob = look.load(name)
-    hang = {'cable-cabin': 5.5, 'cable-span': 0}.get(name, 0)
+    hang = {'cable-cabin': 5.5, 'river-channel': 5.6, 'river-channel-ramp': 5.6, 'seafront': 3.3, 'bridge-pylon': 29, 'bridge-pier': 27.4, 'bridge-deck': 2.5, 'ramp-curve': 9, 'footbridge-span': 6}.get(name, 0)
     put(ob, 0, 0, hang)
     corners = [ob.matrix_world@Vector(c)+Vector((0, 0, hang)) for c in ob.bound_box]
     low, high = (Vector([f(c[i] for c in corners) for i in range(3)]) for f in (min, max))
@@ -398,7 +398,107 @@ def under_metro():
     shoot((-4.5, -12.0, 1.9), (2.6, 14, 5.0), 'under-metro', (1600, 900), 62)
 
 
+def valley_river():
+    """The river in its channel, the large bridge over the roofs, and the escalators that climb the barrio."""
+    start(18)
+    s, rng = Shelf(), np.random.default_rng(8)
+    hill = lambda x, y: -.05+max(0, min(40, (y-31.5)*.4))
+    sheet('north', np.linspace(-160, 260, 90), np.linspace(15, 170, 70), hill, flat('hill', (.42, .34, .26), spots=.3))
+    sheet('south', [-160, 260], [-170, -15], lambda x, y: -.05, flat('south', (.3, .27, .24), spots=.3))
+    for i in range(-5, 16):
+        put(s['river-channel-ramp' if i == 1 else 'river-channel'], i*12, 0)
+    for x in np.arange(-60, 180, 3):
+        put(s['old:sidewalk'], x+1.5, 16.6, 0, pi)
+        put(s['old:sidewalk'], x+1.5, -16.6)
+    kinds = ('brick', 'timber', 'yard')
+    for i, x in enumerate(np.arange(-36, 120, 6.)):
+        if abs(x-18) < 5 or abs(x-66) < 9:
+            continue
+        put(s['half-house'], x, 21.8, .1)
+        put(s['infill-'+kinds[rng.integers(3)]], x, 21.8, .1)
+    for row, y in enumerate((40, 51, 62, 73)):
+        for i, x in enumerate(np.arange(-40+row*3, 130, 6.4)):
+            if abs(x-18) < 7 or abs(x-66) < 10 or rng.random() < .16:
+                continue
+            z = hill(0, y-3)
+            put(s['half-house'], x, y, z)
+            put(s['infill-'+kinds[rng.integers(3)]], x, y, z)
+    for k in range(4):
+        put(s['hill-escalator'], 18, 39+k*15, k*6+.0, pi/2)
+    house(s, 92, -17.9, rng, 6, 3, pi)
+    for x, w, n in ((-10, 4, 3), (4, 5, 2), (20, 4, 3), (36, 5, 2)):
+        house(s, x+12, -17.9, rng, w, n, pi)
+    for y in range(-9, 14):
+        put(s['bridge-deck'], 66, 24+y*12, 27, pi/2)
+    put(s['bridge-pylon'], 66, 24, 27, pi/2)
+    put(s['bridge-pier'], 66, -66, 27, pi/2)
+    put(s['footbridge-spiral'], 30, -60)
+    for x in np.arange(-48, 60, 12):
+        put(s['plant:molle-young'], x+3, 16.6, .1, x)
+    for x, y in ((-3, 16.4), (-1.9, 16.8), (9, 16.5), (11.4, 9.9), (2.5, -16.3)):
+        person(x, y)
+    shoot((-22, 9.5, 5.2), (34, 20, 15.5), 'valley-river', (1600, 900), 74)
+
+
+def bay():
+    """The seafront in the late afternoon, with the white landmark on its pier and the cranes of the port."""
+    scene = start(20)
+    sun = bpy.data.objects['sun']
+    sun.rotation_euler, sun.data.color, sun.data.energy = (1.12, 0, .55), (1, .83, .62), 3.6
+    s, rng = Shelf(), np.random.default_rng(2)
+    sheet('sea', np.linspace(-500, 1400, 60), np.linspace(-1500, -13.8, 50), lambda x, y: -2.6+.15*np.sin(x*.07+y*.11), flat('sea', (.055, .11, .14), .12))
+    sheet('land', [-500, 1400], [6.2, 500], lambda x, y: -.02, flat('land', (.30, .27, .24), spots=.3))
+    for i in range(-4, 24):
+        put(s['seafront'], i*12, 0)
+        put(s['sea-mast'], i*12+6, -2.0, .15)
+        put(s['plant:canary-palm'], i*12+1, 2.8, .1, i, 0, (.9,)*3)
+    for x in np.arange(-48, 280, 6):
+        put(s['old:road-straight'], x+3, 9.4, 0, pi/2)
+    put(s['kiosk'], 27, 1.0, .15, 0)
+    put(s['old:market-stall'], 15, 1.0, .15, 0)
+    put(s['white-landmark'], 150, -46, 1.2, -.15)
+    sheet('pier', [112, 190], [-64, -12], lambda x, y: 1.0, flat('pier', (.42, .40, .37), spots=.3))
+    sheet('quay', [215, 520], [-62, 8], lambda x, y: .6, flat('quay', (.36, .35, .33), spots=.3))
+    for i in range(3):
+        put(s['quay-crane'], 262+i*62, -50, .6)
+    for i in range(7):
+        for j in range(3):
+            if rng.random() < .85:
+                put(s['containers'], 236+i*18, -24+j*11, .6, pi*rng.integers(2))
+    for x, w, f in ((-30, 3, 7), (0, 2, 9), (30, 4, 6), (62, 3, 8), (100, 3, 7)):
+        flats(s, x, 15, rng, w, f)
+    for x, y in ((4, -.6), (5.2, -.9), (7.8, -.5), (14, .2), (18, -1.6), (19, -1.2), (26, -.4)):
+        person(x, y)
+    shoot((-4.2, -1.1, 2.45), (42, -10.5, 6.4), 'bay', (1600, 900), 66)
+
+
+def desert():
+    """The edge of the desert at dusk: the tower of the sun, its mirrors, rows of panels and the wind."""
+    scene = start(26)
+    scene.world.node_tree.nodes['Background'].inputs[1].default_value = .55
+    sun = bpy.data.objects['sun']
+    sun.rotation_euler, sun.data.color, sun.data.energy = (1.22, 0, -.95), (1, .72, .46), 3.0
+    s, rng = Shelf(), np.random.default_rng(1)
+    far = lambda x, y: -.1+max(0, y-1100)**.8*1.1*(1+.3*np.sin(x*.004)+.12*np.sin(x*.013+y*.004))
+    sheet('desert', np.linspace(-1600, 1800, 110), np.linspace(-60, 2600, 90), far, flat('desert', (.46, .36, .25), spots=.02))
+    put(s['solar-tower'], 40, 620)
+    for ring in range(7):
+        r = 120+ring*42
+        for a in np.arange(-1.25, 1.25, 17/r):
+            x, y = 40+r*np.sin(a), 620-r*np.cos(a)
+            put(s['heliostat'], x, y, 0, a*.5+pi+.35+rng.normal(0, .01))
+    for j in range(5):
+        for i in range(-3, 7):
+            put(s['solar-row'], i*12.2-6, 8+j*7.5)
+    for i, (x, y) in enumerate(((-420, 760), (-330, 900), (-520, 1000), (-240, 1080), (420, 820), (520, 980), (640, 880), (350, 1060))):
+        put(s['wind-turbine'], x, y, 0, .5+rng.normal(0, .08))
+    person(3, 4.5)
+    for m in bpy.data.materials:
+        m.cycles.emission_sampling = 'NONE'
+    shoot((-16, -14, 5.2), (22, 240, 46), 'desert', (1600, 900), 64)
+
+
 if __name__ == '__main__':
     OUT.mkdir(parents=True, exist_ok=True)
     for what in sys.argv[3:]:
-        {'avenue': avenue, 'roofs': roofs, 'station': station, 'plaza': plaza, 'plaza-night': plaza_night, 'market-inside': market_inside, 'barrio': barrio, 'under-metro': under_metro}.get(what, lambda: alone(what))()
+        {'avenue': avenue, 'roofs': roofs, 'station': station, 'plaza': plaza, 'plaza-night': plaza_night, 'market-inside': market_inside, 'barrio': barrio, 'under-metro': under_metro, 'valley-river': valley_river, 'bay': bay, 'desert': desert}.get(what, lambda: alone(what))()

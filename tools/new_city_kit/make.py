@@ -15,9 +15,11 @@ import plaza
 import market
 import public
 import living
+import crossings
+import edges
 
 PIECES = {**cable_car.PIECES, **bus_line.PIECES, **street_level.PIECES, **tower.PIECES, **plaza.PIECES,
-          **market.PIECES, **public.PIECES, **living.PIECES}
+          **market.PIECES, **public.PIECES, **living.PIECES, **crossings.PIECES, **edges.PIECES}
 
 if __name__ == '__main__':
     names = sys.argv[2:]

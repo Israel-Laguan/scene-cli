@@ -144,6 +144,10 @@ def landmark():
     g = np.array(grid)
     b.sheet(np.transpose(g, (1, 0, 2)), 'old_white')
     b.sheet(np.transpose(g, (1, 0, 2))[:, ::-1]-(0, 0, .55), 'old_white', shade=.9)
+    for k in (0, -1):  # the thickness of the roof at its two tips
+        tip = np.array([g[k]-(0, 0, .55), g[k]])
+        b.sheet(tip, 'old_white')
+        b.sheet(tip[:, ::-1]+(.02*(1 if k else -1), 0, 0), 'old_white')
     for s in (0, -1):
         edge = g[:, s]
         b.pipe(edge-(0, 0, .28), .32, 'old_white', 10)

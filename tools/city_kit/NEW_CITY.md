@@ -27,7 +27,7 @@ Shared with the first kit: roads, sidewalks, metro track, train and station, rob
 | 4 | Works (8) | cable-stayed bridge, its pylon, curved ramp, spiral footbridge, hillside escalator, public lift, river channel, sea wall with promenade | deck 14.8 m, footbridge 2.4 m wide and 5 m clear |
 | 4 | Port, airport and edge (7) | terminal roof bay, bus terminal fold, solar row, mirror, solar tower, wind turbine, water tanks | roof 26 to 37 m high, tower 250 m, turbine 79 m |
 
-Steps 1 to 3 are made, in `tools/new_city_kit`. Step 2 became 25 pieces, because round corners, roofs and a lit wall were needed to build a whole tower. Step 3 became 26 pieces, with a camp under the metro from the lore.
+All four steps are made, in `tools/new_city_kit`, 91 pieces in all. Step 2 became 25 pieces, because round corners, roofs and a lit wall were needed to build a whole tower. Step 3 became 26 pieces, with a camp under the metro from the lore. Step 4 became 22, with a control tower, a quay crane and containers.
 
 61 pieces. The far towers of the skyline are plain boxes and need no kit.
 

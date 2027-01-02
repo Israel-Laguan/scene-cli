@@ -1,9 +1,9 @@
 # The kit of New Las Flores
 
-Public works of the new city, from [the plan](../city_kit/NEW_CITY.md). Steps 1 to 3 are made: cable car, bus line and street pieces, the towers and the plaza of the Financial District, and the market, public buildings and homes.
+Public works of the new city, from [the plan](../city_kit/NEW_CITY.md). All four steps are made: cable car, bus line and street pieces, the towers and the plaza of the Financial District, the market, public buildings and homes, and the bridges, river, airport, port and energy. That is 91 pieces.
 
     python tools/new_city_kit/make.py target/new_city_kit [NAME...]
-    python tools/new_city_kit/draw.py target/new_city_kit target/new_city_pictures [avenue roofs station plaza plaza-night market-inside barrio under-metro NAME...]
+    python tools/new_city_kit/draw.py target/new_city_kit target/new_city_pictures [avenue roofs station plaza plaza-night market-inside barrio under-metro valley-river bay desert NAME...]
 
 The first needs numpy, scipy, pillow and the font DejaVu Sans Bold. The second needs Blender's `bpy`, and for its scenes the old kit in `target/city_kit_final` and the plants in `target/plant_kit`. The toolbox is that of [the mining kit](../mine_kit/README.md).
 
@@ -23,6 +23,13 @@ How pieces join:
 - **Flats**: modules of 3 m and floors of 3 m, as in the old kit, so its roofs and tanks fit. `flat-ground` is 6 m wide.
 - **Homes that grow**: `half-house` is 6 x 6 m with its right half empty. Put one of `infill-brick`, `infill-timber` or `infill-yard` at the same place, or none.
 - **Public buildings** and `show-front` are whole buildings with the street at -y. `school-bay` repeats every 6 m.
+- **Large bridge**, along x with its road at z = 0: put `bridge-deck` every 12 m, `bridge-pylon` once for 120 m of deck (its foot is 26 m below the road), and `bridge-pier` where there are no stays. `ramp-curve` is a quarter turn with a middle radius of 24 m.
+- **Footbridge**: `footbridge-spiral` climbs 5.5 m, and `footbridge-span` is 24 m long with its floor at z = 0.
+- **Hill**: `hill-escalator` climbs 6 m in 15 m along x, and the next pair starts where it ends. `hill-lift` reaches the upper street at 15 m.
+- **River**, along x: `river-channel` and `river-channel-ramp` are 12 m long and 30 m wide, with the street at z = 0 and the bed 5 m below.
+- **Seafront**, along x: `seafront` is 12 m long with the sea at -y, 2.6 m below. Put `sea-mast` and palms on it.
+- **Airport and bus terminal**: bays of 12 m and 6 m along x. `quay-crane` has its rails 16 m apart and the ship at -y.
+- **Energy**: rows of `solar-row` 7.5 m apart. Turn each `heliostat` by half of the way between the sun and `solar-tower`. Its receiver is very bright on purpose.
 - **`street-camp`** fits between two columns of the metro.
 
 Pieces with light carry it in the file: `KHR_materials_emissive_strength`, and for the tree and the banner a picture of what shines. In a dark scene nothing else is needed. Glass that one can look through (`clear`) is a blended material: sort it last.

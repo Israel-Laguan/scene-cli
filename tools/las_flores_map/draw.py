@@ -12,9 +12,9 @@ from PIL import Image, ImageDraw, ImageFont
 from scipy.ndimage import gaussian_filter, map_coordinates
 
 COLOURS = dict(ocean=(126, 178, 204), beach=(242, 226, 176), river=(104, 164, 200), swamp=(134, 166, 142), forest=(128, 163, 108), farmland=(196, 202, 130),
-               scrub=(202, 200, 162), desert=(228, 216, 190), rock=(190, 174, 156), snow=(250, 251, 253), urban=(219, 205, 196), stones=(238, 233, 222))
-TOWN = dict(centre=(222, 198, 186), industry=(204, 200, 202), port=(202, 205, 212), airport=(212, 210, 204))  # Town in some districts.
-GROUND_ES = dict(ocean='Océano', beach='Playa', river='Agua dulce', swamp='Pantano', forest='Bosque', farmland='Cultivos', scrub='Matorral', desert='Desierto', rock='Roca', snow='Nieve', urban='Zona urbana', stones='Lecho de piedras')
+               scrub=(202, 200, 162), desert=(228, 216, 190), rock=(190, 174, 156), snow=(250, 251, 253), urban=(219, 205, 196), stones=(238, 233, 222), pasture=(222, 202, 132))
+TOWN = dict(centre=(222, 198, 186), industry=(182, 180, 192), airport=(212, 210, 204))  # Town in some districts.
+GROUND_ES = dict(ocean='Océano', beach='Playa', river='Agua dulce', swamp='Pantano', forest='Bosque', farmland='Cultivos', scrub='Matorral', desert='Desierto', rock='Roca', snow='Nieve', urban='Zona urbana', stones='Lecho de piedras', pasture='Pasto seco')
 KINDS = dict(landmark=('Hito', (178, 34, 52)), neighbourhood=('Barrio', (120, 78, 60)), transport=('Transporte', (40, 60, 90)), nature=('Naturaleza', (38, 110, 60)), industry=('Industria', (105, 105, 112)),
              commerce=('Comercio', (214, 110, 20)), culture=('Cultura', (140, 50, 150)), government=('Gobierno', (25, 85, 160)), education=('Educación', (0, 130, 140)), leisure=('Ocio', (220, 60, 120)))
 ROADS = dict(highway=((232, 150, 50), (150, 84, 20), 7), artery=((255, 222, 120), (150, 110, 40), 5.4), road=((255, 255, 255), (130, 120, 110), 4), mountain=((255, 255, 255), (130, 90, 60), 3.2), street=((255, 255, 255), (150, 138, 130), 1), track=((250, 240, 214), (140, 116, 80), 1.6))
@@ -26,8 +26,8 @@ EDGE, PANEL, SCALE = 56, 1500, 1/16  # SCALE is pixels per metre of the whole ma
 ONLY_INSET = ('community_center_south', 'south_las_flores', 'san_miguel_dam', 'van_der_meer_southern_mine')  # They have their names in the inset of Vieja Las Flores.
 # Names that need a place by hand, where many points are close together: pixels from the point to the middle of the name.
 SHIFT = dict(minera_estrella_andes_mine=(-85, 66), sendero_del_puma=(-95, 132), resort_del_bosque=(66, 122), van_der_meer_group_northern_mine=(0, -108), andean_mountains=(96, -60), luz_del_rio_energy_plant=(104, 100),
-             vinicola_la_hacienda=(26, 66), minera_estrella_valley_mine=(142, 16), rio_grande_dam=(150, -70), puerto_de_las_flores=(-150, 66), electric_vehicle_zone=(-132, -30), parador_el_descanso=(-96, -62), vivero_las_dalias=(-60, -34), hacienda_las_amapolas=(30, -50), 
-             hacienda_san_isidro=(-66, -60), santa_rosa=(0, 40), old_las_flores=(270, -70))
+             vinicola_la_hacienda=(26, 66), minera_estrella_valley_mine=(142, 16), rio_grande_dam=(150, -70), puerto_de_las_flores=(-150, 66), electric_vehicle_zone=(-132, -30), parador_el_descanso=(-60, -44), aeropuerto_internacional_de_las_flores=(-108, 6), camino_verde=(18, 34), paseo_de_las_estrellas=(-36, 54), 
+             santa_rosa=(0, 40), old_las_flores=(270, -70))
 
 
 def font(kind, size):
@@ -53,7 +53,7 @@ def relief(data, height, ground):
     """Colour of the ground, and the shade with light from the north-west, for the whole map."""
     frame, step = data['frame'], data['height']['step']
     colours = np.array([COLOURS[k] for k in COLOURS], 'f4')[ground]
-    for d in data['districts']:
+    for d in data['districts']+[dict(s, polygons=[s['polygon']], holes=[]) for s in data['sectors']]:
         image = Image.new('1', ground.shape[::-1])
         pen = ImageDraw.Draw(image)
         for shapes, value in ((d['polygons'], 1), (d['holes'], 0)):
@@ -124,6 +124,18 @@ def dashes(pen, points, colour, width, on, off):
         pen.line(list(zip(np.interp(t, s, p[:, 0]), np.interp(t, s, p[:, 1]))), fill=colour, width=round(width))
 
 
+def animal(pen, u, v, s, kind):
+    """A small cow, sheep or llama that looks to the east."""
+    dark = dict(vacas=(92, 54, 34, 255), ovejas=(250, 248, 240, 255), llamas=(150, 104, 62, 255))[kind]
+    line = (92, 74, 56, 255)
+    for a in (-2.2, -1.1, 1.1, 2.2):  # Legs.
+        pen.line([(u+a*s, v), (u+a*s, v+3*s)], fill=line if kind == 'ovejas' else dark, width=round(.9*s))
+    pen.ellipse([u-3.2*s, v-1.8*s, u+3*s, v+1.6*s], fill=dark, outline=line)
+    neck = 3.6 if kind == 'llamas' else 1.2
+    pen.line([(u+2.4*s, v), (u+3.3*s, v-neck*s)], fill=dark, width=round(1.3*s))
+    pen.ellipse([u+2.4*s, v-(neck+1)*s, u+5*s, v-(neck-1)*s], fill=line if kind == 'ovejas' else dark)
+
+
 def features(data, view, thick):
     """All lines and areas, drawn at twice the size and then made small."""
     q = 2
@@ -135,6 +147,23 @@ def features(data, view, thick):
         pen.line(to(c['points']), fill=(84, 146, 190, 255), width=round((2.6 if c['width'] > 5 else 1.5)*w))
     for t in data['tree_rows']:
         dashes(pen, to(t['points']), (70, 108, 58, 255) if t['kind'] != 'molles' else (92, 128, 50, 255), 2.6*w, 2.6*w, 3*w)
+    for p in data['fences']:  # A thin line with posts.
+        line = to(p['points'])
+        pen.line(line, fill=(134, 100, 58, 255), width=round(1.1*w))
+        dashes(pen, line, (134, 100, 58, 255), 3.4*w, 1.3*w, 8*w)
+    for c in data['corrals']:
+        u, v = to([(c['x'], c['z'])])[0]
+        r = [max(3.2*w, m*view.scale*q/2) for m in c['size']]
+        pen.rectangle([u-r[0], v-r[1], u+r[0], v+r[1]], outline=(110, 76, 40, 255), width=round(1.5*w))
+    for c in data['water_tanks']:
+        u, v = to([(c['x'], c['z'])])[0]
+        pen.ellipse([u-3*w, v-3*w, u+3*w, v+3*w], fill=(104, 164, 200, 255), outline=(70, 90, 110, 255), width=round(w))
+    for h in data['herds']:
+        animal(pen, *to([(h['x'], h['z'])])[0], 2.1*w, h['animals'])
+    for h in data['houses']:
+        u, v = to([(h['x'], h['z'])])[0]
+        r = [max(1.5*w, m*view.scale*q/2) for m in h['size']]
+        pen.rectangle([u-r[0], v-r[1], u+r[0], v+r[1]], fill=(128, 84, 72, 255))
     for s in data['streets']:
         pen.line(to(s['points']), fill=(255, 253, 250, 215), width=round(1.3*w))
     for d in data['districts']:
@@ -142,6 +171,8 @@ def features(data, view, thick):
             pen.line(to(ring), fill=(255, 255, 255, 210), width=round(6*w), joint='curve')
             pen.line(to(ring), fill=(120, 60, 110, 190), width=round(1.8*w), joint='curve')
     for d in data['sectors']:
+        if d['what'] == 'pastures':  # Its fences show it.
+            continue
         dashes(pen, to(d['polygon']), (120, 60, 110, 170), 1.8*w, 14*w, 9*w)
     for r in data['rivers']:
         p = np.array(r['points'])
@@ -342,7 +373,7 @@ def main(folder):
     # Water, from the data, and big regions.
     water = font('water', 40)
     mid = lambda points, k: points[int(len(points)*k)]
-    write_turned(whole, 'O C É A N O   P A C Í F I C O', -15500, 5600, -21.8, font('water', 110), WATER_INK)
+    write_turned(whole, 'O C É A N O   P A C Í F I C O', -18600, 3300, -21.8, font('water', 110), WATER_INK)
     river, east = (next(r['points'] for r in data['rivers'] if r['id'] == i) for i in ('rio_de_las_flores', 'brazo_este'))
     for line, k, text, off in ((river, .29, 'Río de las Flores', 400), (river, .84, 'Río de las Flores', 430), (east, .3, 'Brazo Este', 400)):
         a, b = mid(line, k-.03), mid(line, k+.03)
@@ -356,18 +387,24 @@ def main(folder):
     region = font('title', 66)
     for text, x, z, colour in (('C O R D I L L E R A   D E   L O S   A N D E S', -9000, -28500, (74, 62, 72)), ('B O S Q U E', -28000, -18800, (38, 84, 50)), ('D E S I E R T O', 30800, 3600, (134, 88, 34))):
         names.put(whole, text, *whole([(x, z)], sheet=True)[0], region, colour, wide=5, middle=True)
-    write_turned(whole, 'V A L L E   A G R Í C O L A', 9700, -7250, 18.5, font('title', 44), (88, 92, 30))
+    write_turned(whole, 'L L A N O S   G A N A D E R O S', 8700, -7850, 16.5, font('title', 44), (122, 84, 30))
+    write_turned(whole, 'T I E R R A   V A C Í A', -6300, -7650, -37, font('title', 38), (122, 100, 70))
 
     def centre_of(d):
         x, z = np.array(d['polygons'][0]).T
         return (x.min()+x.max())/2, (z.min()+z.max())/2
-    at = dict(city=(-12300, -12000), central=(-6600, -11900), north=(-17700, -11600), northeast=(-18700, -17000), industrial=(-6000, -4750), southeast=(-3000, -7150), port=(-2600, -900), pacific=(-16300, -8100), south=(24300, -3250),
+    at = dict(city=(-12300, -12000), north=(-17700, -11600), northeast=(-18700, -17000), industrial=(19500, -11900), southeast=(-3900, -7600), port=(-3900, -850), pacific=(-16300, -8100), south=(24300, -3250),
               los_andes=(16900, -29900), far_south=(31500, -11500))
+    names.put(whole, 'Zona Industrial del Puerto', *whole([(-4300, 150)], sheet=True)[0], font('bold', 24), (92, 88, 120), middle=True)
+    write_turned(whole, spaced('Distrito Central'), -14720, -9650, 90, font('bold', 20), (112, 44, 102))
     for d in data['districts']:
         where = at.get(d['id']) or centre_of(d)
+        if d['id'] == 'central':  # Its name stands in the ring, on the west side.
+            names.put(close, spaced('Distrito Central'), *close([(-12600, -13370)], sheet=True)[0], font('bold', 26), (112, 44, 102), wide=4, middle=True)
+            continue
         names.put(whole, spaced(d['name_es'].split(' (')[0]), *whole([where], sheet=True)[0], font('bold', 27), (112, 44, 102), wide=4, middle=True)
         if d['id'] in CENTRE:
-            names.put(close, spaced(d['name_es'].split(' (')[0]), *close([dict(city=(-12300, -12000), central=(-12600, -13370))[d['id']]], sheet=True)[0], font('bold', 26), (112, 44, 102), wide=4, middle=True)
+            names.put(close, spaced(d['name_es'].split(' (')[0]), *close([(-12300, -12000)], sheet=True)[0], font('bold', 26), (112, 44, 102), wide=4, middle=True)
     # Names of roads: at a straight piece, along the road.
     def street(view, road, x, z, text, size, off):
         line = np.array(next(r['points'] for r in data['roads'] if r['id'] == road))
@@ -382,19 +419,19 @@ def main(folder):
         box = turned(sheet, text, (c[0]-side[0], c[1]-side[1]), angle, font('plain', size), (110, 66, 10))
         view.taken += box
     for road, x, z, text, off in (
-            ('autopista_exterior', -26000, -17000, 'Autopista de Circunvalación Exterior', 24), ('autopista_exterior', 9000, -12500, 'Autopista de Circunvalación Exterior', 24), ('autopista_exterior', 34800, -5300, 'Autopista Exterior', 24),
+            ('autopista_exterior', -26000, -17000, 'Autopista de Circunvalación Exterior', 24), ('autopista_exterior', 9000, -12500, 'Autopista de Circunvalación Exterior', 24),
             ('carretera_de_los_andes', 21900, -21500, 'Carretera de los Andes', 26), ('carretera_del_rio', 21900, -11500, 'Carretera del Río', 24), ('carretera_del_norte', 1000, -9700, 'Carretera del Norte', -24),
-            ('carretera_del_desierto', 27700, -6700, 'Carretera del Desierto', -24), ('costanera', -6900, -3200, 'Costanera', -24), ('camino_de_los_molinos', 12300, -1550, 'Camino de los Molinos', -22),
-            ('camino_de_la_acequia', 19300, -8000, 'Camino de la Acequia', 22)):
+            ('carretera_del_desierto', 27700, -6700, 'Carretera del Desierto', -24), ('avenida_independencia', -4900, -4700, 'Av. Independencia', 24), ('camino_de_los_molinos', 12300, -1550, 'Camino de los Molinos', -22),
+            ('camino_de_las_estancias', 7000, -3900, 'Camino de las Estancias', 20)):
         street(whole, road, x, z, text, 24, off)
-    for x, z in ((11600, -4050), (18000, -5700)):
-        street(whole, 'carretera_del_valle', x, z, 'Carretera del Valle', 30, 27)
+    for x, z in ((5600, -2200), (10780, -3650)):
+        street(whole, 'carretera_del_valle', x, z, 'Carretera del Valle', 28, 27)
     for road, x, z, text in (
             ('avenida_de_las_naciones', -11300, -10900, 'Avenida de las Naciones'), ('avenida_independencia', -13650, -11300, 'Av. Independencia'),
             ('bulevar_progreso', -12800, -8500, 'Bulevar Progreso'), ('avenida_esperanza', -11700, -7560, 'Avenida Esperanza'), ('paseo_de_las_estrellas', -14300, -10000, 'Paseo de las Estrellas'),
             ('circunvalacion_las_flores', -12600, -12700, 'Circunvalación de Las Flores'), ('circunvalacion_las_flores', -9530, -9900, 'Circunvalación de Las Flores'),
             ('calle_del_sol', -10000, -10800, 'Calle del Sol'), ('calle_de_la_luna', -12680, -10700, 'Calle de la Luna'), ('calle_de_los_arboles', -10350, -8600, 'Calle de los Árboles'),
-            ('avenida_independencia', -7700, -7300, 'Avenida Independencia')):
+            ('avenida_independencia', -8250, -9050, 'Av. Independencia')):
         street(close, road, x, z, text, 21, 20)
     for road, x, z, text in (('carretera_del_valle', 21350, -7150, 'Carretera del Valle'), ('carretera_del_rio', 22300, -8060, 'Carretera del Río'), ('avenida_de_la_terminal', 21800, -6850, 'Avenida de la Terminal'),
                              ('carretera_del_desierto', 24100, -6250, 'Carretera del Desierto')):
@@ -430,18 +467,37 @@ def main(folder):
                 said.add(s['name'])
                 names.put(close, s['name'].replace('Estación de Tren ', 'Tren '), *close([(s['x'], s['z'])], sheet=True)[0], font('bold', 18), (60, 60, 70), (255, 255, 255), gap=11, wide=2, reach=4)
 
+    said = set()
     for m in data['metro']:
         for s in m['stations']:
+            if s['name'] in said:
+                continue
+            said.add(s['name'])
             if old.sees(s['x'], s['z'], 12):
                 names.put(old, 'Estación '+s['name'], *old([(s['x'], s['z'])], sheet=True)[0], font('bold', 20), (150, 24, 24), (255, 255, 255), gap=14, wide=2, reach=5, leader=True, shift=(-190, 76) if s['name'].startswith('Terminal') else None)
-            elif whole.sees(s['x'], s['z']) and s['x'] > 2700 and not any(s['name'] in p['name_es'] for p in data['places']):
-                names.put(whole, 'Est. '+s['name'], *whole([(s['x'], s['z'])], sheet=True)[0], font('bold', 21), (150, 24, 24), (255, 255, 255), gap=11, wide=2, reach=4)
+            elif whole.sees(s['x'], s['z']) and s['x'] > -8000 and not any(s['name'] in p['name_es'] for p in data['places']):
+                names.put(whole, 'Est. '+s['name'], *whole([(s['x'], s['z'])], sheet=True)[0], font('bold', 21), (150, 24, 24), (255, 255, 255), gap=11, wide=2, reach=4, shift=(82, 8) if s['name'] == 'Fábricas I' else None)
 
     # The drive, as a line of text over the valley.
     drive, red = data['drives'][0], {s['name']: s['minutes'] for s in data['metro'][0]['stations']}
     rides = red['Terminal Vieja Las Flores']-red['Centro Financiero']
     text = f"Del centro a Vieja Las Flores: {drive['length']/1000:.0f} km\n{drive['minutes']:.0f} min por carretera, {rides:.0f} min en la Línea 1"
-    names.put(whole, text, *whole([(10800, -10000)], sheet=True)[0], font('bold', 30), (110, 66, 10), wide=4, middle=True)
+    names.put(whole, text, *whole([(8600, -10300)], sheet=True)[0], font('bold', 30), (110, 66, 10), wide=4, middle=True)
+
+    # The seven parts of the drive, as a strip to read from left to right.
+    u, v, size = EDGE+880, EDGE+tall-230, 2150
+    pen.rectangle([u-40, v-110, u+size+40, v+156], fill=(*PAPER, 235), outline=INK, width=2)
+    pen.text((u, v-88), 'Lo que se ve en el camino, del centro a Vieja Las Flores', font=font('title', 36), fill=INK)
+    tones = dict(ciudad=TOWN['centre'], tierra_vacia=COLOURS['desert'], puerto_y_aeropuerto=TOWN['airport'], llanos=COLOURS['pasture'], afueras=COLOURS['urban'], industria=TOWN['industry'], vieja_las_flores=(214, 160, 130))
+    for k, part in enumerate(drive['parts'], 1):
+        a, b = (u+part[e]*1000/drive['length']*size for e in ('from_km', 'to_km'))
+        pen.rectangle([a, v-20, b, v+40], fill=tones[part['id']], outline=INK, width=2)
+        pen.text(((a+b)/2, v+10), str(k), font=font('bold', 32), fill=INK, anchor='mm')
+        if part['id'] == 'llanos':
+            for n, kind in enumerate(('vacas', 'ovejas', 'llamas')):
+                animal(pen, a+80+n*70, v+8, 4, kind)
+        row = u+(k-1) % 4*size/4, v+78+(k-1)//4*46
+        pen.text(row, f"{k}  {part['name_es']}, {part['to_km']-part['from_km']:.1f} km", font=font('plain', 27), fill=INK, anchor='lm')
 
     # Scale bar and north arrow.
     u, v = EDGE+80, EDGE+tall-80
@@ -514,6 +570,10 @@ def main(folder):
                 dashes(pen, line, (255, 255, 255), 3, 8, 8)
         pen.text((columns[2]+68, y+k*gap), title, font=list_font, fill=INK, anchor='lm')
         k += 1
+    j = len(data['crops'])+3
+    pen.rectangle([columns[3], y+j*gap-10, columns[3]+34, y+j*gap+10], fill=COLOURS['pasture'], outline=(134, 100, 58), width=2)
+    animal(pen, columns[3]+15, y+j*gap-1, 2, 'vacas')
+    pen.text((columns[3]+46, y+j*gap), 'Potrero y ganado', font=list_font, fill=INK, anchor='lm')
     for k, s in enumerate(data['scenes']):
         pen.rectangle([columns[4], y+k*gap-11, columns[4]+22, y+k*gap+11], fill=(200, 0, 110))
         pen.text((columns[4]+11, y+k*gap), chr(65+k), font=font('bold', 17), fill='white', anchor='mm')

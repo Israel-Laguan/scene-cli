@@ -133,7 +133,7 @@ check(wtc['x'] <= -1000 and cx.max() <= -1000, f"city centre at x = {wtc['x']}, 
 ox = np.array(data['sectors'][0]['polygon'])[:, 0]
 check(old['x'] >= 1000 and ox.min() >= 1000, f"Old Las Flores at x = {old['x']}, and all of it east of x = {ox.min():.0f}")
 middle_ = {d['id'] for t in np.linspace(0, 1, 300) for d in data['districts'] if within(wtc['x']+t*(old['x']-wtc['x']), wtc['z']+t*(old['z']-wtc['z']), d)}-{'city', 'south'}
-check({'central', 'southeast'} <= middle_, f'districts between the two centres: {sorted(middle_)}')
+check({'central', 'industrial'} <= middle_, f'districts between the two centres: {sorted(middle_)}')
 runway = data['runway']
 middle = np.mean([runway['a'], runway['b']], 0)
 check(abs(airport['x']) <= 250 and abs(middle[0]) <= 250 and airport['z'] < -5000, f"airport on the axis (x = {airport['x']}, runway {middle[0]:.0f}) and {-airport['z']/1000:.1f} km inland")
@@ -154,13 +154,15 @@ thick = twice & np.roll(twice, 2, 0) & np.roll(twice, -2, 0) & np.roll(twice, 2,
 check(not thick.any(), f'no overlap: {thick.sum()*STEP**2} m2')
 check(len(data['districts']) == 11, f"{len(data['districts'])} districts")
 for s in data['sectors']:
+    if s['lore_km2'] is None:
+        continue
     check(abs(area(s['polygon'])/s['lore_km2']-1) <= .25, f"sector {s['id']}: {area(s['polygon']):.1f} km2, lore {s['lore_km2']}")
 
 # ---- Places.
 print('Places')
-check(len(places) == len(data['places']) == 87, f'{len(places)} places')
+check(len(places) == len(data['places']) == 86, f'{len(places)} places')
 farms = [p for p in places.values() if p.get('invented')]
-check(8 <= len(farms) <= 12 and all(p['district'] == 'south' for p in farms), f'{len(farms)} of them are farms and hamlets that are invented')
+check(8 <= len(farms) <= 12 and all(p['district'] == 'south' for p in farms), f'{len(farms)} of them are ranches, farms and hamlets that are invented')
 kinds = {'landmark', 'neighbourhood', 'transport', 'nature', 'industry', 'commerce', 'culture', 'government', 'education', 'leisure'}
 wrong = [p['id'] for p in places.values() if p['kind'] not in kinds or not p['front']]
 check(not wrong, f'every place has a kind and a front {wrong}')
@@ -356,8 +358,9 @@ for i in drive['roads']:
 way = np.vstack(whole)
 steps = np.hypot(*np.diff(way[:, :2], axis=0).T)
 check(steps.max() < 60 and line_distance(plaza['x'], plaza['z'], way) < 400 and line_distance(stop['x'], stop['z'], way) < 100, f'the roads {drive["roads"]} join, from the Plaza to the terminal')
-sector = data['sectors'][0]['polygon']
-town = np.array([inside(x_, z_, sector) or any(within(x_, z_, q) for q in data['districts'] if q['id'] != 'south') or inside(x_, z_, by_id['city']['polygons'][0]) for x_, z_ in way[1:, :2]])
+sectors = {q['id']: q for q in data['sectors']}
+in_ = lambda name, x_, z_: inside(x_, z_, sectors[name]['polygon']) if name in sectors else within(x_, z_, by_id[name])
+town = np.array([any(in_(k, x_, z_) for k in ('city', 'central', 'southeast', 'industrial', 'afueras', 'vieja_las_flores')) for x_, z_ in way[1:, :2]])
 minutes = (steps/1000/np.where(town, 40, 80)*60).sum()
 check(40 <= minutes <= 60 and abs(minutes-drive['minutes']) < 1, f"{minutes:.1f} minutes by car for {steps.sum()/1000:.1f} km, {steps[town].sum()/1000:.1f} km of them in town (the data says {drive['minutes']})")
 km = np.array([p['km'] for p in drive['points']])
@@ -368,33 +371,105 @@ first = next(q for q in red['stations'] if q['name'] == 'Centro Financiero')
 k0, k1 = (np.hypot(*(p[:, :2]-(q['x'], q['z'])).T).argmin() for q in (first, stop))
 part = p[k0:k1+1]
 size_ = np.hypot(*np.diff(part[:, :2], axis=0).T)
-outside = (part[1:, 0] > 2700) & (part[1:, 0] < 21400)
+outside = (part[1:, 0] > train['open_from']) & (part[1:, 0] < train['open_to'])
 names = [q['name'] for q in red['stations']]
 halts = len(names)-1-names.index('Centro Financiero')
 ride = (size_/1000/np.where(outside, train['open'], train['town'])*60).sum()+halts*train['stop']
 told = stop['minutes']-first['minutes']
 check(25 <= ride <= 40 and abs(ride-told) < 1, f'{ride:.1f} minutes on Línea 1 for {size_.sum()/1000:.1f} km and {halts} stops (the data says {told:.1f})')
-open_ = way[(way[:, 0] > 3000) & (way[:, 0] < 21000)]
-few = [q['name'] for q in red['stations'] if 3000 < q['x'] < 20500]
+open_ = way[(way[:, 0] > -6000) & (way[:, 0] < 21000)]
+few = [q['name'] for q in red['stations'] if -8000 < q['x'] < 15000]
 sight = np.array([line_distance(x_, z_, red['points']) for x_, z_ in open_[::5, :2]])
-check(len(few) <= 3 and (sight < 800).mean() > .8 and red['viaduct']['start'][0] <= 3000, f'in the open it stops at {few}, and runs on its viaduct {sight.min():.0f} to {sight.max():.0f} m from the road')
-dense = np.stack([np.interp(np.arange(0, steps.sum(), 20), np.append(0, steps.cumsum()), way[:, k]) for k in (0, 1)], 1)
-farm = np.array([kind_at(*q) == 'farmland' for q in dense])
-edge = np.flatnonzero(np.diff(np.concatenate([[0], farm.astype(int), [0]])))
-best = max(zip(edge[::2], edge[1::2]), key=lambda e: e[1]-e[0])
-check((best[1]-best[0])*20 >= 15000, f'{(best[1]-best[0])*.02:.1f} km of farmland along the road in one piece, from x = {dense[best[0], 0]:.0f} to {dense[best[1]-1, 0]:.0f}')
-wide = {1: [], -1: []}
-for k in range(best[0]+5, best[1]-5, 10):
-    w = dense[k+5]-dense[k-5]
-    w = np.array((w[1], -w[0]))/hypot(*w)
-    for s_ in wide:
-        kinds_ = [kind_at(*(dense[k]+w*s_*m)) for m in range(50, 1501, 50)]
-        wide[s_].append(np.mean([q == 'farmland' for q in kinds_ if q not in ('river', 'stones', 'urban')]) > .9 and kinds_.count('urban') < 9)
-check(min(np.mean(v) for v in wide.values()) > .6, f'the fields reach 1.5 km north of the road for {np.mean(wide[1]):.0%} of that, and south for {np.mean(wide[-1]):.0%}')
+check(len(few) <= 3 and (sight < 800).mean() > .8 and red['viaduct']['start'][0] <= -8600, f'in the open it stops at {few}, and runs on its viaduct {sight.min():.0f} to {sight.max():.0f} m from the road')
+
+# ---- What one sees on the way, in this order.
+print('The order of the land')
+along_ = np.arange(0, steps.sum(), 50)
+dense = np.stack([np.interp(along_, np.append(0, steps.cumsum()), way[:, k]) for k in (0, 1)], 1)
+order = ['ciudad', 'tierra_vacia', 'puerto_y_aeropuerto', 'llanos', 'afueras', 'industria', 'vieja_las_flores']
+
+
+def part_at(x_, z_):
+    """The part that the borders in the data give a point of the road, or None in the open."""
+    for name, areas in (('ciudad', ('city', 'central')), ('puerto_y_aeropuerto', ('southeast', 'port')), ('industria', ('industrial',)), ('afueras', ('afueras',)), ('vieja_las_flores', ('vieja_las_flores',))):
+        if any(in_(k, x_, z_) for k in areas):
+            return name
+
+
+marks = [part_at(*q) for q in dense]
+first_ = {name: marks.index(name) for name in order if name in marks}
+last_ = {name: len(marks)-1-marks[::-1].index(name) for name in first_}
+found = len(first_) == 5
+check(found and sorted(first_.values()) == [first_[k] for k in order if k in first_], f'the road goes through {[k for k in order if k in first_]} in this order')
+length = {}
+if found:
+    spans = dict(first_), dict(last_)
+    spans[0]['tierra_vacia'], spans[1]['tierra_vacia'] = last_['ciudad']+1, first_['puerto_y_aeropuerto']-1
+    spans[0]['llanos'], spans[1]['llanos'] = last_['puerto_y_aeropuerto']+1, first_['afueras']-1
+    length = {k: (spans[1][k]-spans[0][k]+1)*.05 for k in order}
+    told_ = {p_['id']: p_['to_km']-p_['from_km'] for p_ in drive['parts']}
+    check(list(told_) == order and all(abs(told_[k]-length[k]) < .4 for k in order), 'the parts of the drive agree: '+', '.join(f'{k} {length[k]:.1f} km' for k in order))
+    steps_ = [p_['part'] for p_ in drive['points']]
+    check(all(k in order for k in steps_) and [order.index(k) for k in steps_] == sorted(order.index(k) for k in steps_) and set(steps_) == set(order), 'every step of the drive has its part, in order')
+
+    empty = dense[spans[0]['tierra_vacia']:spans[1]['tierra_vacia']+1]
+    inner = empty[10:-10]  # The last 500 m at both ends belong to what lies there.
+    covers = {kind_at(*(q+np.array(v))) for q in inner[::2] for v in ((0, 0), (0, -400), (0, 400), (400, -400), (-400, 400))}
+    homes_ = [p_['id'] for p_ in places.values() if line_distance(p_['x'], p_['z'], inner) < 1000]+[h['x'] for h in data['houses'] if line_distance(h['x'], h['z'], inner) < 1000]
+    others = [i for i, p_ in lines.items() if i not in drive['roads'] and min(line_distance(*q, p_) for q in inner[::4]) < 400]
+    rows_ = [q_ for q_ in data['streets'] if line_distance(*q_['points'][0], inner) < 400]
+    check(length['tierra_vacia'] >= 5 and not covers & {'urban', 'farmland', 'pasture'} and not homes_ and not others and not rows_ and not any(within(*q, d_) for q in inner for d_ in data['districts']),
+          f"{length['tierra_vacia']:.1f} km of empty land: {sorted(covers)}, no district, place, house, street or other road {homes_+others}")
+    grass = np.array([kind_at(*q) == 'pasture' for q in dense])
+    edge = np.flatnonzero(np.diff(np.concatenate([[0], grass.astype(int), [0]])))
+    best = max(zip(edge[::2], edge[1::2]), key=lambda e: e[1]-e[0])
+    check((best[1]-best[0])*.05 >= 10, f'{(best[1]-best[0])*.05:.1f} km of pasture along the road in one piece, from x = {dense[best[0], 0]:.0f} to {dense[best[1]-1, 0]:.0f}')
+    wide = {1: [], -1: []}
+    for k in range(best[0]+20, best[1]-20, 4):
+        w = dense[k+5]-dense[k-5]
+        w = np.array((w[1], -w[0]))/hypot(*w)
+        for s_, far_ in ((1, 1500), (-1, 350)):
+            kinds_ = [kind_at(*(dense[k]+w*s_*m)) for m in range(50, far_, 50)]
+            wide[s_].append(np.mean([q == 'pasture' for q in kinds_]) > .85)
+    check(min(np.mean(v) for v in wide.values()) > .7, f'the grass reaches 1.5 km north of the road for {np.mean(wide[1]):.0%} of that, and 350 m south, as far as the viaduct, for {np.mean(wide[-1]):.0%}')
+    near_ = [f_ for f_ in data['fields'] if line_distance(*np.mean(f_['polygon'][:-1], 0), dense[spans[0]['llanos']:spans[1]['llanos']+1]) < 300]
+    check(not near_, f'no field of crops within 300 m of the road on the plains ({len(near_)})')
+    bounds = np.linspace(spans[0]['afueras'], spans[1]['afueras'], 4).astype(int)
+    built = [np.mean([kind_at(*(dense[k]+(0, v))) == 'urban' for k in range(a_, b_) for v in range(-700, 701, 50)]) for a_, b_ in zip(bounds, bounds[1:])]
+    check(2.5 <= length['afueras'] <= 4 and built[0] < .25 and built[0] < built[1] < built[2], f"{length['afueras']:.1f} km of outskirts that grow: {', '.join(f'{v:.0%}' for v in built)} of the ground is built on")
+check(len(data['pastures']) > 30 and len(data['herds']) > 50 and len(data['corrals']) > 10 and len(data['water_tanks']) > 30 and len(data['fences']) > 60 and all(in_('llanos', h['x'], h['z']) for h in data['herds']),
+      f"{len(data['pastures'])} fenced pastures of {np.mean([p_['area_km2'] for p_ in data['pastures']]):.1f} km2, {len(data['herds'])} herds, {len(data['corrals'])} corrals and {len(data['water_tanks'])} tanks")
+bank = [kind_at(q[0], q[1]+v) for q in main if 5000 < q[0] < 14500 and q[1] > -6000 for v in (-400, 400, 800)]
+check(np.mean([k == 'farmland' for k in bank]) > .75, f"crops stay along the river: {np.mean([k == 'farmland' for k in bank]):.0%} of the ground 400 m north, 400 m and 800 m south of it")
+
+axis = np.array(lines['corredor_logistico'])
+zone = sectors['zona_industrial_del_puerto']
+check(area(zone['polygon']) <= 4 and zone['district'] == 'port' and all(within(*q, by_id['port']) for q in zone['polygon']) and min(line_distance(port['x'], port['z'], zone['polygon']), 9e9) < 800,
+      f"the industrial zone at the port has {area(zone['polygon']):.1f} km2, {line_distance(port['x'], port['z'], zone['polygon']):.0f} m from the port")
+works = [p_['id'] for p_ in places.values() if p_['kind'] == 'industry' and line_distance(p_['x'], p_['z'], axis) < 3000 and not in_('zona_industrial_del_puerto', p_['x'], p_['z'])]
+works += [q['id'] for q in [by_id['industrial']]+[q for q in data['sectors'] if q['what'] == 'industry' and q['id'] != zone['id']] for r_ in (q.get('polygons') or [q['polygon']]) if min(line_distance(*v, axis) for v in r_) < 3000]
+open_land = [kind_at(x_+v, z_) for x_, z_, _ in axis[::3] for v in (-1000, -700, -400, 400, 700, 1000) if not in_('zona_industrial_del_puerto', x_+v, z_) and z_ < -700]
+check(not works and np.mean([k == 'urban' for k in open_land]) < .15, f"no other industry within 3 km of the road from the airport to the port {works}, and {np.mean([k == 'urban' for k in open_land]):.0%} of the ground beside it is built on")
+big_ = by_id['industrial']
+ids = {p_['id'] for p_ in places.values() if p_['district'] == 'industrial'}
+plant = np.array(big_['polygons'][0])
+check({'electra_battery_factory', 'zona_franca', 'neighborhoods_near_factories'} <= ids and 0 < old['x']-plant[:, 0].max() < 4000 and plant[:, 1].mean() < -7000 and not inside(x+93, z+93, plant) and plant[:, 0].max() < x,
+      f"the large industrial centre has {big_['area_km2']} km2, ends {old['x']-plant[:, 0].max():.0f} m west of the old town and lies outside the scene")
+outer = np.array(lines['autopista_exterior'])
+end = outer[-1]
+street_ = min((line_distance(end[0], end[1], p_), i) for i, p_ in lines.items() if i != 'autopista_exterior')
+rio_x = main[np.abs(main[:, 1]-end[1]).argmin(), 0]
+check(not any(meets(outer, r_['points']) for r_ in data['rivers']) and not any(b_['road'] == 'autopista_exterior' for b_ in data['bridges']) and outer[:, 0].max() < rio_x, 'the Circunvalación Exterior does not cross the river')
+check(street_[0] < 20 and end[1] < z-1000 and end[0] < rio_x and hypot(end[0]-x, end[1]-z) < 3000, f'it ends at ({end[0]:.0f}, {end[1]:.0f}), on {street_[1]}, {rio_x-end[0]:.0f} m west of the river and {z-end[1]:.0f} m north of the scene')
+for name_ in ('north', 'northeast', 'pacific'):
+    shared = np.array([q for q in by_id['central']['polygons'][0] if line_distance(*q, by_id[name_]['polygons'][0]) < 5])
+    green = np.mean([kind_at(*q) in ('forest', 'scrub', 'swamp') for q in shared])
+    check(len(shared) > 20 and green > .7, f'green land between the centre and {name_}: {green:.0%} of their border')
+
 check(len(data['fields']) > 300 and len({f['crop'] for f in data['fields']}) >= 5 and len(data['canals']) > 10 and len(data['tree_rows']) > 50, f"{len(data['fields'])} fields of {len({f['crop'] for f in data['fields']})} crops, {len(data['canals'])} canals and {len(data['tree_rows'])} rows of trees")
 centre = np.array((x+150, z+300))
 around = {}
-for name, v in dict(north=(0, -1), northwest=(-.7, -.7), west=(-1, 0), southwest=(-.7, .7), south=(0, 1)).items():
+for name, v in dict(north=(.1, -1), south=(0, 1), southeast=(.6, .8)).items():
     kinds_ = [kind_at(*(centre+np.array(v)*m)) for m in range(0, 3500, 20)]
     last = max(k for k, q in enumerate(kinds_) if q == 'urban')
     around[name] = np.mean([q == 'farmland' for q in kinds_[last+1:last+26]])

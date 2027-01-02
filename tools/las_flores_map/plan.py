@@ -67,37 +67,49 @@ ARCS = {
     'northeast_east': [(-10600, -15360), (-10550, -14140), (-10600, -12760)],
     'central_open': [(-10600, -12760), (-9700, -12380), (-8800, -11990)],
     'central_southeast': [(-8800, -11990), (-8680, -10800), (-8650, -9600)],
-    'central_industrial': [(-8650, -9600), (-8640, -7000), (-8650, -4580)],
-    'industrial_port': [(-8650, -4580), (-7000, -3900), (-4000, -2570), (-1500, -1820), (0, -1600), (1400, -1250), (2500, -900)],
-    'industrial_east': [(2500, -900), (2560, -1700), (2500, -2700)],
-    'industrial_southeast': [(-8650, -9600), (-8000, -8600), (-7000, -6800), (-5500, -5350), (-4000, -4350), (-2000, -3560), (0, -3080), (1500, -2850), (2500, -2700)],
-    'southeast_rest': [(2500, -2700), (2650, -4500), (2350, -6900), (1000, -7450), (-2000, -7550), (-4600, -7750), (-6600, -9000), (-7900, -10900), (-8800, -11990)],
-    'port_south': [(2500, -900), (3200, -930), (3900, -880)],
-    'south': [(4300, -500), (4350, -2600), (5000, -4900), (8000, -6100), (12000, -7500), (16000, -8900), (19300, -10300), (20900, -12300), (23000, -13200), (25300, -12600), (26400, -10600), (27200, -8500), (27000, -6300), (25500, -4600),
-        (22000, -2700), (17000, -1000), (12000, -100), (8000, 800), (5300, 700), (4300, -500)],
+    'central_east': [(-8650, -9600), (-8640, -7000), (-8650, -4580)],
+    'port_west': [(-3000, None), (-3000, -2850)],
+    'port_airport': [(-3000, -2850), (-1500, -2350), (0, -2050), (1500, -1800), (2700, -1400)],
+    'port_north': [(2700, -1400), (3300, -1180), (3900, -1000)],
+    'airport': [(2700, -1400), (2850, -3500), (2700, -6500), (1500, -7600), (-1500, -7600), (-2800, -6600), (-3050, -4500), (-3000, -2850)],
+    'industrial': [(17900, -5320), (19500, -6130), (21050, -6560), (21200, -7050), (21150, -8600), (21200, -10400), (20500, -11450), (18900, -11250), (18000, -9800), (17750, -7800), (17700, -6300), (17900, -5320)],
+    'south': [(4300, -500), (4150, -1250), (3100, -1550), (3080, -4700), (6000, -6500), (9500, -7500), (13000, -8600), (16000, -9900), (18000, -11900), (20300, -12800), (23000, -13500), (25300, -12600), (26400, -10600), (27200, -8500),
+        (27000, -6300), (25500, -4600), (22000, -2700), (17000, -1000), (12000, 100), (8000, 800), (5300, 700), (4300, -500)],
+    'port_zone': [(-2450, -1100), (-2400, -2150), (-1400, -2000), (-300, -1700), (-230, -900), (-330, -230), (-1200, -400), (-2000, -850), (-2450, -1100)],
+    'plains': [(3250, -1650), (3230, -4550), (6000, -6200), (9500, -7150), (13000, -8200), (14800, -8600), (14980, -6500), (14950, -3000), (14700, -1400), (12000, -350), (8500, 350), (5500, 350), (4600, -900), (3250, -1650)],
+    'outskirts': [(15050, -7000), (16500, -7800), (17600, -8000), (17600, -6300), (17750, -5350), (17300, -4750), (16000, -4600), (15050, -3900), (15050, -7000)],
     'old_town': [(21350, -7000), (21500, -8000), (22300, -8650), (23600, -8600), (24700, -8250), (25350, -7300), (25150, -6000), (24200, -5350), (22900, -5250), (21800, -5600), (21350, -7000)],
     'los_andes': [(22800, -28780), (21300, -28940), (20000, -29360), (18450, -29310), (18300, -29810), (19200, -30030), (19880, -30510), (20600, -30040), (22200, -29710), (24000, -29620), (25300, -29580), (25400, -29030), (24500, -28810),
         (22800, -28780)],
     'far_south': [(30800, -10500), (32200, -10700), (33000, -10300), (33100, -9100), (32300, -8450), (31200, -8550), (30650, -9200), (30800, -10500)],
-    'coast_west': [(-18300, None), (-18300, -8640)], 'coast_middle': [(-8650, None), (-8650, -4580)], 'coast_east': [(3900, None), (3900, -880)],
+    'coast_west': [(-18300, None), (-18300, -8640)], 'coast_middle': [(-8650, None), (-8650, -4580)], 'coast_east': [(3900, None), (3900, -1000)],
 }
 # A '-' walks the arc backwards. 'shore:a:b' is the coast from x = a to x = b.
 DISTRICTS = [
     # id, name, name in Spanish, lore km2, what it is, height in the lore, arcs, arcs of a hole
     ('city', 'City District', 'Distrito Ciudad (El Centro)', 30, 'centre', (10, 30), ['city'], []),
     ('central', 'Central District (Suburbs)', 'Distrito Central', 15, 'houses', (5, 20),
-     ['central_west', 'central_north', 'central_northeast', 'central_open', 'central_southeast', 'central_industrial', '-pacific_central'], ['city']),
+     ['central_west', 'central_north', 'central_northeast', 'central_open', 'central_southeast', 'central_east', '-pacific_central'], ['city']),
     ('north', 'North District', 'Distrito Norte', 20, 'houses', (5, 15), ['central_north', 'north_northeast', 'north_rest'], []),
     ('northeast', 'Northeast District', 'Distrito Noreste', 15, 'houses', (10, 30), ['central_northeast', '-northeast_east', '-northeast_rest', '-north_northeast'], []),
-    ('industrial', 'Industrial Zone District', 'Zona Industrial', 20, 'industry and houses', (20, 50), ['industrial_port', 'industrial_east', '-industrial_southeast', 'central_industrial'], []),
-    ('southeast', 'Southeast District', 'Distrito Sureste', None, 'airport', (10, 30), ['central_southeast', 'industrial_southeast', 'southeast_rest'], []),
-    ('port', 'Port District', 'Distrito Portuario', 15, 'port', (0, 5), ['shore:-8650:3900', 'coast_east', '-port_south', '-industrial_port', '-coast_middle'], []),
+    ('industrial', 'Industrial Zone District', 'Zona Industrial', 20, 'industry and houses', (20, 50), ['industrial'], []),
+    ('southeast', 'Southeast District', 'Distrito Sureste', None, 'airport', (10, 30), ['port_airport', 'airport'], []),
+    ('port', 'Port District', 'Distrito Portuario', 15, 'port', (0, 5), ['shore:-3000:3900', 'coast_east', '-port_north', '-port_airport', '-port_west'], []),
     ('pacific', 'Pacific Coast District', 'Costa Pacífica', 10, 'beach towns', (0, 5), ['shore:-18300:-8650', 'coast_middle', '-pacific_central', '-pacific_north_west', '-coast_west'], []),
-    ('south', 'South District', 'Distrito Sur', None, 'old town and farms', (10, 30), ['south'], []),
+    ('south', 'South District', 'Distrito Sur', None, 'old town and farms', (10, 30), ['south'], ['industrial']),
     ('los_andes', 'Los Andes District', 'Los Andes', 5, 'mountain', (1500, 3000), ['los_andes'], []),
     ('far_south', 'Far South District', 'Extremo Sur', 5, 'desert', (100, 200), ['far_south'], []),
 ]
-OLD_TOWN = ('old_town', 10)  # Vieja Las Flores is a part of the South District: its border, and its area in the lore.
+# Parts of a district: id, name, name in Spanish, district, what it is, lore km2, border.
+SECTORS = [
+    ('vieja_las_flores', 'Old Las Flores', 'Vieja Las Flores', 'south', 'old town', 10, 'old_town'),
+    ('zona_industrial_del_puerto', 'Port industrial zone', 'Zona Industrial del Puerto', 'port', 'industry', None, 'port_zone'),
+    ('llanos', 'Plains with livestock', 'Llanos Ganaderos', 'south', 'pastures', None, 'plains'),
+    ('afueras', 'Outskirts', 'Afueras de Vieja Las Flores', 'south', 'suburb', None, 'outskirts')]
+# Green land between the centre and its three suburbs: borders of districts, and metres from the border to each side.
+BELTS = [('central_north', 210), ('central_northeast', 190), ('pacific_central', 170)]
+# What one sees on the drive, in this order.
+PARTS = [('ciudad', 'La ciudad nueva'), ('tierra_vacia', 'Tierra vacía'), ('puerto_y_aeropuerto', 'Aeropuerto y puerto'), ('llanos', 'Llanos ganaderos'), ('afueras', 'Afueras'), ('industria', 'Zona Industrial'), ('vieja_las_flores', 'Vieja Las Flores')]
 
 # ---- Places: folder of the lore, x, z, kind, way the front looks, name in Spanish for the picture.
 PLACES = {
@@ -142,22 +154,22 @@ PLACES = {
         ('universidad_del_valle', -11620, -14420, 'education', 'south', 'Universidad del Valle'),
         ('vista_del_sol', -14350, -16340, 'neighbourhood', 'south', 'Vista del Sol')],
     'industrial': [
-        ('electra_battery_factory', -5150, -4250, 'industry', 'west', 'Fábrica de Baterías Electra'),
-        ('linea_2_azul', -6650, -5900, 'transport', 'east', 'Línea 2 Azul'),
-        ('mercado_popular_las_flores', 1700, -2100, 'commerce', 'north', 'Mercado Popular'),
-        ('neighborhoods_near_factories', -7950, -5950, 'neighbourhood', 'west', 'Barrios de las Fábricas'),
-        ('zona_franca', -420, -2130, 'commerce', 'west', 'Zona Franca')],
+        ('electra_battery_factory', 19600, -7600, 'industry', 'west', 'Fábrica de Baterías Electra'),
+        ('linea_2_azul', 18600, -7150, 'transport', 'east', 'Línea 2 Azul'),
+        ('mercado_popular_las_flores', 20200, -7130, 'commerce', 'north', 'Mercado Popular'),
+        ('neighborhoods_near_factories', 18500, -8900, 'neighbourhood', 'west', 'Barrios de las Fábricas'),
+        ('zona_franca', 20100, -10000, 'commerce', 'west', 'Zona Franca')],
     'southeast': [
         ('aeropuerto_internacional_de_las_flores', 0, -5750, 'transport', 'south', 'Aeropuerto Internacional'),
-        ('camino_verde', -3100, -4850, 'neighbourhood', 'south', 'Camino Verde'),
+        ('camino_verde', -1700, -4750, 'neighbourhood', 'south', 'Camino Verde'),
         ('sierra_verde_park', 620, -4550, 'nature', 'south', 'Parque Sierra Verde'),
-        ('southeast', -4600, -6900, 'neighbourhood', 'south', 'Sureste')],
+        ('southeast', 1350, -7050, 'neighbourhood', 'south', 'Sureste')],
     'port': [
         ('acuario_las_flores', 1400, -350, 'leisure', 'east', 'Acuario Las Flores'),
-        ('centro_empresarial_chino_latino', -850, -1400, 'commerce', 'south', 'Centro Empresarial Chino-Latino'),
-        ('linea_3_verde', -4200, -2380, 'transport', 'south', 'Línea 3 Verde'),
+        ('centro_empresarial_chino_latino', -600, -1950, 'commerce', 'south', 'Centro Empresarial Chino-Latino'),
+        ('linea_3_verde', -2000, -2450, 'transport', 'south', 'Línea 3 Verde'),
         ('parque_de_atracciones_las_flores', 1850, -650, 'leisure', 'west', 'Parque de Atracciones'),
-        ('port_area', -2350, -1500, 'neighbourhood', 'south', 'Zona Portuaria'),
+        ('port_area', -1650, -1300, 'neighbourhood', 'south', 'Zona Portuaria'),
         ('puerto_de_las_flores', 0, -130, 'transport', 'south', 'Puerto de Las Flores')],
     'pacific': [
         ('bahia_de_las_olas', -15050, -7100, 'neighbourhood', 'south', 'Bahía de las Olas'),
@@ -165,7 +177,7 @@ PLACES = {
         ('pacific_coast', -13000, -5800, 'neighbourhood', 'south', 'Costa Pacífica'),
         ('playa_de_los_vientos', -11600, -4790, 'nature', 'south', 'Playa de los Vientos')],
     'south': [
-        ('agricultural_valley', 11000, -3100, 'nature', 'east', 'Valle Agrícola'),
+        ('agricultural_valley', 11000, -1950, 'nature', 'east', 'Valle Agrícola'),
         ('community_center_south', 22330, -6850, 'culture', 'north', 'Centro Comunitario Sur'),
         ('old_las_flores', 23130, -7480, 'landmark', 'west', 'Vieja Las Flores'),
         ('san_miguel_dam', 24750, -7100, 'industry', 'west', 'Represa San Miguel'),
@@ -191,51 +203,50 @@ PLACES = {
 }
 # Farms and hamlets along the drive. They are not in the lore, so they are `invented` in map.json. All lie in the South District.
 FARMS = [
-    ('hacienda_san_isidro', 6100, -3100, 'industry', 'south', 'Hacienda San Isidro'),
-    ('el_cruce', 5250, -1500, 'neighbourhood', 'north', 'El Cruce'),
+    ('estancia_san_isidro', 5900, -3750, 'industry', 'south', 'Estancia San Isidro'),
     ('parador_el_descanso', 8500, -3390, 'commerce', 'south', 'Parador El Descanso'),
-    ('santa_rosa', 9700, -900, 'neighbourhood', 'north', 'Santa Rosa'),
-    ('vivero_las_dalias', 10300, -4750, 'industry', 'south', 'Vivero Las Dalias'),
-    ('los_molles', 12300, -3680, 'neighbourhood', 'north', 'Los Molles'),
-    ('hacienda_las_amapolas', 13900, -6300, 'industry', 'south', 'Hacienda Las Amapolas'),
-    ('hacienda_el_molino', 14400, -2150, 'industry', 'north', 'Hacienda El Molino'),
-    ('capilla_del_camino', 15150, -5290, 'culture', 'south', 'Capilla del Camino'),
-    ('la_acequia', 16900, -7250, 'neighbourhood', 'south', 'La Acequia'),
-    ('silos_del_valle', 19950, -7130, 'industry', 'south', 'Silos del Valle'),
+    ('santa_rosa', 9300, -1100, 'neighbourhood', 'north', 'Santa Rosa'),
+    ('estancia_la_dalia', 10300, -5400, 'industry', 'south', 'Estancia La Dalia'),
+    ('capilla_del_camino', 13050, -4720, 'culture', 'south', 'Capilla del Camino'),
+    ('estancia_los_algarrobos', 13500, -6700, 'industry', 'south', 'Estancia Los Algarrobos'),
+    ('hacienda_el_molino', 14400, -2250, 'industry', 'north', 'Hacienda El Molino'),
+    ('casas_del_camino', 15700, -5900, 'neighbourhood', 'south', 'Casas del Camino'),
+    ('los_molles', 16500, -5050, 'neighbourhood', 'north', 'Los Molles'),
+    ('la_acequia', 17100, -6500, 'neighbourhood', 'south', 'La Acequia'),
     ('hacienda_la_esperanza', 18800, -3750, 'industry', 'north', 'Hacienda La Esperanza')]
 ON_WATER = ('rio_grande_dam', 'san_miguel_dam', 'rio_de_las_flores')
 
 # ---- Roads. The class sets the width and the steepest grade. 'route' finds its own way over the hills between the points.
 CLASSES = {'highway': (28, .07), 'artery': (26, .09), 'road': (14, .11), 'mountain': (9, .14), 'street': (6, .09), 'track': (6, .1)}
-# Kilometres per hour for the time of a drive. In town means in a district of the city, or in Vieja Las Flores.
+# Kilometres per hour for the time of a drive. In town means in any district but the South District, and there in the outskirts and the old town.
 SPEED = dict(town=40, highway=100, artery=80, road=60, track=30)
 RING = [(-11900, -7050), (-10400, -6430), (-9900, -6280), (-9570, -6550), (-9540, -7840), (-9530, -9130), (-9560, -10940), (-9950, -11630), (-11300, -12210), (-13500, -13080), (-14080, -12950), (-14130, -11670), (-14120, -9920),
         (-14080, -8450), (-13700, -7830), (-11900, -7050)]
 ROADS = [
     ('avenida_de_las_naciones', 'Avenida de las Naciones', 'artery', False, [(-11300, -16940), (-11300, -15940), (-11300, -14040), (-11300, -12210), (-11300, -10940), (-11300, -9340), (-11130, -8520), (-10700, -7450), (-10420, -6740), (-10400, -6430), (-10400, -5680), (-10400, -5180),
         (-10400, -4610)]),
-    ('avenida_independencia', 'Avenida Independencia', 'artery', False, [(-13900, -13530), (-13870, -12570), (-13600, -11260), (-12950, -9800), (-12300, -9340), (-11300, -9340), (-9530, -9340), (-8650, -9050), (-8050, -8000), (-7300, -6650), (-6000, -5350), (-4000, -4050), (-2000, -3250),
-        (0, -2650)]),
+    ('avenida_independencia', 'Avenida Independencia', 'artery', False, [(-13900, -13530), (-13870, -12570), (-13600, -11260), (-12950, -9800), (-12300, -9340), (-11300, -9340), (-9530, -9340), (-8650, -9250), (-7650, -8450), (-6850, -7100), (-5700, -5600), (-4300, -4450), (-2900, -3600), (-1400, -3050), (0, -2650)]),
     ('circunvalacion_las_flores', 'Circunvalación de Las Flores', 'artery', False, RING),
     ('carretera_del_valle', 'Carretera del Valle', 'artery', False, [(0, -2650), (1300, -2420), (2700, -2300), (4800, -2050), (6600, -2350), (8400, -3200), (10300, -3450), (12100, -4350), (14100, -4550), (16000, -5500), (17900, -5650), (19500, -6550), (20900, -6950), (21800, -7330),
         (22180, -7363), (22290, -7363), (22440, -7363), (22600, -7363), (22740, -7363), (22800, -7363), (23250, -7300)]),
     ('bulevar_progreso', 'Bulevar Progreso', 'artery', False, [(-13730, -7850), (-12850, -8560), (-12000, -9120), (-11300, -9340), (-10300, -9840), (-9540, -10190), (-8900, -10160)]),
     ('avenida_esperanza', 'Avenida Esperanza', 'artery', False, [(-13730, -7850), (-12600, -7810), (-11200, -7430), (-10050, -7290), (-9540, -7590), (-8820, -7670)]),
     ('paseo_de_las_estrellas', 'Paseo de las Estrellas', 'artery', False, [(-10050, -7290), (-10400, -7680), (-10950, -7930), (-12200, -8560), (-13400, -9580), (-14120, -10420), (-15000, -11300), (-15700, -11890), (-16700, -12800), (-17350, -13760), (-17200, -14500)]),
-    ('costanera', 'Costanera', 'artery', False, [(-18200, -7960), (-17200, -7560), (-16550, -7560), (-16000, -7750), (-15200, -7530), (-14500, -7070), (-13950, -6340), (-13000, -5650), (-11900, -5160), (-10400, -4610), (-9000, -4140), (-7000, -3250), (-4500, -2200),
-        (-2000, -1130), (0, -620)]),
-    ('avenida_del_puerto', 'Avenida del Puerto', 'artery', False, [(-9570, -6550), (-8800, -5500), (-7800, -4700), (-5600, -3600), (-2900, -2050), (-1200, -1250), (0, -620)]),
+    ('costanera', 'Costanera', 'artery', False, [(-18200, -7960), (-17200, -7560), (-16550, -7560), (-16000, -7750), (-15200, -7530), (-14500, -7070), (-13950, -6340), (-13000, -5650), (-11900, -5160), (-10400, -4610), (-8850, -4120)]),
+    ('avenida_del_puerto', 'Avenida del Puerto', 'artery', False, [(-2900, -3600), (-2550, -2750), (-1800, -1800), (-900, -1150), (0, -620)]),
+    ('calle_roja', 'Calle Roja', 'road', False, [(-9570, -6550), (-9100, -6150), (-8850, -5500), (-9300, -4900), (-10400, -5180)]),
     ('corredor_logistico', 'Corredor Logístico', 'highway', False, [(0, -230), (0, -620), (30, -1700), (0, -2650), (-60, -4200), (0, -5550)]),
     ('carretera_del_norte', 'Carretera del Norte', 'artery', False, [(0, -5550), (1200, -5560), (1880, -6200), (1700, -7700), (700, -10200), (300, -13000)]),
-    ('carretera_del_aeropuerto', 'Carretera del Aeropuerto', 'artery', False, [(-9560, -10940), (-8600, -10300), (-7300, -8700), (-5600, -7000), (-3700, -5600), (-2000, -5350), (0, -5550)]),
+    ('carretera_del_aeropuerto', 'Carretera del Aeropuerto', 'artery', False, [(-2900, -3600), (-2500, -4500), (-1800, -5350), (-900, -5560), (0, -5550)]),
     ('avenida_bilingue', 'Avenida Bilingüe', 'road', False, [(-11300, -14040), (-12200, -14230), (-13000, -14450), (-13700, -15000), (-14150, -15980), (-14500, -16300)]),
     ('camino_del_parque', 'Camino del Parque', 'road', False, [(-17200, -14500), (-16600, -14540), (-15750, -14240), (-14900, -13780), (-14080, -13650), (-13900, -13530), (-13870, -13150)]),
-    ('calle_de_las_fabricas', 'Calle de las Fábricas', 'road', False, [(-8700, -6900), (-7950, -6150), (-7300, -5300), (-5800, -4500), (-4900, -4050), (-4000, -4050)]),
+    ('calle_de_las_fabricas', 'Calle de las Fábricas', 'road', False, [(18250, -5830), (18350, -6800), (18250, -8200), (18700, -9500), (19400, -10600), (20500, -10600), (20700, -9500), (20650, -8200), (20700, -7400), (20600, -6860)]),
+    ('avenida_de_la_electra', 'Avenida de la Electra', 'road', False, [(18250, -8200), (19500, -8180), (20650, -8200), (21600, -8180), (22310, -8200)]),
     ('avenida_del_delta', 'Avenida del Delta', 'road', False, [(0, -620), (900, -480), (1550, -600), (2050, -1000), (2000, -2350)]),
     ('calle_del_mercado', 'Calle del Mercado', 'road', False, [(-12050, -7110), (-12080, -6250), (-11900, -6080), (-10400, -5480)]),
-    ('autopista_exterior', 'Autopista de Circunvalación Exterior', 'highway', True, [(-33990, -16900), (-26500, -17400), (-19990, -18420), (-16500, -18420), (-13900, -17740), (-11300, -16940), (-5500, -14300), (300, -13000), (8000, -12300), (16000, -12900), (21900, -14000), (26500, -12700), (29000, -10800),
-        (30050, -7700), (33500, -6100), (37990, -3300)]),
-    ('carretera_del_rio', 'Carretera del Río', 'road', False, [(22290, -7363), (22275, -7750), (22310, -8200), (22330, -9500), (21900, -11500), (21700, -13000), (21900, -14000)]),
+    ('autopista_exterior', 'Autopista de Circunvalación Exterior', 'highway', True, [(-33990, -16900), (-26500, -17400), (-19990, -18420), (-16500, -18420), (-13900, -17740), (-11300, -16940), (-5500, -14300), (300, -13000), (8000, -12300), (15000, -12600),
+        (19800, -13100), (21350, -12000), (21600, -10300), (22330, -9300)]),
+    ('carretera_del_rio', 'Carretera del Río', 'road', False, [(22290, -7363), (22275, -7750), (22310, -8200), (22330, -9300), (22250, -11300), (22000, -13000), (21900, -14000)]),
     ('carretera_del_desierto', 'Carretera del Desierto', 'road', True, [(23250, -7300), (23850, -6400), (24330, -6150), (26600, -6400), (30050, -7700)]),
     ('camino_de_san_pedro', 'Camino de San Pedro', 'road', True, [(30050, -7700), (31750, -8600), (31740, -9650), (32400, -9350)]),
     ('carretera_de_los_andes', 'Carretera de los Andes', 'mountain', True, [(21900, -14000), (22050, -17500), (21900, -21000), (21900, -24500), (22600, -27000), (22960, -29350)]),
@@ -247,14 +258,11 @@ ROADS = [
     ('calle_de_los_arboles', 'Calle de los Árboles', 'road', False, [(-11560, -9340), (-11350, -9080), (-10500, -8520), (-9540, -7990), (-8820, -7670)]),
     ('calle_del_noreste', 'Calle del Noreste', 'road', False, [(-11300, -15240), (-12200, -15350), (-13200, -15700), (-14150, -15980)]),
     ('camino_de_la_represa', 'Camino de la Represa', 'road', False, [(23850, -6400), (24250, -6450), (24650, -6840)]),
-    ('camino_del_sureste', 'Camino del Sureste', 'road', False, [(-3700, -5600), (-4500, -6750), (-4200, -9500), (-5500, -14300)]),
-    ('camino_de_la_acequia', 'Camino de la Acequia', 'track', False, [(4800, -2050), (5300, -3000), (7800, -3950), (10300, -4900), (13900, -6150), (16900, -7100), (19800, -8100), (22310, -8200)]),
-    ('camino_de_los_molinos', 'Camino de los Molinos', 'track', False, [(4800, -2050), (5300, -1300), (5700, -200), (7600, -200), (9700, -750), (12000, -1500), (14400, -2000), (16500, -3000), (18800, -3900), (21000, -4700), (22500, -5400), (23850, -6400)]),
-    ('camino_de_san_isidro', 'Camino de San Isidro', 'track', False, [(8400, -3200), (8150, -4080)]),
-    ('camino_de_los_molles', 'Camino de Los Molles', 'track', False, [(12100, -4350), (12280, -3800), (12420, -3200), (12600, -1650)]),
-    ('camino_de_las_amapolas', 'Camino de las Amapolas', 'track', False, [(12100, -4350), (12000, -5480)]),
-    ('camino_de_la_capilla', 'Camino de la Capilla', 'track', False, [(16000, -5500), (15500, -6600)]),
-    ('camino_de_la_esperanza', 'Camino de la Esperanza', 'track', False, [(17900, -5650), (18150, -4900), (18300, -3680)]),
+    ('camino_de_las_estancias', 'Camino de las Estancias', 'track', False, [(4800, -2050), (5300, -3100), (5900, -3600), (7900, -4300), (10300, -5250), (13500, -6550), (15400, -6400), (17100, -6350), (18330, -6800)]),
+    ('camino_de_los_molinos', 'Camino de los Molinos', 'track', False, [(4800, -2050), (5300, -1300), (5700, -200), (7600, -450), (9300, -1200), (12000, -1800), (14400, -2400), (16500, -3000), (18800, -3900), (21000, -4700), (22500, -5400), (23850, -6400)]),
+    ('camino_de_san_isidro', 'Camino de San Isidro', 'track', False, [(8400, -3200), (8150, -4380)]),
+    ('camino_del_ganado', 'Camino del Ganado', 'track', False, [(11900, -5900), (12100, -4350), (12380, -3200), (12600, -1950)]),
+    ('camino_de_la_esperanza', 'Camino de la Esperanza', 'track', False, [(16000, -5500), (16700, -4700), (17000, -3180)]),
 ]
 # The avenue under the raised end of Línea 1, and the streets that leave the scene at its own crossings.
 TERMINAL = [(20900, -6560), (21500, -6740), (22150, -6930), (22460, -7050), (22580, -7150), (22600, -7230), (22600, -7275), (22600, -7390), (22600, -7525)]
@@ -264,11 +272,13 @@ for k, (name, z) in enumerate((('Primera', 3), ('Segunda', 39), ('Tercera', 75),
 for k, (name, x) in enumerate((('Primero', 3), ('Segundo', 45), ('Tercero', 141), ('Cuarto', 183)), 1):
     ROADS.append((f'pasaje_{k}', f'Pasaje {name}', 'street', False, [(OLD_SCENE['x']+x, OLD_SCENE['z']-15), (OLD_SCENE['x']+x, OLD_SCENE['z']+110), (OLD_SCENE['x']+x, OLD_SCENE['z']+260)]))
 TRAIL = [(22050, -29230), (21200, -29560), (20420, -29510), (19880, -29940), (19880, -30210)]
-BRIDGE_NAMES = {('carretera_del_valle', 'rio_de_las_flores'): 'Puente Viejo', ('autopista_exterior', 'rio_de_las_flores'): 'Puente del Norte', ('camino_de_los_molles', 'rio_de_las_flores'): 'Puente de Los Molles'}
+BRIDGE_NAMES = {('carretera_del_valle', 'rio_de_las_flores'): 'Puente Viejo', ('camino_del_ganado', 'rio_de_las_flores'): 'Puente del Ganado'}
 # The drive from the centre to Vieja Las Flores: these roads one after another, from the first point to the last.
 DRIVES = [('centro_a_vieja', 'De la Plaza de la Constitución a Vieja Las Flores', (-11560, -9340), (22600, -7363), ['avenida_independencia', 'carretera_del_valle'])]
-# Streets of houses, drawn by a program where the ground is urban: district, metres between two of them, degrees from north-south.
-STREETS = [('city', 260, 0), ('central', 300, 0), ('north', 260, 0), ('northeast', 300, 0), ('industrial', 420, -33), ('port', 330, -24), ('pacific', 230, -22), ('southeast', 340, 0), ('south', 150, 8)]
+# Streets of houses, drawn by a program where the ground is urban: district or sector, metres between two of them, and the two directions
+# in degrees from the north to the east. They follow the avenues there.
+STREETS = [('city', 260, 0, 112), ('central', 300, 0, 112), ('north', 260, 42, 132), ('northeast', 300, 0, 112), ('industrial', 420, 0, 90), ('zona_industrial_del_puerto', 300, -38, 52), ('pacific', 230, 22, 112), ('southeast', 260, 0, 90),
+           ('afueras', 210, -20, 70), ('vieja_las_flores', 150, 8, 98)]
 
 # ---- The fields of the valley lie in a grid that follows it: origin, degrees from the east to the north, length, and half the width.
 FIELDS = dict(origin=(2500, -1900), angle=18, length=27500, half=8200)
@@ -276,41 +286,45 @@ FIELDS = dict(origin=(2500, -1900), angle=18, length=27500, half=8200)
 CROPS = dict(maiz=('Maíz', (172, 200, 112), .2, .07), alfalfa=('Alfalfa', (140, 186, 104), .22, .08), cebolla=('Cebolla', (196, 216, 150), .13, .05), oregano=('Orégano', (158, 180, 124), .12, .03), vina=('Viña', (178, 186, 120), .08, .04),
              flores=('Flores', (230, 172, 188), .07, .03), olivos=('Olivos', (150, 164, 122), .03, .58), barbecho=('Barbecho', (198, 172, 138), .15, .12))
 OLIVES = 5200  # Metres along the valley where the olive groves thin out.
+# The livestock of the plains: kind, name, share of the pastures, animals for each square kilometre.
+LIVESTOCK = [('vacas', 'Vacas', .5, 35), ('ovejas', 'Ovejas', .3, 90), ('llamas', 'Llamas', .2, 45)]
 # The bands of the land from the sea to the tops, after the country around Tacna: name, from and to in metres, ground, what grows there. For scene builders.
 ZONES = [
     ('Playa y borde costero', 0, 20, ['beach', 'desert'], ['grama salada', 'totora in wet places']),
     ('Lomas de la costa', 60, 1000, ['scrub', 'desert'], ['herbs and small flowers in the season of fog', 'tillandsia', 'cactus']),
     ('Pampa', 20, 300, ['desert'], ['almost nothing', 'a few small crescent dunes']),
     ('Valle de riego', 2, 60, ['farmland', 'stones'], ['maize', 'alfalfa', 'onion', 'oregano', 'vines', 'olive groves near the sea', 'molle', 'cane along the canals', 'eucalyptus and casuarina as windbreaks']),
+    ('Llanos ganaderos', 5, 60, ['pasture'], ['dry grass', 'a few molle and algarrobo trees by the tanks']),
     ('Estribaciones', 300, 2000, ['rock', 'desert'], ['bare ribbed slopes', 'a few cactus']),
     ('Laderas de cactus', 2000, 3000, ['scrub', 'rock'], ['column cactus', 'low thorn bushes', 'stone terraces near villages']),
     ('Cumbres', 2450, 3000, ['rock', 'snow'], ['ichu grass', 'thin streaks of snow']),
     ('Bosque del oeste', 0, 1900, ['forest', 'swamp'], ['dense wood, invented: the real country has none'])]
 
 # ---- Metro: id, name, colour, line, stations. A station with a 1 at its end is not in the lore.
-TRAIN = dict(town=60, open=110, stop=.5)  # Kilometres per hour between stations, and minutes for each stop.
+TRAIN = dict(town=60, open=110, stop=.5, open_from=-8650, open_to=15000)  # Kilometres per hour between stations, minutes for each stop, and the open country from x to x.
+TRUNK = [(-5600, -4870), (-4200, -3960), (-2800, -3220), (-1300, -2700), (0, -2330)]  # All three lines share this piece of viaduct in the empty land.
+PLAINS = [(1500, -2080), (2700, -1970), (4800, -1730), (6700, -2050), (8500, -2880), (10400, -3130), (12220, -4020), (14220, -4220), (16100, -5170), (17700, -5300)]  # Línea 1 and Línea 2 share this one.
 METRO = [
     ('linea_1_roja', 'Línea 1 Roja', '#d22f2f',
      [(-17200, -14500), (-16600, -14360), (-15600, -13920), (-14700, -13560), (-13900, -13530), (-12800, -13230), (-11800, -12740), (-11300, -12210), (-11300, -10940), (-11300, -9340), (-11130, -8520), (-10700, -7450),
-      (-10420, -6740), (-10400, -6430), (-10400, -5680), (-10150, -5330), (-9500, -5200), (-8650, -5120), (-7000, -4600), (-5000, -3650), (-3000, -2980), (-1000, -2480), (300, -2250), (1500, -2050), (2700, -1970), (4800, -1730),
-      (6700, -2050), (8500, -2880), (10400, -3130), (12220, -4020), (14220, -4220), (16100, -5170), (18000, -5320), (19600, -6210)]+TERMINAL[:-1]+[(22600, -7550)],
+      (-10420, -6740), (-10400, -6430), (-10400, -5680), (-10150, -5400), (-9500, -5400), (-8650, -5600), (-7600, -5650), (-6600, -5370)]+TRUNK+PLAINS+[(19600, -6210)]+TERMINAL[:-1]+[(22600, -7550)],
      [('Terminal Norte Las Flores', -17200, -14500), ('Zona Rosa', -14700, -13560), ('Parque de las Montañas', -13900, -13530), ('Naciones Norte', -11300, -10940), ('Centro Financiero', -11300, -9340),
-      ('Teatro Nacional', -10850, -7860), ('Mercado Central', -10400, -5810), ('Talleres', -7000, -4600, 1), ('Las Fábricas', -4150, -3350, 1), ('Zona Franca', -420, -2370), ('Mercado Popular', 1500, -2050),
-      ('El Descanso', 8500, -2880, 1), ('Los Molles', 12220, -4020, 1), ('Campo Viejo', 20900, -6560, 1), ('Terminal Vieja Las Flores', 22600, -7399)]),
+      ('Teatro Nacional', -10850, -7860), ('Mercado Central', -10400, -5810), ('Cruce del Puerto', 0, -2330, 1), ('El Descanso', 8500, -2880, 1), ('Los Molles', 16100, -5170, 1), ('Mercado Popular', 19600, -6210),
+      ('Campo Viejo', 20900, -6560, 1), ('Terminal Vieja Las Flores', 22600, -7399)]),
     ('linea_2_azul', 'Línea 2 Azul', '#2457c5',
-     [(-13900, -13530), (-13870, -12570), (-13600, -11260), (-12950, -9800), (-12300, -9340), (-11300, -9340), (-9530, -9340), (-8650, -9050), (-8050, -8000), (-7300, -6650), (-6000, -5350), (-4000, -4050), (-3900, -3980),
-      (-2700, -3150), (-1900, -2200), (-900, -1250), (300, -700)],
-     [('Parque de las Montañas', -13900, -13530), ('Hospital', -12950, -9800), ('Centro Financiero', -11300, -9340), ('Independencia Este', -9530, -9340), ('Fábricas I', -7300, -6650), ('Fábricas II', -6000, -5350),
-      ('Fábricas III', -3900, -3980), ('Zona Portuaria', -1900, -2200), ('Muelles', 300, -700)]),
+     [(-13900, -13530), (-13870, -12570), (-13600, -11260), (-12950, -9800), (-12300, -9340), (-11300, -9340), (-9530, -9340), (-8650, -9200), (-7750, -8350), (-7000, -7000), (-6400, -5800)]+TRUNK+PLAINS+[
+      (18250, -5650), (18600, -6400), (18800, -7300), (19050, -8500), (19500, -9500), (20100, -9820)],
+     [('Parque de las Montañas', -13900, -13530), ('Hospital', -12950, -9800), ('Centro Financiero', -11300, -9340), ('Independencia Este', -9530, -9340), ('Cruce del Puerto', 0, -2330, 1), ('Los Molles', 16100, -5170, 1),
+      ('Fábricas I', 18600, -6400), ('Fábricas II', 19050, -8500), ('Fábricas III', 20100, -9820)]),
     ('linea_3_verde', 'Línea 3 Verde', '#1d8a4a',
-     [(-8980, -10170), (-9540, -10190), (-10300, -9840), (-11300, -9340), (-12000, -9120), (-12850, -8560), (-13500, -7940), (-12600, -7810), (-11200, -7430), (-10050, -7290), (-9540, -7590), (-9000, -7500), (-8480, -6500),
-      (-7900, -5000), (-6900, -3600), (-4200, -2240), (-1800, -1300), (-200, -900)],
-     [('El Barrio de los Chinos', -8980, -10170), ('Centro Financiero', -11300, -9340), ('Parque de los Pioneros', -13500, -7940), ('Universidad Nacional', -9000, -7500), ('Puerto Oeste', -4200, -2240, 1), ('Puerto', -200, -900)]),
+     [(-8980, -10170), (-9540, -10190), (-10300, -9840), (-11300, -9340), (-12000, -9120), (-12850, -8560), (-13500, -7940), (-12600, -7810), (-11200, -7430), (-10050, -7290), (-9540, -7590), (-9000, -7500), (-8300, -7000),
+      (-7400, -6150), (-6500, -5440)]+TRUNK[:3]+[(-2150, -2700), (-1750, -1950), (-1000, -1400), (-200, -900)],
+     [('El Barrio de los Chinos', -8980, -10170), ('Centro Financiero', -11300, -9340), ('Parque de los Pioneros', -13500, -7940), ('Universidad Nacional', -9000, -7500), ('Zona Portuaria', -1750, -1950), ('Puerto', -200, -900)]),
 ]
-RAIL = [('tren_puerto_aeropuerto', 'Tren Puerto - Central - Aeropuerto',
-         [(160, -260), (230, -1000), (-500, -2000), (-2500, -2800), (-5400, -4350), (-7500, -6300), (-9150, -8080), (-10200, -9150), (-11120, -9400), (-11000, -10200), (-10000, -11000), (-8500, -10450), (-7000, -8600), (-4800, -6450), (-2300, -5150),
-          (170, -5610)],
-         [('Estación de Carga del Puerto', 160, -260), ('Estación de Tren Universidad', -9150, -8080), ('Estación de Tren Central', -11120, -9400), ('Estación del Aeropuerto', 170, -5610)])]
+RAIL = [('tren_central_puerto', 'Tren Central - Puerto',
+         [(-11120, -9400), (-10200, -9150), (-9150, -8080), (-8300, -7850), (-7350, -7050), (-5850, -5330), (-4250, -4200), (-2850, -3420), (-1400, -2880), (-350, -2350), (140, -1750), (230, -1000), (160, -260)],
+         [('Estación de Tren Central', -11120, -9400), ('Estación de Tren Universidad', -9150, -8080), ('Estación de Carga del Puerto', 160, -260)]),
+        ('tren_puerto_aeropuerto', 'Tren Puerto - Aeropuerto', [(230, -1000), (200, -2000), (230, -3200), (230, -4600), (170, -5610)], [('Estación del Aeropuerto', 170, -5610)])]
 FERRY = ('ferry_isla_de_oro', 'Transbordador a la Isla de Oro', [(-15350, -6960), (-15700, -6000), (-16600, -5160), (-17000, -5090)])
 
 # ---- Port and airport.
@@ -327,13 +341,13 @@ SCENES = [
     ('muelles', 'Muelles del puerto', 'puerto_de_las_flores', (-450, -350), (900, 1000), 'ocean', 'Ships, cranes and containers at the end of the central axis, with the sea on three sides.'),
     ('terminal_aerea', 'Terminal del aeropuerto', 'aeropuerto_internacional_de_las_flores', (-450, -6300), (900, 800), 'urban', 'Terminal and runway with the whole wall of the Andes behind them: the first view of every visitor.'),
     ('bahia', 'Paseo de la Bahía de las Olas', 'bahia_de_las_olas', (-15400, -7300), (700, 560), 'beach', 'Surf, food stalls and the coast road around a round bay, for daylight and for a warm night.'),
-    ('fabricas', 'Barrio junto a la Electra', 'electra_battery_factory', (-5450, -4510), (600, 520), 'urban', 'Houses against the wall of a battery factory show what the city costs.'),
+    ('fabricas', 'Barrio junto a la Electra', 'electra_battery_factory', (19300, -7860), (600, 520), 'urban', 'Houses against the wall of a battery factory show what the city costs.'),
     ('pantanos', 'Pasarela de los pantanos', 'forest_and_swamps', (-18300, -10340), (500, 500), 'swamp', 'Flooded forest with a boardwalk: the only dense nature scene, and a close horizon is cheap to draw.'),
     ('represa_rio_grande', 'Represa Río Grande', 'rio_grande_dam', (22800, -29910), (1000, 1000), 'rock', 'A wall of concrete between a mountain lake and a fall, with the city far below.'),
     ('san_pedro', 'San Pedro de los Pescadores', 'san_pedro_de_los_pescadores', (31360, -9950), (640, 420), 'desert', 'A thin green line of river and boats in the open desert, where the smugglers pass.'),
-    ('valle', 'Campos del Valle Agrícola', 'agricultural_valley', (10600, -3400), (900, 600), 'farmland', 'Irrigated fields and trees on the bank of the wide river, with the Andes to the north.'),
-    ('campos', 'Campos y viaducto', 'capilla_del_camino', (14600, -5500), (900, 800), 'farmland', 'The middle of the long drive: the road, the viaduct of Línea 1 beside it, a chapel, and fields to the horizon.'),
-    ('parador', 'Parador El Descanso', 'parador_el_descanso', (8250, -3560), (500, 760), 'farmland', 'The stop half way: a diner, trucks and a small station of Línea 1 between the fields.'),
+    ('valle', 'Campos del Valle Agrícola', 'agricultural_valley', (10600, -2300), (900, 600), 'farmland', 'Irrigated fields and trees on the bank of the wide river, with the Andes to the north.'),
+    ('campos', 'Llanos y viaducto', 'capilla_del_camino', (12600, -5000), (900, 1100), 'pasture', 'The middle of the long drive: the road, the viaduct beside it, a chapel, fences and cattle on dry grass to the horizon.'),
+    ('parador', 'Parador El Descanso', 'parador_el_descanso', (8250, -3560), (500, 760), 'pasture', 'The stop half way: a diner, cattle trucks, a corral and a small station of Línea 1 on the plains.'),
 ]
 
 # Names in the lore where the picture has another one.

@@ -25,7 +25,7 @@ import plan
 HERE = Path(__file__).parent
 STEP = plan.STEP
 LOWEST, UNIT = -100, .1  # Height of grey 0, and metres for one grey.
-GROUND = ['ocean', 'beach', 'river', 'swamp', 'forest', 'farmland', 'scrub', 'desert', 'rock', 'snow', 'urban', 'stones']
+GROUND = ['ocean', 'beach', 'river', 'swamp', 'forest', 'farmland', 'scrub', 'desert', 'rock', 'snow', 'urban', 'stones', 'pasture']
 NAMES = dict(zip(GROUND, range(len(GROUND))))
 
 
@@ -457,6 +457,12 @@ def build_roads(height, lines, water):
         else:
             line = curve(points)
         line = even(line)
+        if kind == 'highway' and free:  # Wide bends, but not where another road comes in.
+            ends = np.array([q for r in plan.ROADS for q in (r[4][0], r[4][-1]) if r[0] != name], float)
+            off = np.hypot(line[:, None, 0]-ends[:, 0], line[:, None, 1]-ends[:, 1]).min(1)
+            keep = np.minimum(off, np.hypot(*(line-line[-1]).T))[:, None]
+            line += (gaussian_filter1d(line, 16, axis=0, mode='nearest')-line)*smooth(keep, 150, 900)
+            line = even(line)
         s = along(line)
         y = MAP.sample(height, line)
         skip = np.zeros(len(line), bool)
@@ -509,12 +515,17 @@ def farms(x, z, inland, lines):
         part = MAP.box(line, wide*1.3)
         out[part] = np.maximum(0, 1.25-MAP.near(line, part)[0]/wide)
         return out
-    road = curve(next(r[4] for r in plan.ROADS if r[0] == 'carretera_del_valle'))
     river = lines['rio_de_las_flores'][1]
+    line = river[(river[:, 1] > -7000) & (river[:, 0] > 4300)]
+    strip = np.zeros(x.shape, 'f4')
+    part = MAP.box(line, 3200)
+    far, k = MAP.near(line, part)
+    above = z[part] < line[k, 1]  # North of the river the strip is narrow, because the plains begin there.
+    strip[part] = np.maximum(0, 1.25-far/np.where(above, np.interp(x[part], [15000, 19500], [630, 1900]), np.interp(x[part], [5000, 9000, 15000, 19500], [1500, 1350, 1500, 2600])))
     north = reach(river[(river[:, 1] > -13000) & (river[:, 1] < -7000)], 1500)
     old = plan.OLD_SCENE
-    field = np.maximum.reduce([reach(road[road[:, 0] > 3300], 3000), reach(river[(river[:, 1] > -7000) & (river[:, 0] > 4300)], 2900), north, np.maximum(0, 1.25-np.hypot((x-old['x'])/1.15, z-old['z']-300)/3100)])
-    field = gaussian_filter(field, 14)  # Round where two of them meet.
+    field = np.maximum.reduce([strip, north, np.maximum(0, 1.25-np.hypot((x-old['x'])/1.15, z-old['z']-300)/3100)])
+    field = gaussian_filter(field, 7)  # Round where two of them meet.
     return field*(1-smooth(x, 24300, 28500)*.9)*smooth(x, 2450, 2900)*smooth(inland, 250, 1100)
 
 
@@ -525,7 +536,7 @@ def stones(line):
     return line[:, 3]*(1.5+(3.2*(1-smooth(line[:, 2], 60, 250))+.8)*open_)
 
 
-def cover(height, x, z, shore, inland, island, water, lakes, lines, zones, old_town, roads):
+def cover(height, x, z, shore, inland, island, water, lakes, lines, zones, parts, belts, roads):
     """What covers the ground. Every border between two kinds is torn by the same noise, so one thins out into the other."""
     t = .45*noise(60, 1100)+.3*noise(61, 380)+.25*noise(62, 130)+.3*noise(65, 45)
     t2 = .5*noise(63, 800)+.35*noise(64, 240)+.2*noise(66, 50)
@@ -533,9 +544,9 @@ def cover(height, x, z, shore, inland, island, water, lakes, lines, zones, old_t
     gz, gx = np.gradient(gaussian_filter(height, .7), STEP)
     slope = np.hypot(gx, gz)
     g = np.full(height.shape, NAMES['scrub'], 'u1')
-    wood = np.interp(x, [-34000, -17500, -11500, 1500, 16000, 24000, 30000], [1.7, 1.25, .45, -.1, -.7, -1, -1]).astype('f4')+.5*smooth(height, 70, 350)*(1-smooth(height, 1500, 2100))*(1-smooth(x, -9000, 6000))+.28*wide
+    wood = np.interp(x, [-34000, -17500, -11500, -8300, 16000, 24000], [1.7, 1.25, .3, -.3, -.7, -1]).astype('f4')+.5*smooth(height, 70, 350)*(1-smooth(height, 1500, 2100))*(1-smooth(x, -9000, 6000))+.28*wide
     g[wood+.6*t > .62] = NAMES['forest']
-    sand = np.interp(x, [-9000, -3500, 2500, 9000], [-1, -.2, .75, 1.6]).astype('f4')-1.1*smooth(height, 1750, 2150)+.3*wide
+    sand = np.interp(x, [-10000, -7000, 2500, 9000], [-1, .25, .8, 1.6]).astype('f4')-1.1*smooth(height, 1750, 2150)+.3*wide
     g[sand+.5*t > .5] = NAMES['desert']
     for hill in plan.HILLS[4:]:  # The coastal hills are green when there is fog.
         g[mound(x, z, hill, 0)/hill[5]+.35*t2 > .5] = NAMES['scrub']
@@ -556,15 +567,25 @@ def cover(height, x, z, shore, inland, island, water, lakes, lines, zones, old_t
     g[height+260*noise(69, 130)+200*t2-500*np.maximum(0, slope-.5) > 2560] = NAMES['snow']
     old = plan.OLD_SCENE
     town = np.hypot((x-old['x']-250)/1.3, z-old['z']-280)
-    g[old_town & (town < 1080+520*t2)] = NAMES['urban']
-    share = dict(city=1.15, central=.95, north=-.22, northeast=.12, industrial=.95, port=.55, southeast=-.3, pacific=.05, south=-9, los_andes=-9, far_south=-9)
+    g[parts['vieja_las_flores'] & (town < 1080+520*t2)] = NAMES['urban']
+    road = MAP.near(np.array(next(r['line'] for r in roads if r['id'] == 'carretera_del_valle')))[0]
+    dry = parts['llanos'] | parts['afueras'] & (t2 > np.interp(x, [15000, 17000], [-.6, .6]))
+    g[dry & (g != NAMES['farmland'])] = NAMES['pasture']
+    # Houses begin slowly: more of them the nearer to the old town and to the road.
+    g[parts['afueras'] & (t2 < np.interp(x, [15200, 16300, 17200], [-1, 0, 1])-road/1500)] = NAMES['urban']
+    g[parts['zona_industrial_del_puerto'] & (t2 < .7)] = NAMES['urban']
+    share = dict(city=1.15, central=.95, north=.02, northeast=.2, industrial=.72, port=-9, southeast=-9, pacific=.12, south=-9, los_andes=-9, far_south=-9)
     for name, inside in zones.items():
-        g[inside & (t2 < share[name]) & (height < 400) & (x < 2900)] = NAMES['urban']
+        g[inside & (t2 < share[name]) & (height < 400)] = NAMES['urban']
+    for line, wide in belts:  # Green land between the centre and its suburbs.
+        part = MAP.box(line, 2*wide)
+        g[part][MAP.near(line, part)[0] < wide*(1+.5*t2[part])] = NAMES['forest']
     spots = [p for places in plan.PLACES.values() for p in places]
     for id_, px, pz, kind, _, _ in spots+plan.FARMS:
         size = dict(neighbourhood=330, industry=190, leisure=130, education=260, transport=120, commerce=160).get(kind, 0)
         if (id_, px, pz, kind) in [f[:4] for f in plan.FARMS]:
             size = 150 if kind == 'neighbourhood' else 85
+        size = 300 if id_.startswith('aeropuerto') else size
         size = 190 if id_ == 'san_pedro_de_los_pescadores' else size  # A village in the desert.
         if id_ in ('linea_1_roja', 'rio_de_las_flores') or not size:
             continue
@@ -579,10 +600,7 @@ def cover(height, x, z, shore, inland, island, water, lakes, lines, zones, old_t
     for _, lo, hi in plan.BEACHES:
         g[(shore > 0) & (shore < 90+25*t2) & (x > lo) & (x < hi) & (inland > 0)] = NAMES['beach']
     g[(shore > 0) & (shore < 45) & island] = NAMES['beach']
-    line = next(r['line'] for r in roads if r['id'] == 'carretera_del_valle')  # The fields go right up to the road.
-    line = line[(line[:, 0] > 3000) & (line[:, 0] < 21200)]
-    part = MAP.box(line, 100)
-    g[part][MAP.near(line, part)[0] < 45] = NAMES['farmland']
+    g[parts['llanos'] & (road < 45)] = NAMES['pasture']  # The grass goes right up to the road.
     for name in ('rio_de_las_flores', 'brazo_este'):
         line = lines[name][1]
         part = MAP.box(line, 500)
@@ -605,16 +623,65 @@ def runs(ok, least):
     return [(a, b-1) for a, b in zip(edge[::2], edge[1::2]) if b-a >= least]
 
 
-def fields(ground, roads):
+def place(u, v):
+    """From metres along and across the valley to x and z, with a slow bend so that nothing is ruled."""
+    f, a = plan.FIELDS, radians(plan.FIELDS['angle'])
+    u, v = np.broadcast_arrays(np.asarray(u, float), np.asarray(v, float))
+    v2, u2 = v+150*np.sin(u/2900)+60*np.sin(u/1100+1), u+130*np.sin(v/1500+1)
+    return np.stack([f['origin'][0]+u2*cos(a)+v2*sin(a), f['origin'][1]-u2*sin(a)+v2*cos(a)], -1)
+
+
+def livestock(ground, roads, plains):
+    """The plains: large fenced pastures, and in them the herds, a tank of water, and now and then a corral."""
+    rng = np.random.default_rng(90)
+    pastures, herds, tanks, corrals, fences = [], [], [], [], []
+    dry = (ground == NAMES['pasture']) & ~binary_dilation(~plains, iterations=3)
+    cuts = np.cumsum(rng.uniform(850, 1500, 20))-900
+    kinds = [k[0] for k in plan.LIVESTOCK]
+    clear = lambda p: min(np.hypot(*(r['line'][:, :2]-p).T).min() for r in roads) > 60
+    for left, right in zip(cuts, cuts[1:]):
+        edges = np.cumsum(rng.uniform(650, 1150, 14))-6500
+        for top, bottom in zip(edges, edges[1:]):
+            spots = place(*np.meshgrid(np.linspace(left, right, 9)[1:-1], np.linspace(top, bottom, 9)[1:-1])).reshape(-1, 2)
+            ok = spots[kind_at(dry, spots) > 0]
+            if len(ok) < .4*len(spots):
+                continue
+            n = int(rng.choice(len(kinds), p=[k[2] for k in plan.LIVESTOCK]))
+            for line in (place(np.arange(left, right, 20.), top), place(left, np.arange(top, bottom, 20.)), place(right, np.arange(top, bottom, 20.)), place(np.arange(left, right, 20.), bottom)):
+                fences += [rounded(line[[*range(i, j, 8), j]], 0) for i, j in runs(kind_at(dry, line) > 0, 4)]
+            ring = np.vstack([place(np.linspace(left, right, 6), top), place(np.linspace(right, left, 6), bottom)])
+            id_, km2 = f'potrero_{len(pastures)+1}', area(ring)*len(ok)/len(spots)/1e6
+            pastures.append(dict(id=id_, animals=kinds[n], count=int(km2*plan.LIVESTOCK[n][3]), area_km2=round(km2, 2), polygon=rounded(np.vstack([ring, ring[:1]]), 0)))
+            ok = ok[[clear(p) for p in ok]]
+            picks = ok[rng.permutation(len(ok))[:4]]
+            for p in picks[:2]:
+                herds.append(dict(pasture=id_, animals=kinds[n], count=pastures[-1]['count']//2, x=int(p[0]), z=int(p[1])))
+            for p in picks[2:3]:
+                tanks.append(dict(pasture=id_, x=int(p[0]), z=int(p[1]), diameter=12))
+            if rng.uniform() < .4:
+                for p in picks[3:4]:
+                    corrals.append(dict(pasture=id_, x=int(p[0]), z=int(p[1]), size=[60, 40]))
+    shared = {json.dumps(f): f for f in fences}  # Neighbours have one fence between them.
+    return dict(pastures=pastures, fences=[dict(points=f) for f in shared.values()], herds=herds, water_tanks=tanks, corrals=corrals)
+
+
+def lone_houses(ground, roads):
+    """Single houses where the outskirts begin: few at first, then more."""
+    rng = np.random.default_rng(95)
+    road = next(r['line'] for r in roads if r['id'] == 'carretera_del_valle')
+    out = []
+    for x in np.sort(14900+2900*rng.uniform(0, 1, 260)**.6):
+        p = np.array([x, np.interp(x, road[:, 0], road[:, 1])+rng.choice([-1, 1])*(45+abs(rng.normal())*420)])
+        away = min(np.hypot(*(r['line'][:, :2]-p).T).min()-r['width']/2 for r in roads)
+        if away > 14 and GROUND[kind_at(ground, [p])[0]] in ('pasture', 'urban', 'desert', 'scrub') and all(hypot(h['x']-p[0], h['z']-p[1]) > 35 for h in out):
+            out.append(dict(x=round(float(p[0]), 1), z=round(float(p[1]), 1), size=[int(rng.integers(8, 15)), int(rng.integers(7, 12))]))
+    return out
+
+
+def fields(ground, roads, old_town, lines):
     """Blocks of the fields with a crop each, the canals between them and the rows of trees along those."""
     rng = np.random.default_rng(70)
     f, crops = plan.FIELDS, plan.CROPS
-    a = radians(f['angle'])
-
-    def place(u, v):  # From along and across the valley to x and z, with a slow bend so that nothing is ruled.
-        u, v = np.broadcast_arrays(np.asarray(u, float), np.asarray(v, float))
-        v2, u2 = v+150*np.sin(u/2900)+60*np.sin(u/1100+1), u+130*np.sin(v/1500+1)
-        return np.stack([f['origin'][0]+u2*cos(a)+v2*sin(a), f['origin'][1]-u2*sin(a)+v2*cos(a)], -1)
     farm = NAMES['farmland']
     canals, trees, blocks = [], [], []
 
@@ -629,12 +696,14 @@ def fields(ground, roads):
     v = np.arange(-f['half'], f['half'], 25.)
     u = np.arange(0, f['length'], 25.)
     # The two main canals run along the edge of the fields, the higher one in the north.
-    wet = np.isin(ground, [farm, NAMES['stones'], NAMES['river'], NAMES['urban']])
+    wet = np.isin(ground, [farm, NAMES['stones'], NAMES['river']]) | old_town & (ground == NAMES['urban'])
     wet[:, :int((2900-MAP.x0)/STEP)] = False
     edge = even(np.array(outline(gaussian_filter(wet.astype('f4'), 9) > .5)))
     road = next(r['line'] for r in roads if r['id'] == 'carretera_del_valle')[:, :2]
-    north = edge[:, 1] < np.interp(edge[:, 0], road[:, 0], road[:, 1])
-    dry = (np.stack([kind_at(ground, edge+(dx, dz)) for dx in (-60, 0, 60) for dz in (-60, 0, 60)]) == NAMES['desert']).any(0) & (edge[:, 0] > 3100)
+    river = lines['rio_de_las_flores'][1]
+    river = river[river[:, 1] > -7000][::-1]
+    north = edge[:, 1] < np.interp(edge[:, 0], np.maximum.accumulate(river[:, 0]), river[:, 1])
+    dry = (np.stack([kind_at(ground, edge+(dx, dz)) for dx in (-80, 0, 80) for dz in (-80, 0, 80)])[..., None] == [NAMES['desert'], NAMES['pasture']]).any((0, 2)) & (edge[:, 0] > 3100)
     for side, name in ((north, 'Acequia Mayor'), (~north, 'Acequia del Sur')):
         for i, j in runs(side & dry, 15):
             canals.append(dict(id=f'acequia_{len(canals)+1}', name=name, width=8, points=rounded(edge[i:j+1:4])))
@@ -665,30 +734,35 @@ def fields(ground, roads):
     road = next(r['line'] for r in roads if r['id'] == 'carretera_del_valle')[:, :2]
     way = np.gradient(road, axis=0)
     side = road+np.stack([way[:, 1], -way[:, 0]], 1)/np.hypot(*way.T)[:, None]*24
-    gaps = np.sin(np.arange(len(side))/9) > -.55  # The avenue of trees on the north side of the road, with gaps to look through.
-    trees += [dict(kind='molles', points=rounded(side[i:j+1:5])) for i, j in runs((kind_at(ground, side) == farm) & gaps, 12)]
+    gaps = np.sin(np.arange(len(side))/9) > .8  # A few groups of trees on the north side of the road.
+    trees += [dict(kind='molles', points=rounded(side[i:j+1:3])) for i, j in runs((kind_at(ground, side) == NAMES['pasture']) & gaps, 5)]
     return blocks, canals, trees
 
 
-def streets(ground, zones, old_town):
-    """Streets of houses: two sets of lines in every district, cut off where the ground is not urban."""
+def streets(ground, zones, roads):
+    """Streets of houses: two sets of lines in every district, along its avenues, cut off where the ground is not urban and at the roads."""
     out = []
     flat = plan.OLD_SCENE
-    for n, (name, gap, angle) in enumerate(plan.STREETS):
+    paved = np.ones(ground.shape, bool)
+    for r in roads:
+        col, row = np.rint(MAP.pixel(r['line'][:, 0], r['line'][:, 1])).astype(int)
+        paved[row.clip(0, MAP.nz-1), col.clip(0, MAP.nx-1)] = False
+    beside = distance_transform_edt(paved)*STEP < 30
+    for n, (name, gap, first, second) in enumerate(plan.STREETS):
         rng = np.random.default_rng(300+n)
-        zone = old_town if name == 'south' else zones[name]
+        zone = zones[name]
         rows, cols = np.nonzero(zone)
         middle = np.array([MAP.x0+cols.mean()*STEP, MAP.z0+rows.mean()*STEP])
         size = hypot(np.ptp(rows), np.ptp(cols))*STEP/2
-        for turn in (angle, angle+90):
+        for turn in (first, second):
             way = np.array([sin(radians(turn)), -cos(radians(turn))])
             side = np.array([-way[1], way[0]])
-            for at in np.arange(-size, size, gap*(1 if turn == angle else 1.35)):
+            for at in np.arange(-size, size, gap*(1 if turn == first else 1.35)):
                 line = middle+side*(at+rng.uniform(-.14, .14)*gap)+np.arange(-size, size, 20.)[:, None]*way
-                ok = (kind_at(ground, line) == NAMES['urban']) & (kind_at(zone, line) > 0)
+                ok = (kind_at(ground, line) == NAMES['urban']) & (kind_at(zone, line) > 0) & (kind_at(beside, line) == 0)
                 ok &= (abs(line-(flat['x']+93, flat['z']+93)) > 290).any(1)  # The scene there has its own streets.
                 ok &= rng.uniform(size=len(ok)//15+1).repeat(15)[:len(ok)] > .07
-                out += [dict(district=name, points=rounded(line[[i, j]], 0)) for i, j in runs(ok, 8)]
+                out += [dict(district=name, points=rounded(line[[i, j]], 0)) for i, j in runs(ok, 6)]
     return out
 
 
@@ -764,22 +838,36 @@ def borders(coast):
             out.append(piece)
         assert np.allclose(out[-1][-1], out[0][0]), names
         return np.vstack([p[:-1] for p in out]+[out[0][:1]])
-    return [(d, ring(d[6]), [ring(d[7])] if d[7] else []) for d in plan.DISTRICTS], arcs[plan.OLD_TOWN[0]]
+    return [(d, ring(d[6]), [ring(d[7])] if d[7] else []) for d in plan.DISTRICTS], {p[0]: arcs[p[6]] for p in plan.SECTORS}, [(arcs[n], wide) for n, wide in plan.BELTS]
 
 
-def drive(item, roads, spot, blocks, places, red, districts, old):
+def part_of(line, districts, sectors, k):
+    """Which of plan.PARTS every point of a road is in, as a number. It only ever goes up. The open land has no border of its own."""
+    within = lambda ring, p: inside(p[0], p[1], ring)
+    begins = {2: districts['southeast'], 4: sectors['afueras'], 5: districts['industrial'], 6: sectors['vieja_las_flores']}
+    out = []
+    for p in line:
+        k = max([k]+[n for n, ring in begins.items() if n > k and within(ring, p)])
+        if k == 0 and not within(districts['central'], p) or k == 2 and not within(districts['southeast'], p):
+            k += 1
+        out.append(k)
+    return out
+
+
+def drive(item, roads, spot, blocks, places, red, districts, sectors):
     """One drive, as a row for every 500 m: where it is, what lies at both sides, and the minutes since the start."""
     id_, name, a, b, ids = item
     roads = {r['id']: r for r in roads}
-    line, speed = [], []
-    within = lambda ring, p: inside(p[0], p[1], ring)
+    line, speed, number, parts = [], [], [], []
     for i in ids:
         part = roads[i]['line']
         k0 = int(np.hypot(*(part[:, :2]-a).T).argmin()) if i == ids[0] else 0
         k1 = int(np.hypot(*(part[:, :2]-b).T).argmin())+1 if i == ids[-1] else len(part)
         part = part[k0:k1]
         line.append(part)
-        speed.append([plan.SPEED['town'] if within(old, p) or any(within(r, p) for r in districts) else plan.SPEED[roads[i]['kind']] for p in part])
+        parts = part_of(part, districts, sectors, parts[-1] if parts else 0)
+        number += parts
+        speed.append([plan.SPEED[roads[i]['kind'] if k in (1, 3) else 'town'] for k in parts])
     line, speed = np.vstack(line), np.concatenate(speed)
     s = along(line)
     minutes = np.concatenate([[0], np.cumsum(np.diff(s)/1000/speed[1:]*60)])
@@ -796,9 +884,11 @@ def drive(item, roads, spot, blocks, places, red, districts, old):
             kind = spot(*q)['ground']
             sides.append(f'farmland, {crop}' if crop and kind == 'farmland' else kind)
         beside = sorted((round(hypot(t['x']-p[0], t['z']-p[1])), t['id']) for t in places if hypot(t['x']-p[0], t['z']-p[1]) < 700)
-        points.append(dict(km=round(d/1000, 2), x=round(p[0], 1), z=round(p[1], 1), height=round(p[2], 1), ground=spot(*p[:2])['ground'], left=sides[0], right=sides[1], places=[t for _, t in beside[:4]],
+        points.append(dict(part=plan.PARTS[number[i]][0], km=round(d/1000, 2), x=round(p[0], 1), z=round(p[1], 1), height=round(p[2], 1), ground=spot(*p[:2])['ground'], left=sides[0], right=sides[1], places=[t for _, t in beside[:4]],
                            viaduct=round(float(np.hypot(*(red[:, :2]-p[:2]).T).min())), speed=int(speed[i]), minutes=round(float(np.interp(d, s, minutes)), 1)))
-    return dict(id=id_, name=name, roads=ids, length=round(float(s[-1])), minutes=round(float(minutes[-1]), 1), points=points)
+    cut = [(k, number.index(k), len(number)-1-number[::-1].index(k)) for k in sorted(set(number))]
+    summary = [dict(id=plan.PARTS[k][0], name_es=plan.PARTS[k][1], from_km=round(s[a]/1000, 2), to_km=round(s[min(b+1, len(s)-1)]/1000, 2), minutes=round(float(minutes[min(b+1, len(s)-1)]-minutes[a]), 1)) for k, a, b in cut]
+    return dict(id=id_, name=name, roads=ids, length=round(float(s[-1])), minutes=round(float(minutes[-1]), 1), parts=summary, points=points)
 
 
 def main(out):
@@ -807,7 +897,7 @@ def main(out):
     coast = wobble(curve(plan.COAST), 30, 5)
     coast = coast[np.argsort(coast[:, 0], kind='stable')]
     lines = rivers(coast)
-    shapes, old = borders(coast)
+    shapes, sectors, belts = borders(coast)
     height, solid, shore, inland, island = relief(x, z, coast, lines)
     height = valleys(height, lines)
     for hill in plan.HILLS[1:]:
@@ -850,12 +940,13 @@ def main(out):
 
     zones = {d[0]: MAP.mask([ring], holes) for d, ring, holes in shapes}
     isle = curve(plan.ISLAND+plan.ISLAND[:1])
-    town = MAP.mask([old])
-    ground, slope = cover(height, x, z, shore, inland, island, water, lake_masks, lines, zones, town, roads)
+    parts = {n: MAP.mask([ring]) for n, ring in sectors.items()}
+    ground, slope = cover(height, x, z, shore, inland, island, water, lake_masks, lines, zones, parts, belts, roads)
     picture = Image.fromarray(ground, 'P')
     picture.putpalette([v for name in GROUND for v in draw.COLOURS[name]])
     picture.save(out/'ground.png', optimize=True)
-    blocks, canals, trees = fields(ground, roads)
+    blocks, canals, trees = fields(ground, roads, parts['vieja_las_flores'], lines)
+    animals = livestock(ground, roads, parts['llanos'])
 
     def spot(px, pz):
         col, row = (int(np.clip(round(float(v)), 0, n-1)) for v, n in zip(MAP.pixel(px, pz), (MAP.nx, MAP.nz)))
@@ -868,7 +959,8 @@ def main(out):
         districts.append(dict(id=id_, name=name, name_es=title, what=what, area_km2=round((sum(map(area, polygons))-sum(map(area, holes)))/1e6, 2), lore_km2=lore, lore_height=list(high),
                               polygons=[rounded(p) for p in polygons], holes=[rounded(p) for p in holes]))
 
-    sectors = [dict(id='vieja_las_flores', name='Old Las Flores', name_es='Vieja Las Flores', district='south', area_km2=round(area(old)/1e6, 2), lore_km2=plan.OLD_TOWN[1], polygon=rounded(old))]
+    rings = sectors
+    sectors = [dict(id=i, name=n, name_es=e, district=d, what=w, area_km2=round(area(rings[i])/1e6, 2), lore_km2=lore, polygon=rounded(rings[i])) for i, n, e, d, w, lore, _ in plan.SECTORS]
 
     places = []
     for district, (id_, px, pz, kind, front, title) in spots:
@@ -905,12 +997,12 @@ def main(out):
             k = int(np.hypot(*(line[:, :2]-(sx, sz)).T).argmin())
             if rows:
                 piece = slice(min(k, last), max(k, last)+1)
-                out_of_town = (line[piece, 0] > 2700) & (line[piece, 0] < 21400)
+                out_of_town = (line[piece, 0] > plan.TRAIN['open_from']) & (line[piece, 0] < plan.TRAIN['open_to'])
                 fast = np.where(out_of_town, plan.TRAIN['open'], plan.TRAIN['town'])
                 minutes += float((np.diff(s[piece])/1000/fast[1:]*60).sum())+plan.TRAIN['stop']
             last = k
             rows.append(dict(name=name_s, x=sx, z=sz, **spot(sx, sz), minutes=round(minutes, 1), **({'invented': True} if new else {})))
-        over = {'viaduct': dict(start=[2700, round(float(np.interp(2700, line[:, 0], line[:, 1])), 1)], end=list(points[-1]), note='From start to end the line runs on a viaduct.')} if id_ == 'linea_1_roja' else {}
+        over = {'viaduct': dict(start=[plan.TRAIN['open_from'], round(float(line[np.hypot(line[:, 0]-plan.TRAIN['open_from'], (line[:, 1]+5600)/9).argmin(), 1]), 1)], end=list(points[-1]), note='From start to end the line runs on a viaduct.')} if id_ == 'linea_1_roja' else {}
         metro.append(dict(id=id_, name=name, colour=colour, columns=['x', 'z', 'ground'], points=rounded(line), stations=rows, **over))
 
     patches = []
@@ -939,9 +1031,10 @@ def main(out):
         rail=[dict(id=i, name=n, columns=['x', 'z', 'ground'], points=rounded(track(p)), stations=[dict(name=s, x=sx, z=sz, **spot(sx, sz)) for s, sx, sz in stops]) for i, n, p, stops in plan.RAIL],
         ferries=[dict(id=plan.FERRY[0], name=plan.FERRY[1], points=rounded(curve(plan.FERRY[2], 60)))],
         scenes=[dict(id=i, name=n, place=p, origin=list(o), size=list(s), height=high, ground=g, why=w, terrain=fine) for (i, n, p, o, s, g, w), (high, fine) in zip(plan.SCENES, patches)],
-        drives=[drive(d, roads, spot, blocks, places, np.array(metro[0]['points']), [d['polygons'][0] for d in districts if d['id'] not in ('south', 'city')], old) for d in plan.DRIVES],
+        drives=[drive(d, roads, spot, blocks, places, np.array(metro[0]['points']), {d['id']: d['polygons'][0] for d in districts}, rings) for d in plan.DRIVES],
         zones=[dict(name=n, low=a_, high=b_, ground=g, plants=p) for n, a_, b_, g, p in plan.ZONES],
-        crops={k: dict(name_es=n, colour=c) for k, (n, c, *_) in plan.CROPS.items()}, fields=blocks, canals=canals, tree_rows=trees, streets=streets(ground, zones, town))
+        crops={k: dict(name_es=n, colour=c) for k, (n, c, *_) in plan.CROPS.items()}, fields=blocks, canals=canals, tree_rows=trees, streets=streets(ground, zones | parts, roads), **animals, livestock=[dict(id=i, name=n) for i, n, _, _ in plan.LIVESTOCK], houses=lone_houses(ground, roads),
+        green_belts=[dict(border=n, width=2*w, points=rounded(line)) for (n, w), (line, _) in zip(plan.BELTS, belts)])
     for s in data['scenes']:
         s.update({'kit': kit for kit, ids in plan.KITS.items() if s['id'] in ids})
     data['scenes'][0].update(station='Terminal Vieja Las Flores', market=[plan.OLD_SCENE['x']+66, plan.OLD_SCENE['z']+93], stage='target/usd_city_stage', note='Scene (sx, sy, sz) is map (x + sx, height + sy, z + sz). Nothing is turned.')

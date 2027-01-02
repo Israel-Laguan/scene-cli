@@ -1,6 +1,6 @@
 # The map of Las Flores
 
-A made-up map of Las Flores Free City, 72 x 52 km, that 3D scenes are built from. The [brief](brief.md) says what it must be: Andes in the north, forest in the west, desert in the east, ocean in the south, and the airport and the port on the central axis. The coast runs from the north-west to the south-east. The new city lies west of the axis, and Vieja Las Flores lies 34 km east of the centre, behind 20 km of fields.
+A made-up map of Las Flores Free City, 72 x 52 km, that 3D scenes are built from. The [brief](brief.md) says what it must be: Andes in the north, forest in the west, desert in the east, ocean in the south, and the airport and the port on the central axis. The coast runs from the north-west to the south-east. The new city lies west of the axis, and Vieja Las Flores lies 34 km east of the centre. On the way one passes empty land, the airport and the port, plains with livestock, suburbs and a large industrial centre.
 
 ![The map](map.png)
 
@@ -12,8 +12,8 @@ Metres. x grows to the east, y is up and z grows to the south, as in our USD sce
 
 | File | What it is |
 | --- | --- |
-| `plan.py` | Everything typed by hand: coast, rivers, districts, places, farms, roads, lines, crops, scenes |
-| `build.py` | Makes the files below. About 100 seconds, with the same bytes each time |
+| `plan.py` | Everything typed by hand: coast, rivers, districts, places, ranches, roads, lines, crops, livestock, scenes |
+| `build.py` | Makes the files below. About 80 seconds, with the same bytes each time |
 | `draw.py` | Draws `map.png` again from the other files |
 | `map.json` | Every feature with its numbers. This is the map |
 | `height.png` | The ground, 16 bits, 20 m for a pixel. Height = -100 + grey x 0.1 m |
@@ -49,22 +49,35 @@ The picture needs the fonts Inter, DejaVu Serif and Liberation Serif in `/usr/sh
 
 1. Add a line to `PLACES` in `plan.py`, under its district: id, x, z, kind, the way its front looks, and the Spanish name.
 2. If its name in the lore is another one, add that to `LORE_NAMES`.
-3. Run `build.py`, then `check.py`. The check counts 87 places, so change that number too.
+3. Run `build.py`, then `check.py`. The check counts 86 places, so change that number too.
 4. Look at `map.png`. `build.py` prints the names that found no room. A name can get a place by hand in `SHIFT` of `draw.py`.
 
-A farm or hamlet goes into `FARMS` instead. It gets `invented: true`.
+A ranch, farm or hamlet goes into `FARMS` instead. It gets `invented: true`.
 
 For a scene, add a line to `SCENES` with its north-west corner and its size.
 
 ## The way to Vieja Las Flores
 
-`drives` in `map.json` has the drive from the Plaza de la Constitución to the terminal: for every 500 m the position, height, ground, what lies left and right at 120 m, places within 700 m, the distance to the viaduct, and the time.
+`drives` in `map.json` has the drive from the Plaza de la Constitución to the terminal: for every 500 m the part, position, height, ground, what lies left and right at 120 m, places within 700 m, the distance to the viaduct, and the time. `parts` of the drive sums them up:
 
-- 38.0 km and 42 minutes by car: Avenida Independencia to the axis, then Carretera del Valle. 18 km are in town at 40 km/h, and the rest at 80 km/h.
-- 38.9 km and 35 minutes on Línea 1, with 10 stops. Trains go 60 km/h in town and 110 km/h in the open, and a stop takes half a minute. We chose these numbers.
-- 19.7 km of the road cross farmland in one piece. Línea 1 runs on its viaduct about 300 to 400 m south of the road, and the river about 1 km south of that.
+| Part | `part` | Kilometres | What one sees |
+| --- | --- | --- | --- |
+| 1 | `ciudad` | 2.9 | The new city. Its three suburbs lie around it, behind a belt of green |
+| 2 | `tierra_vacia` | 8.0 | Scrub and sand, with only the road, the viaduct and the railway |
+| 3 | `puerto_y_aeropuerto` | 6.0 | Open ground. The airport is to the north and the port to the south |
+| 4 | `llanos` | 12.7 | Dry grass, fences, herds, tanks, corrals and ranches. Crops only along the river |
+| 5 | `afueras` | 3.0 | Single houses, then hamlets, then streets |
+| 6 | `industria` | 3.9 | The Zona Industrial, north of the road |
+| 7 | `vieja_las_flores` | 1.3 | The old town, up to the terminal |
 
-`fields` has the blocks with their crop, `canals` the canals, `tree_rows` the rows of cane, eucalyptus and molle, and `streets` the streets of houses. `zones` tells which ground and plants belong to which height. The looks of the valley, the desert and the slopes follow a reference of the country around Tacna.
+- 37.9 km and 41 minutes by car: Avenida Independencia to the axis, then Carretera del Valle. 17 km are at 40 km/h, in all parts but 2 and 4, and the rest at 80 km/h.
+- 39.1 km and 32 minutes on Línea 1, with 8 stops. Trains go 60 km/h in town and 110 km/h between x = -8650 and 15000, and a stop takes half a minute. We chose these numbers.
+- The three metro lines share one viaduct in the empty land. Línea 3 leaves it for the port, and Línea 2 goes on to the factories.
+- The Autopista de Circunvalación Exterior ends north of Vieja Las Flores, on Carretera del Río, and does not cross the river.
+
+`sectors` has the parts of a district with a border of their own: Vieja Las Flores, the small industrial zone at the port, the plains and the outskirts. `green_belts` are the strips between the centre and its suburbs.
+
+On the plains, `pastures` has the blocks with their animals. Only the ground `pasture` in a block belongs to it. `fences`, `herds`, `water_tanks` and `corrals` lie in them, and `houses` are the single houses where the outskirts begin. Along the river, `fields` has the blocks with their crop, `canals` the canals, and `tree_rows` the rows of cane, eucalyptus and molle. `streets` has the streets of houses. `zones` tells which ground and plants belong to which height. The looks of the valley, the desert and the slopes follow a reference of the country around Tacna.
 
 ## The scene that exists
 
@@ -124,14 +137,16 @@ Lore is `lore/geography.md`, map is a straight line, both in km. The last column
 | Mina Sur Van der Meer - Central Business District | 6 | 35.6 | +29.6 | 10 |
 | Mina Sur Van der Meer - Port piers | 7 | 25.2 | +18.2 | 12 |
 
-The brief puts Vieja Las Flores 30 to 36 km from the centre, and that makes most of the difference. The lore says 4 km and 8 minutes, and the map has 34 km and 42 minutes. The dams and the mines lie behind Vieja Las Flores, so they are as far away. The mountains are 36 km from the coast at the axis.
+The brief puts Vieja Las Flores 30 to 36 km from the centre, and that makes most of the difference. The lore says 4 km and 8 minutes, and the map has 34 km and 41 minutes. The table of the lore has no row for a place in the Zona Industrial. The dams and the mines lie behind Vieja Las Flores, so they are as far away. The mountains are 36 km from the coast at the axis.
 
 ## Where the lore cannot be true here
 
 | Lore | Map | Why |
 | --- | --- | --- |
-| The areas of the 11 rows of the table give 160 km², the total says 150 | Old Las Flores (11.6 km²) is a part of the South District (178 km²) | The brief gives the South District the whole valley, without a limit |
-| No area for the Southeast District | 40 km² | Chosen: the land around the airport |
+| The areas of the 11 rows of the table give 160 km², the total says 150 | Old Las Flores (11.6 km²) is a part of the South District (188 km²) | The brief gives the South District the whole valley, without a limit |
+| No area for the Southeast District | 31 km² | Chosen: the open land around the airport |
+| Zona Industrial lies between the city and Old Las Flores, and the Electra factory is near the port | At Vieja Las Flores, 17.4 km². Electra is 21 km from the port and 31 km from the centre, Zona Franca 22 km from the port | The brief. Before, they were 7, 8 and 2 km. Only 3.3 km² of industry stay at the port |
+| The Circunvalación de Las Flores gives access to the industrial zones | It only goes around the centre | The same |
 | Isla de Oro is 8 km², and its district 10 km² | 1.8 km², and the district 12.3 km² with it | Both cannot be. The area of the district is a check |
 | Los Andes District is 1500 to 3000 m high | Its places are at 1060 to 1740 m | Dam, mines and vineyard are "in the foothills". The range behind has the heights |
 | The Northeast District is 10 to 30 m high | 30 to 75 m at its places | The brief wants houses on foothills just north of the city |
@@ -139,8 +154,8 @@ The brief puts Vieja Las Flores 30 to 36 km from the centre, and that makes most
 | San Pedro is on the Río de las Flores, downstream of Old Las Flores | On an east branch of the river, upstream, 8.8 km from Vieja Las Flores | The river ends in the delta at the port, and the desert is in the east |
 | The river flows along the eastern edge of the valley | It flows through the middle | The brief |
 | Línea 1 ends in North and Old Las Flores | It follows the avenue north to south, and its two ends turn west and east. The east end is 24 km longer than the city | Streets were not turned, districts were |
-| Línea 2 has 23 stations | 9, those with a name or a clear place | The rest have no names |
-| Línea 3 has its page in the Port District | It goes on from Universidad Nacional to the port | So that it touches its district |
+| Línea 2 has 23 stations, its west end is at the port, and a part of it is a tunnel | 9 stations, those with a name or a clear place. It starts in the centre and passes 2 km north of the port. The data has no tunnel | The rest have no names, and the factories are in the east now |
+| Línea 3 has its page in the Port District | It goes on from Universidad Nacional to the port, on the viaduct of Línea 1 for a part | So that it touches its district |
 | The Parque de Atracciones and the Acuario are in the City District in one page and in the Port in another | Port, next to the delta | The folder, and the Acuario looks over the delta |
 | The Mirador de la Costa, a cliff over the sea, is next to Sierra Verde Park | Not on the map | The park is 4.5 km inland, near the airport |
 | Avenida Independencia goes to Old Las Flores on the last map | It ends at the axis, and Carretera del Valle goes on | The way is 34 km long now, and the avenue belongs to the city |
@@ -149,7 +164,7 @@ The brief puts Vieja Las Flores 30 to 36 km from the centre, and that makes most
 
 ## Limits
 
-- Streets of houses are straight lines made by a program where the ground is urban. Only those around the scene of Vieja Las Flores were planned by hand.
+- Streets of houses are straight lines made by a program where the ground is urban, in the two directions of the avenues of their district. Only those around the scene of Vieja Las Flores were planned by hand.
 - Mountain roads go up to 15%.
 - The metro lines have the height of the ground. The data does not say how high or deep the track is.
 - Ground is 20 m for a pixel, and 5 m in the patches. Small dunes, field banks and terraces are not in it.

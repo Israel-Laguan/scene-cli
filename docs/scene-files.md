@@ -26,9 +26,10 @@ Use **File > Import** for a file of scene-cli, and **File > Save** to get it bac
 
 - Moved, turned, renamed, hidden, grouped and deleted objects arrive. So do lights, also new ones.
 - A copy gets an id of its own, such as `man_2`. What cuts do with the first one, they do not do with the copy.
+- After a move to another group, a cut still shows the object in the same place. A group inside of another one becomes a group of its own.
 - Models are not shown. three.js JSON has no link to a model file, so a character is an empty object.
 - Cuts, poses and acting are text in the `userData` field of an object. The cameras of cuts are there too.
-- A scene cannot keep meshes, cameras, scripts, backgrounds, fog or foreign animations. A file with them is refused, because the next save would lose them.
+- A scene cannot keep meshes, cameras, scripts, backgrounds, fog or foreign animations. The same goes for hidden lights, and for objects that an uneven size of their parent skews. A file with them is refused, because the next save would lose them.
 - Other settings of three.js, such as the shadow size of a light, are dropped.
 
 ## Files from before

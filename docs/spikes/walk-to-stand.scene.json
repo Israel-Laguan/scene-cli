@@ -137,6 +137,7 @@
               "activeTags": [],
               "animTimeSec": 1.875,
               "assetId": "TEST-CESIUMMAN",
+              "group": null,
               "id": "man",
               "materialOverrides": {},
               "poseOrAnim": "canonical:clip/walk"

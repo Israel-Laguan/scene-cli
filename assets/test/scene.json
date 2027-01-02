@@ -19,6 +19,7 @@
               "activeTags": [],
               "animTimeSec": null,
               "assetId": "TEST-RIGGEDFIGURE",
+              "group": null,
               "id": "pl_fig",
               "materialOverrides": {},
               "poseOrAnim": "seated"
@@ -40,6 +41,7 @@
               "activeTags": [],
               "animTimeSec": null,
               "assetId": "TEST-CESIUMMAN",
+              "group": null,
               "id": "pl_man",
               "materialOverrides": {},
               "poseOrAnim": null

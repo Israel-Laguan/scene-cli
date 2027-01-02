@@ -21,6 +21,7 @@
                   "activeTags": [],
                   "animTimeSec": null,
                   "assetId": "TEST-RIGGEDFIGURE",
+                  "group": "stage",
                   "id": "actor",
                   "materialOverrides": {},
                   "poseOrAnim": "clip0"
@@ -42,6 +43,7 @@
                   "activeTags": [],
                   "animTimeSec": null,
                   "assetId": "TEST-CESIUMMAN",
+                  "group": "stage",
                   "id": "partner",
                   "materialOverrides": {},
                   "poseOrAnim": null

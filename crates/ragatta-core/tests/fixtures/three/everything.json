@@ -72,6 +72,7 @@
                 "rot": [0.0, 2.2, 0.0],
                 "scale": [1.0, -1.0, 0.55]
               },
+              "group": null,
               "id": "box",
               "materialOverrides": {},
               "poseOrAnim": null
@@ -93,6 +94,7 @@
               "activeTags": [],
               "animTimeSec": 1.875,
               "assetId": "TEST-CESIUMMAN",
+              "group": null,
               "id": "man",
               "materialOverrides": {},
               "poseOrAnim": "canonical:clip/walk",
@@ -137,6 +139,7 @@
                     "rot": [0.1, -0.35, 2.5],
                     "scale": [1.1, 0.9, 1.0]
                   },
+                  "group": "g",
                   "id": "man2",
                   "materialOverrides": {},
                   "poseOrAnim": "nod"

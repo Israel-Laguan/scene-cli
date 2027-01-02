@@ -100,6 +100,86 @@ fn an_object_keeps_its_place_in_the_world_under_another_one() {
     assert!(!man.visible);
 }
 
+/// A group in the editor.
+fn group(id: &str, pos: [f64; 3], children: Value) -> Value {
+    json!({ "type": "Group", "name": id, "position": pos, "children": children, "userData": { "sceneCli": { "group": { "id": id } } } })
+}
+
+fn add(f: &mut Value, node: Value) {
+    f["object"]["children"].as_array_mut().unwrap().push(node);
+}
+
+/// Takes an object out of its parent.
+fn take(f: &mut Value, name: &str) -> Value {
+    let node = object(f, name).take();
+    f["object"]["children"].as_array_mut().unwrap().retain(|c| !c.is_null());
+    node
+}
+
+#[test]
+fn a_group_inside_another_one_stays_where_it_is() {
+    let mut f = file(&everything());
+    let mut man = take(&mut f, "man");
+    man["position"] = json!([1, 0, 0]);
+    let mut outer = group("outer", [10.0, 0.0, 0.0], json!([group("inner", [2.0, 0.0, 0.0], json!([man]))]));
+    outer["visible"] = false.into();
+    add(&mut f, outer);
+    let scene = three::from_value(f).unwrap();
+    assert_eq!(scene.placements["man"].group.as_deref(), Some("inner"));
+    assert_eq!(scene.world_transform("man").unwrap().pos, [13.0, 0.0, 0.0]);
+    assert!(!scene.groups["inner"].visible && scene.placements["man"].visible);
+}
+
+/// The places in cuts are in the space of the group, as with `set_placement_group`.
+#[test]
+fn a_cut_shows_the_same_place_after_a_change_of_group() {
+    let mut scene = everything();
+    let at = |x: f32| Transform3D { pos: [x, 0.0, 0.0], ..Default::default() };
+    scene.cuts[0].start.placements.entry("man".into()).or_default().transform = Some(at(1.0));
+    let anchor = |s: &SceneDoc| s.cuts[0].start.placements["man"].transform.clone().unwrap();
+    let mut f = file(&scene);
+    let man = take(&mut f, "man");
+    add(&mut f, group("new", [10.0, 0.0, 0.0], json!([man])));
+    let grouped = three::from_value(f).unwrap();
+    same_place(&anchor(&grouped), &at(-9.0));
+    // And out again.
+    let mut f = file(&grouped);
+    let man = object(&mut f, "new")["children"][0].take();
+    object(&mut f, "new")["children"] = json!([]);
+    add(&mut f, man.clone());
+    same_place(&anchor(&three::from_value(f.clone()).unwrap()), &at(1.0));
+    // Without the old group, nobody knows where that was.
+    take(&mut f, "new");
+    assert!(problem(f).contains("new"));
+}
+
+#[test]
+fn a_copy_never_takes_the_id_of_another_object() {
+    let mut scene = everything();
+    let other = ragatta_core::Placement { id: "man_2".into(), name: "other".into(), ..scene.placements["man"].clone() };
+    scene.placements.insert("man_2".into(), other);
+    let mut f = file(&scene);
+    let mut copy = object(&mut f, "man").clone();
+    (copy["uuid"], copy["name"]) = ("another".into(), "copy".into());
+    let mut lamp = json!({ "type": "PointLight", "name": "key" });
+    lamp["uuid"] = "new".into();
+    // Both are before the first ones.
+    let all = f["object"]["children"].as_array_mut().unwrap();
+    all.insert(0, copy);
+    all.insert(0, lamp);
+    let after = three::from_value(f).unwrap();
+    assert_eq!(["man", "man_2", "man_3"].map(|id| after.placements[id].name.as_str()), ["man", "other", "copy"]);
+    assert_eq!((&after.lights["key"], after.lights["key_2"].kind.as_str()), (&scene.lights["key"], "point"));
+}
+
+#[test]
+fn a_clip_without_tracks_is_kept() {
+    let clip = json!({ "id": "idle", "durationSec": 1, "sampleTimesSec": [0], "boneTracks": {} });
+    let scene = json!({ "schemaVersion": 2, "id": "s", "name": "s", "canonicalClips": { "idle": clip } });
+    let scene = three::from_value(scene).unwrap();
+    assert_eq!(three::from_value(file(&scene)).unwrap(), scene);
+}
+
 #[test]
 fn a_large_seed_is_text_because_javascript_would_round_it() {
     let mut scene = everything();
@@ -120,6 +200,13 @@ fn what_a_scene_cannot_keep_is_refused() {
     assert!(add(json!({ "type": "Mesh", "name": "Cup" })).contains("`Cup` (Mesh)"));
     assert!(add(json!({ "type": "PointLight", "name": "Lamp", "visible": false })).contains("hidden"));
     assert!(add(json!({ "type": "Object3D", "name": "odd", "rotation": [0, 1, 0, "ZYX"] })).contains("`odd`"));
+    let data = object(&mut file(&everything()), "man")["userData"].clone();
+    assert!(add(json!({ "type": "Mesh", "name": "Cup", "userData": data })).contains("`Cup` (Mesh)"));
+    assert!(add(json!({ "type": "PointLight", "name": "Lamp", "userData": data })).contains("another type"));
+    let lamp = json!({ "type": "PointLight", "name": "Lamp" });
+    assert!(add(json!({ "type": "Group", "visible": false, "userData": { "sceneCli": { "group": { "id": "x" } } }, "children": [lamp] })).contains("hidden"));
+    let turned = json!({ "type": "Object3D", "name": "odd", "rotation": [0, 0, 0.8], "userData": data });
+    assert!(add(json!({ "type": "Object3D", "scale": [2, 1, 1], "children": [turned] })).contains("`odd` (Object3D) is skewed"));
     assert!(with(&|f| f["object"]["background"] = 0.into()).contains("background"));
     assert!(with(&|f| f["animations"][1]["userData"] = "{}".into()).contains("`Walk`"));
     assert!(with(&|f| f["animations"][1]["tracks"][0]["times"] = json!([0])).contains("key times"));

@@ -175,6 +175,7 @@ impl Writer<'_> {
             }
             if tracks.is_empty() {
                 rest.insert("sampleTimesSec".into(), times);
+                rest.insert("boneTracks".into(), json!({}));
             }
         }
         let (name, duration) = (rest.remove("label"), rest.remove("durationSec"));
@@ -208,9 +209,8 @@ fn write(scene: &SceneDoc) -> Result<Value, Error> {
     let mut nodes = vec![];
     for (key, mut p) in placements {
         let group = p.get("group").and_then(Value::as_str).filter(|g| scene.groups.contains_key(*g)).map(str::to_owned);
-        if group.is_some() {
-            p.remove("group");
-        }
+        // Where it was, in case someone moves it to another group in the editor.
+        p.insert("group".into(), group.clone().or_else(|| scene.placements.get(&key)?.group.clone()).into());
         let node = w.node("placement", "Object3D", &key, p);
         group.map_or(&mut nodes, |g| members.entry(g).or_default()).push(node);
     }
@@ -273,15 +273,15 @@ fn local(node: &Value) -> Result<DMat4, Error> {
     Ok(DMat4::from_scale_rotation_translation(scale.into(), turn, pos.into()))
 }
 
-/// The place that a matrix shows, with the angles and signs of `exact` wherever they still fit.
-fn transform(m: DMat4, exact: &Value) -> Transform3D {
+/// The place that a matrix shows, with the angles and signs of `exact` wherever they still fit. `None` if it is skewed or flat.
+fn transform(m: DMat4, exact: &Value) -> Option<Transform3D> {
     let small = |v: [f64; 3]| v.map(|v| v as f32);
     let rot = numbers(&exact["rot"]).unwrap_or([0.0; 3]);
     let scale = numbers(&exact["scale"]).unwrap_or([1.0; 3]);
     let (shown, pos) = (DMat3::from_mat4(m), small(m.w_axis.truncate().to_array()));
     let size = shown.to_cols_array().iter().fold(1e-6, |a: f64, v| a.max(v.abs()));
     if shown.abs_diff_eq(DMat3::from_quat(turn(rot)) * DMat3::from_diagonal(scale.into()), size * 1e-6) {
-        return Transform3D { pos, rot: small(rot), scale: small(scale) };
+        return Some(Transform3D { pos, rot: small(rot), scale: small(scale) });
     }
     let mut signs = DVec3::from_array(scale.map(|v| if v < 0.0 { -1.0 } else { 1.0 }));
     if shown.determinant() * signs.element_product() < 0.0 {
@@ -290,8 +290,11 @@ fn transform(m: DMat4, exact: &Value) -> Transform3D {
     let sizes = DVec3::new(shown.x_axis.length(), shown.y_axis.length(), shown.z_axis.length()) * signs;
     let axis = |v: DVec3, by: f64| if by == 0.0 { v } else { v / by };
     let turned = DMat3::from_cols(axis(shown.x_axis, sizes.x), axis(shown.y_axis, sizes.y), axis(shown.z_axis, sizes.z));
+    if !(turned * turned.transpose()).abs_diff_eq(DMat3::IDENTITY, 1e-4) {
+        return None;
+    }
     let (x, y, z) = DQuat::from_mat3(&turned).normalize().to_euler(EulerRot::XYZ);
-    Transform3D { pos, rot: rot_near(small([x, y, z]), small(rot)), scale: small(sizes.to_array()) }
+    Some(Transform3D { pos, rot: rot_near(small([x, y, z]), small(rot)), scale: small(sizes.to_array()) })
 }
 
 /// What the objects around one do to it.
@@ -301,6 +304,8 @@ struct Around {
     /// The same, up to the group.
     here: DMat4,
     visible: bool,
+    /// Visible in the world, with all groups.
+    shown: bool,
     group: Option<String>,
 }
 
@@ -310,6 +315,10 @@ struct Reader {
     parts: BTreeMap<&'static str, Map<String, Value>>,
     /// Where each object is in the world, by its UUID. Lights point at objects.
     places: HashMap<String, Vec3Arr>,
+    /// The object that keeps a key, if the editor made copies of it.
+    owners: HashMap<(&'static str, String), *const Value>,
+    /// The group that each placement had when we wrote the file.
+    before: Vec<(String, Option<String>)>,
 }
 
 fn read(library: &Value, file: &Value) -> Result<SceneDoc, Error> {
@@ -317,8 +326,10 @@ fn read(library: &Value, file: &Value) -> Result<SceneDoc, Error> {
         return Err(wrong("the project has scripts, which a scene cannot keep".into()));
     }
     let mut r = Reader::default();
-    let around = Around { world: DMat4::IDENTITY, here: DMat4::IDENTITY, visible: true, group: None };
+    let around = Around { world: DMat4::IDENTITY, here: DMat4::IDENTITY, visible: true, shown: true, group: None };
     r.place(&library["object"], DMat4::IDENTITY)?;
+    let id = scene_id(&library["object"]).unwrap_or_default();
+    r.own(&library["object"], &Writer { scene: id });
     r.visit(&library["object"], &around)?;
     for clip in library["animations"].as_array().into_iter().flatten() {
         r.clip(clip)?;
@@ -327,10 +338,37 @@ fn read(library: &Value, file: &Value) -> Result<SceneDoc, Error> {
     scene.extend(r.parts.into_iter().map(|(k, v)| (k.to_owned(), v.into())));
     let mut scene = Value::Object(scene);
     seeds(&mut scene, &|v| v.as_str()?.parse::<u64>().ok().map(Value::from));
-    serde_json::from_value(scene)
+    let mut scene: SceneDoc = serde_json::from_value(scene)?;
+    for (key, old) in r.before {
+        if scene.placements[&key].group != old {
+            crate::group::rebase_anchors(&mut scene, &key, old.as_ref()).map_err(|e| wrong(e.to_string()))?;
+        }
+    }
+    Ok(scene)
+}
+
+fn scene_id(node: &Value) -> Option<&str> {
+    node["userData"][OURS]["schemaVersion"].as_u64().and(node["userData"][OURS]["id"].as_str()).or_else(|| children(node).iter().find_map(scene_id))
+}
+
+/// The key in our data.
+fn key_of(data: &Value) -> Option<&str> {
+    data.get("key").or_else(|| data.get("id"))?.as_str()
 }
 
 impl Reader {
+    /// Copies get another UUID, so the object with the one that we wrote is the first one. Without it, the first in the file is.
+    fn own(&mut self, node: &Value, w: &Writer) {
+        for (kind, all) in [("placement", "placements"), ("group", "groups"), ("light", "lights")] {
+            let Some(key) = key_of(&node["userData"][OURS][kind]) else { continue };
+            let owner = self.owners.entry((all, key.to_owned())).or_insert(node);
+            if node["uuid"] == w.uuid(kind, key) {
+                *owner = node;
+            }
+        }
+        children(node).iter().for_each(|c| self.own(c, w));
+    }
+
     fn place(&mut self, node: &Value, world: DMat4) -> Result<(), Error> {
         let world = world * local(node)?;
         if let Some(uuid) = node["uuid"].as_str() {
@@ -340,13 +378,14 @@ impl Reader {
     }
 
     /// Takes the key of a part. A copy made in the editor still has that of the first one, and gets the next free one.
-    fn key(&self, kind: &str, data: &mut Map<String, Value>) -> Result<String, Error> {
+    fn key(&self, kind: &'static str, node: &Value, data: &mut Map<String, Value>) -> Result<String, Error> {
         let (key, id) = (data.remove("key"), data.get("id").cloned());
         let Some(key) = key.or(id).and_then(|v| v.as_str().map(str::to_owned)) else {
             return Err(wrong(format!("an object in `{kind}` has no `id` in its `userData.{OURS}`")));
         };
-        let taken = |k: &str| self.parts.get(kind).is_some_and(|all| all.contains_key(k));
-        if !taken(&key) {
+        let owner = |k: &str| self.owners.get(&(kind, k.to_owned())).copied();
+        let taken = |k: &str| owner(k).is_some() || self.parts.get(kind).is_some_and(|all| all.contains_key(k));
+        if owner(&key).is_some_and(|o| std::ptr::eq(o, node)) || !taken(&key) {
             return Ok(key);
         }
         let free = (2..).map(|n| format!("{key}_{n}")).find(|k| !taken(k)).expect("unbounded");
@@ -366,21 +405,39 @@ impl Reader {
         let visible = node["visible"].as_bool().unwrap_or(true);
         let data = &node["userData"][OURS];
         let of = |kind: &str| data[kind].as_object().cloned();
-        let mut inside = Around { world: around.world * own, here: around.here * own, visible: around.visible && visible, group: around.group.clone() };
+        let mut inside = Around {
+            world: around.world * own,
+            here: around.here * own,
+            visible: around.visible && visible,
+            shown: around.shown && visible,
+            group: around.group.clone(),
+        };
+        let light = match node["type"].as_str().unwrap_or_default() {
+            "PointLight" => Some("point"),
+            "DirectionalLight" => Some("directional"),
+            "Scene" | "Group" | "Object3D" => None,
+            _ => return Err(wrong(format!("the object {} is not of scene-cli, and a scene cannot keep it", title(node)))),
+        };
+        if !data.is_null() && light.is_some() != data.get("light").is_some() {
+            return Err(wrong(format!("the object {} has the `userData.{OURS}` of another type", title(node))));
+        }
         // A placement or group has its name, place and visibility on the object.
-        let common = |mut d: Map<String, Value>| -> Result<_, Error> {
+        let common = |mut d: Map<String, Value>, outer: DMat4, visible: bool| -> Result<_, Error> {
             let exact = d.remove("exact").unwrap_or_default();
-            let as_written = node["matrix"].is_null() && node["quaternion"].is_null() && around.here == DMat4::IDENTITY;
-            let place = match angles(node).flatten().filter(|_| as_written) {
-                Some(rot) => {
-                    let or = |key: &str, default: [f64; 3]| if node[key].is_null() { json!(default) } else { node[key].clone() };
-                    json!({ "pos": or("position", [0.0; 3]), "rot": rot, "scale": or("scale", [1.0; 3]) })
-                }
-                None => serde_json::to_value(transform(inside.here, &exact))?,
-            };
+            let as_written = node["matrix"].is_null() && node["quaternion"].is_null() && outer == DMat4::IDENTITY;
+            let place =
+                match angles(node).flatten().filter(|_| as_written) {
+                    Some(rot) => {
+                        let or = |key: &str, default: [f64; 3]| if node[key].is_null() { json!(default) } else { node[key].clone() };
+                        json!({ "pos": or("position", [0.0; 3]), "rot": rot, "scale": or("scale", [1.0; 3]) })
+                    }
+                    None => serde_json::to_value(transform(outer * own, &exact).ok_or_else(|| {
+                        wrong(format!("the object {} is skewed or flat. A parent with uneven sizes does that to a turned object", title(node)))
+                    })?)?,
+                };
             d.insert("transform".into(), place);
             d.insert("name".into(), node["name"].as_str().unwrap_or_default().into());
-            d.insert("visible".into(), inside.visible.into());
+            d.insert("visible".into(), visible.into());
             Ok(d)
         };
         if data.get("schemaVersion").is_some() {
@@ -390,30 +447,25 @@ impl Reader {
                 return Err(wrong("the file has more than one scene of scene-cli".into()));
             }
         } else if let Some(d) = of("group") {
-            let mut d = common(d)?;
-            let key = self.key("groups", &mut d)?;
+            // Groups do not nest. One inside of another gets its place in the world.
+            let mut d = common(d, around.world, inside.shown)?;
+            let key = self.key("groups", node, &mut d)?;
             self.add("groups", key.clone(), d);
             inside = Around { here: DMat4::IDENTITY, visible: true, group: Some(key), ..inside };
         } else if let Some(d) = of("placement") {
-            let mut d = common(d)?;
-            if let Some(group) = &around.group {
-                d.insert("group".into(), group.as_str().into());
+            let mut d = common(d, around.here, inside.visible)?;
+            let old = d.insert("group".into(), around.group.clone().into());
+            let key = self.key("placements", node, &mut d)?;
+            // Without the field, a person wrote this, and means the group that it is in.
+            if let Some(old) = old {
+                self.before.push((key.clone(), old.as_str().map(str::to_owned)));
             }
-            let key = self.key("placements", &mut d)?;
             self.add("placements", key, d);
-        } else {
-            let kind = match node["type"].as_str().unwrap_or_default() {
-                "PointLight" => Some("point"),
-                "DirectionalLight" => Some("directional"),
-                "Scene" | "Group" | "Object3D" => None,
-                _ => return Err(wrong(format!("the object {} is not of scene-cli, and a scene cannot keep it", title(node)))),
-            };
-            if let Some(kind) = kind {
-                if !inside.visible {
-                    return Err(wrong(format!("the light {} is hidden. Set its intensity to 0 instead", title(node))));
-                }
-                self.light(node, kind, of("light"), inside.world)?;
+        } else if let Some(kind) = light {
+            if !inside.shown {
+                return Err(wrong(format!("the light {} is hidden. Set its intensity to 0 instead", title(node))));
             }
+            self.light(node, kind, of("light"), inside.world)?;
         }
         children(node).iter().try_for_each(|c| self.visit(c, &inside))
     }
@@ -422,7 +474,7 @@ impl Reader {
         // A light that someone added in the editor is called by its name.
         let name = || node["name"].as_str().filter(|n| !n.trim().is_empty()).unwrap_or(kind);
         let mut d = ours.unwrap_or_else(|| Map::from_iter([("id".to_owned(), name().into())]));
-        let key = self.key("lights", &mut d)?;
+        let key = self.key("lights", node, &mut d)?;
         let color = node["color"].as_u64().unwrap_or(0xffffff);
         let same = |c: &str| number(c) == Some(color);
         if !d.get("colorHex").and_then(Value::as_str).is_some_and(same) {
@@ -471,7 +523,7 @@ impl Reader {
             d.insert("boneTracks".into(), bones.into());
             d.insert("faceTracks".into(), faces.into());
         }
-        let key = self.key("canonicalClips", &mut d)?;
+        let key = self.key("canonicalClips", clip, &mut d)?;
         self.add("canonicalClips", key, d);
         Ok(())
     }

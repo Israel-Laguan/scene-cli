@@ -80,8 +80,13 @@ def library():
     rng = b.rng
     for q in walls:
         wide = np.linalg.norm(np.array(q[1])-q[0])
-        for _ in range(int(wide*3)):
-            on_face(b, q, rng.uniform(.1, .9), rng.uniform(.2, .9), .65, .65, 'office' if rng.random() < .35 else 'pane', .07, 'clean')
+        taken = []
+        for _ in range(int(wide*4)):
+            u, v = rng.uniform(.08, .92), rng.uniform(.2, .92)
+            if any(abs(u-a)*wide < .95 and abs(v-c)*14 < .95 for a, c in taken):
+                continue
+            taken.append((u, v))
+            on_face(b, q, u, v, .65, .65, 'office' if rng.random() < .35 else 'pane', .07, 'clean')
     b.extrude([(-3.4, .9), (2.6, .9), (1.8, 4.6), (-2.9, 4.1)], -7.35, -5.0, 'boards', axis='y')
     b.extrude([(-2.9, .9), (2.1, .9), (1.45, 4.2), (-2.5, 3.8)], -7.4, -7.34, 'glass', axis='y')
     for x in (-1.6, -.4, .8):

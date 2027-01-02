@@ -20,7 +20,7 @@ def start(samples=48):
     scene.render.engine = 'CYCLES'
     scene.cycles.samples, scene.cycles.use_denoising, scene.cycles.max_bounces = samples, True, 4
     scene.cycles.transparent_max_bounces = 60
-    scene.render.threads_mode, scene.render.threads = 'FIXED', 4
+    scene.render.threads_mode, scene.render.threads = 'FIXED', 2
     scene.view_settings.view_transform = 'AgX'
     world = scene.world = bpy.data.worlds.new('sky')
     world.use_nodes = True
@@ -119,7 +119,7 @@ def person(x, y):
 
 
 def alone(name):
-    start(20)
+    start(12)
     ob = load(name)
     put(ob, 0, 0, turn=.4)
     high = max((ob.matrix_world @ Vector(c)).z for c in ob.bound_box)
@@ -127,7 +127,7 @@ def alone(name):
     far = max(high, wide*1.7)
     sheet('sand', [-60, 60], [-60, 60], lambda x, y: 0, flat('sand', (.5, .40, .28), spots=2))
     person(wide+.5, -.3)
-    shoot((.15*far, -2.1*far, max(1.5, high*.45)), (.25*wide, 0, high*.48), name, (760, 760), 36)
+    shoot((.15*far, -2.1*far, max(1.5, high*.45)), (.25*wide, 0, high*.48), name, (560, 560), 36)
 
 
 def lods():

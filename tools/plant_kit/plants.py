@@ -1,194 +1,21 @@
-"""Plants of the valley between the city and Vieja Las Flores, as GLB files with two simpler versions for a distance.
+"""Plants of the region of Las Flores, as GLB files with two simpler versions for a distance.
 
 Sizes follow the reference about Tacna that lists its sources. Every texture is drawn here from numbers, no photo goes in.
 Needs numpy, scipy and pillow. From the repository root:
     python tools/plant_kit/plants.py target/plant_kit [NAME...]
 
+This file has the first six. The others are in fields.py, town.py and wild.py.
 z is up while a plant grows here, and y is up in the file. The origin is where the plant leaves the ground. Units are metres.
 """
-import io
-import json
 from math import cos, pi, sin
 from pathlib import Path
-import struct
 import sys
 
 import numpy as np
-from PIL import Image, ImageDraw
-from scipy import ndimage
+
+from grow import UP, Leaves, Plant, bark, noise, rgb, save, twig_sheet, unit
 
 LEVELS = 3
-UP = np.array([0., 0, 1])
-
-
-def rgb(text):
-    return np.array([int(text[i:i+2], 16) for i in (1, 3, 5)], float)
-
-
-def unit(v):
-    v = np.asarray(v, float)
-    return v/np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-9)
-
-
-class Plant:
-    """Triangles of two materials: `wood`, which is solid, and `leaf`, whose picture has holes."""
-    def __init__(self, seed, level):
-        self.rng, self.level = np.random.default_rng(seed), level
-        # Leaves draw from their own numbers, so that every version has the same branches.
-        self.fine = np.random.default_rng(seed+100)
-        self.parts = {'wood': [], 'leaf': []}
-
-    def skin(self, grid, uv, kind, normals=None, shade=1., closed=False):
-        """A sheet through a grid of points. `closed` joins the last column to the first."""
-        grid, uv = np.asarray(grid, float), np.asarray(uv, float)
-        rows, cols = grid.shape[:2]
-        if normals is None:
-            across = np.roll(grid[:, :-1], -1, 1)-np.roll(grid[:, :-1], 1, 1) if closed else np.gradient(grid, axis=1)
-            if closed:
-                across = np.concatenate([across, across[:, :1]], 1)
-            normals = unit(np.cross(across, np.gradient(grid, axis=0)))
-        i = np.arange(rows*cols).reshape(rows, cols)
-        a, b, c, d = (q.ravel() for q in (i[:-1, :-1], i[:-1, 1:], i[1:, 1:], i[1:, :-1]))
-        shade = np.broadcast_to(np.asarray(shade, float), (rows, cols, 3)) if np.ndim(shade) else np.full((rows, cols, 3), shade)
-        faces = np.concatenate([np.stack([a, b, c], 1), np.stack([a, c, d], 1)])
-        p = grid.reshape(-1, 3)
-        faces = faces[np.linalg.norm(np.cross(p[faces[:, 1]]-p[faces[:, 0]], p[faces[:, 2]]-p[faces[:, 0]]), axis=1) > 1e-9]
-        # The front of each triangle is the side that its light comes from.
-        normals = np.broadcast_to(normals, grid.shape).reshape(-1, 3)
-        front = np.cross(p[faces[:, 1]]-p[faces[:, 0]], p[faces[:, 2]]-p[faces[:, 0]])
-        back = (front*normals[faces].sum(1)).sum(1) < 0
-        faces[back] = faces[back][:, ::-1]
-        self.parts[kind].append((p, normals, uv.reshape(-1, 2), shade.reshape(-1, 3), faces))
-
-    def tube(self, path, radius, sides=8, turn=1, per_metre=1., bump=None, v=(0., 1.), shade=1., cap=False):
-        """A limb along `path`. `turn` is how often the picture goes round it. `bump(angle, metres)` scales the radius."""
-        path = np.asarray(path, float)
-        sides = max(3, sides >> self.level)
-        radius = np.broadcast_to(radius, len(path))
-        if cap:
-            way = unit(path[-1]-path[-2])*radius[-1]
-            path = np.concatenate([path, path[-1]+way*np.array([[.5], [.85], [1.]])])
-            radius = np.r_[radius, radius[-1]*np.array([.86, .5, .02])]
-        along = unit(np.gradient(path, axis=0))
-        side = unit(np.cross(along[0], [.31, .95, .1]))
-        rings, metres = [], np.r_[0, np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))]
-        angle = np.linspace(0, 2*pi, sides+1)
-        for p, t, r, m in zip(path, along, radius, metres):
-            side = unit(side-t*(side@t))
-            size = r*(bump(angle, m) if bump else np.ones(sides+1))
-            rings.append(p+size[:, None]*(np.cos(angle)[:, None]*side+np.sin(angle)[:, None]*np.cross(t, side)))
-        u = np.linspace(0, turn, sides+1)
-        uv = np.stack(np.broadcast_arrays(u[None], metres[:, None]*per_metre), -1)
-        uv[..., 0] = v[0]+uv[..., 0]*(v[1]-v[0])
-        self.skin(rings, uv, 'wood', shade=shade, closed=True)
-
-    def limb(self, start, way, length, wander=.25, lift=0., steps=6):
-        """A crooked path. `lift` bends it up, or down if negative."""
-        points, way = [np.asarray(start, float)], unit(way)
-        for _ in range(steps):
-            way = unit(way+self.rng.normal(0, wander, 3)*(6/steps)**.5/2+UP*lift/steps)
-            points.append(points[-1]+way*length/steps)
-        return self.fewer(np.array(points))
-
-    def fewer(self, points):
-        """The same curve with fewer points at a distance."""
-        n = max(2, (len(points)-1 >> self.level)+1)
-        return points[np.round(np.linspace(0, len(points)-1, n)).astype(int)]
-
-    def card(self, root, way, face, length, width, cell, droop=0., normal=None, shade=1., steps=2):
-        """A strip with a leafy twig. `cell` is its place in the picture: u0, u1, v at the root, v at the tip."""
-        steps = max(1, steps >> self.level)
-        way, rows, point = unit(way), [], np.asarray(root, float)
-        side = unit(np.cross(way, face))
-        for i in range(steps+1):
-            rows.append([point-side*width/2, point+side*width/2])
-            way = unit(way-UP*droop/steps)
-            point = point+way*length/steps
-        u0, u1, v0, v1 = cell
-        uv = [[(u0, v0+(v1-v0)*i/steps), (u1, v0+(v1-v0)*i/steps)] for i in range(steps+1)]
-        grid = np.array(rows)
-        if normal is None:
-            normal = face
-        seen = np.cross(grid[0, 1]-grid[0, 0], grid[1, 0]-grid[0, 0])
-        if seen@np.asarray(normal) < 0:
-            grid, uv = grid[:, ::-1], [r[::-1] for r in uv]
-        self.skin(grid, uv, 'leaf', normals=unit(normal), shade=shade)
-
-    def few(self, n):
-        """How many leaves are left at this level, and how much larger they are."""
-        return max(1, round(n*(1, .42, .15)[self.level])), (1, 1.4, 2.1)[self.level]
-
-    def sphere(self):
-        return unit(self.fine.normal(size=3))
-
-
-# Pictures.
-
-def noise(rng, size, power, low, high, sx=1., sy=1.):
-    """An even spread of values from 0 to 1 that repeats at the edges."""
-    f = np.fft.fftfreq(size)*size
-    r = np.hypot(f[None]*sx, f[:, None]*sy)
-    wave = np.fft.fft2(rng.standard_normal((size, size)))*np.where((r >= low) & (r <= high), np.where(r == 0, 1, r)**-power, 0)
-    out = np.fft.ifft2(wave).real
-    return (np.argsort(np.argsort(out, axis=None))/out.size).reshape(out.shape)
-
-
-def bark(seed, dark, light, flake, plates=(5, 1.6), size=1024):
-    """Long plates with dark gaps between them. Returns the colour and the height."""
-    rng = np.random.default_rng(seed)
-    long = noise(rng, size, 1.3, 2, 90, 1, plates[0])
-    short = noise(rng, size, 1.2, 4, 200, 1, plates[1])
-    grain = noise(rng, size, .4, 50, 500, 1, 3)
-    gap = np.clip(1-abs(long-.5)/.13, 0, 1)**1.5
-    height = (1-gap)*.75+.2*short+.05*grain
-    t = np.clip(height, 0, 1)[..., None]
-    colour = rgb(dark)*(1-t)+rgb(light)*t
-    patch = np.clip((noise(rng, size, 1.4, 1, 30)-.62)/.1, 0, 1)[..., None]*t
-    colour = colour*(1-.6*patch)+rgb(flake)*.6*patch
-    return colour*(.86+.28*grain[..., None]), height
-
-
-def relief(height, strength):
-    dx = (np.roll(height, -1, 1)-np.roll(height, 1, 1))*strength
-    dy = (np.roll(height, -1, 0)-np.roll(height, 1, 0))*strength
-    n = unit(np.stack([-dx, dy, np.ones_like(dx)], -1))
-    return Image.fromarray(np.uint8((n*.5+.5)*255))
-
-
-class Leaves:
-    """Draws leaves at twice their size on a clear sheet. Sizes are parts of the sheet's side."""
-    def __init__(self, seed, size=2048):
-        self.size, self.big = size, size*2
-        self.rng = np.random.default_rng(seed)
-        self.sheet = Image.new('RGBA', (self.big, self.big))
-        self.draw = ImageDraw.Draw(self.sheet)
-
-    def tone(self, colour, spread=.14):
-        return tuple(int(c) for c in np.clip(rgb(colour)*self.rng.normal(1, spread)+self.rng.normal(0, 5, 3), 0, 255))+(255,)
-
-    def line(self, points, width, colour):
-        self.draw.line([tuple(p) for p in np.asarray(points)*self.big], fill=self.tone(colour, .05), width=max(2, round(width*self.big)), joint='curve')
-
-    def blade(self, root, angle, length, width, colour, bend=0., full=.4, rib=None):
-        """A leaf that is widest at `full` of its length. The angle counts from straight down the sheet."""
-        t = np.linspace(0, 1, 9)
-        a = angle+bend*t
-        step = length/8
-        mid = np.array(root)+np.r_[[[0, 0]], np.cumsum(np.stack([np.sin(a), np.cos(a)], 1)[:-1]*step, 0)]
-        half = width/2*np.sin(pi*t**(np.log(.5)/np.log(full)))[:, None]**.8
-        side = np.stack([np.cos(a), -np.sin(a)], 1)
-        edge = np.concatenate([mid+side*half, (mid-side*half)[::-1]])
-        self.draw.polygon([tuple(p) for p in edge*self.big], fill=self.tone(colour))
-        if rib:
-            self.line(mid[:-1], width*.1, rib)
-
-    def image(self):
-        """Clear texels take the colour of the nearest leaf, so no edge shows a dark line from afar."""
-        a = np.array(self.sheet.resize((self.size, self.size), Image.LANCZOS))
-        solid = a[..., 3] > 200
-        near = ndimage.distance_transform_edt(~solid, return_distances=False, return_indices=True)
-        a[..., :3] = a[..., :3][tuple(near)]
-        return Image.fromarray(a)
 
 
 # The plants. Each returns its wood picture and its leaf picture, and fills the Plant.
@@ -228,30 +55,30 @@ def molle_sheet():
     return s.image()
 
 
-def molle(p):
-    """Molle, Schinus molle: a short leaning trunk that forks low, and light curtains of leaves. 6 m."""
+def molle(p, k=1., thick=1., leaves=1150):
+    """Molle, Schinus molle: a short leaning trunk that forks low, and light curtains of leaves. 5 m, times k."""
     rng = p.rng
-    trunk = p.limb((0, 0, -.15), (.42, .12, 1), 1.75, .3, .35, 8)
+    trunk = p.limb((0, 0, -.15), (.42, .12, 1), 1.75*k, .3, .35, 8)
     lumps = lambda a, m: 1+.10*np.sin(3*a+m*2.2)+.06*np.sin(5*a-m*3)+.55*np.exp(-m/.22)
-    p.tube(trunk, np.linspace(.27, .2, len(trunk)), 20, 2, .8, lumps, cap=True)
+    p.tube(trunk, np.linspace(.27, .2, len(trunk))*thick, 20, 2, .8, lumps, cap=True)
     hang = []
     for i in range(5):
         a = i*2*pi/5+rng.uniform(-.3, .3)
-        big = p.limb(trunk[-1]-UP*.15, (cos(a), sin(a), rng.uniform(1.0, 2.2)), rng.uniform(2.3, 3.0), .5, .5, 8)
-        p.tube(big, np.linspace(.15, .065, len(big)), 12, 1, .8, lambda a, m: 1+.08*np.sin(3*a+4*m))
+        big = p.limb(trunk[-1]-UP*.15*thick, (cos(a), sin(a), rng.uniform(1.0, 2.2)), rng.uniform(2.3, 3.0)*k, .5, .5, 8)
+        p.tube(big, np.linspace(.15, .065, len(big))*thick, 12, 1, .8, lambda a, m: 1+.08*np.sin(3*a+4*m))
         for j in range(4):
             start = big[round((.5+.5*j/3)*(len(big)-1))]
             b = a+rng.uniform(-1.1, 1.1)
-            mid = p.limb(start, (cos(b), sin(b), rng.uniform(.45, 1.6)), rng.uniform(1.1, 1.8), .5, -.1, 6)
-            p.tube(mid, np.linspace(.07, .03, len(mid)), 8, 1, .8)
-            for k in range(3):
+            mid = p.limb(start, (cos(b), sin(b), rng.uniform(.45, 1.6)), rng.uniform(1.1, 1.8)*k, .5, -.1, 6)
+            p.tube(mid, np.linspace(.07, .03, len(mid))*thick, 8, 1, .8)
+            for q in range(3):
                 c = b+rng.uniform(-1.2, 1.2)
-                thin = p.limb(mid[round((.45+.27*k)*(len(mid)-1))], (cos(c), sin(c), rng.uniform(.0, .6)), rng.uniform(.6, 1.1), .4, -.8, 4)
+                thin = p.limb(mid[round((.45+.27*q)*(len(mid)-1))], (cos(c), sin(c), rng.uniform(.0, .6)), rng.uniform(.6, 1.1)*k, .4, -.8, 4)
                 if p.level < 2:
                     p.tube(thin, np.linspace(.026, .01, len(thin)), 5, 1, .8)
                 hang += [thin, mid[len(mid)//3:]]
-    n, grow = p.few(1150)
-    heart = np.array([*trunk[-1][:2], 3.9])
+    n, grow = p.few(leaves)
+    heart = np.array([*trunk[-1][:2], 3.9*k])
     rng = p.fine
     for _ in range(n):
         path = hang[rng.integers(len(hang))]
@@ -260,19 +87,19 @@ def molle(p):
         root = path[i]+(path[i+1]-path[i])*(t-i)+rng.normal(0, .1, 3)
         out = unit((root-heart)*(1, 1, .75)+rng.normal(0, .35, 3))
         flat = unit(out*(1, 1, .0)+rng.normal(0, .55, 3)*(1, 1, .1))
-        k = rng.integers(4)
-        long = min(rng.uniform(.8, 1.9)*grow**.4, root[2]-1.1)
-        depth = np.clip(np.linalg.norm((root-heart)/(2.9, 2.9, 2.5)), .35, 1)
+        cell = rng.integers(4)
+        long = max(.3, min(rng.uniform(.8, 1.9)*min(k, 1.2)*grow**.4, root[2]-1.1*min(k, 1)))
+        depth = np.clip(np.linalg.norm((root-heart)/k/(2.9, 2.9, 2.5)), .35, 1)
         tint = rng.uniform(.85, 1.1)*(.5+.5*depth)*np.array([1, 1, 1.])
-        p.card(root, flat*.55+UP*.25, flat, long, long*.3*grow, (k/4+.004, (k+1)/4-.004, 0, .93), 2.6, unit(out+UP*.35), tint, 4)
+        p.card(root, flat*.55+UP*.25, flat, long, long*.3*grow, (cell/4+.004, (cell+1)/4-.004, 0, .93), 2.6, unit(out+UP*.35), tint, 4)
     return bark(11, '#3b332c', '#8a7f72', '#a79a88'), molle_sheet()
 
 
-def palm_sheet():
+def palm_sheet(green=('#4c5b2c', '#57682f', '#414f27', '#66733a')):
     """The top half is one side of a green frond, the lower half one of a dry frond. The midrib is at the top of each."""
     s = Leaves(2)
     rng = s.rng
-    for row, tones, count in ((0, ['#4c5b2c', '#57682f', '#414f27', '#66733a'], 250), (.5, ['#8d7146', '#a5875a', '#705737', '#98805a'], 170)):
+    for row, tones, count in ((0, green, 250), (.5, ['#8d7146', '#a5875a', '#705737', '#98805a'], 170)):
         for t in np.sort(rng.uniform(.0, .985, count)):
             long = .43*(np.clip(t/.16, .12, 1)**.8)*np.clip((1.06-t)/.5, .0, 1)**.55
             lean = rng.normal(.72, .1 if not row else .3)
@@ -350,56 +177,15 @@ def palm(p):
     return palm_wood(), palm_sheet()
 
 
-def twig_sheet(seed, tones, back, stem, long, wide, pairs):
-    """Four twigs with leaves in pairs."""
-    s = Leaves(seed)
-    rng = s.rng
-    for k in range(4):
-        x0, y0 = (k % 2)*.5+.25, (k//2)*.5+.005
-        for branch in range(7):
-            lean = (branch-3)*.24+rng.normal(0, .05)
-            start = np.array([x0, y0+abs(rng.normal(0, .03))])
-            reach = min(.46/cos(lean), .235/max(abs(sin(lean)), .01))*rng.uniform(.82, .95)
-            way = np.array([sin(lean), cos(lean)])
-            s.line([start, start+way*(reach-long*.6)], .0022, stem)
-            for t in np.linspace(.1, 1, pairs):
-                at = start+way*(reach-long)*t
-                for q in (-1, 1):
-                    s.blade(at, lean+q*rng.uniform(.35, .95), long*rng.uniform(.75, 1.05), wide, rng.choice(tones) if rng.random() < .72 else back, rng.normal(0, .15), .5)
-    return s.image()
-
-
 def olive(p):
     """Olive, Olea europaea, as in a farm grove: a hollow twisted trunk and a dense grey-green crown. 5 m, for rows 7 or 8 m apart."""
     rng = p.rng
     trunk = p.limb((0, 0, -.15), (.1, -.06, 1), 1.45, .25, .3, 10)
     rope = lambda a, m: 1+.17*np.sin(3*a+m*2.6)+.09*np.sin(7*a+m*3.4)+.6*np.exp(-m/.2)
     p.tube(trunk, np.linspace(.23, .2, len(trunk)), 28, 2, .8, rope, cap=True)
-    ends = []
-    for i in range(4):
-        a = i*2*pi/4+rng.uniform(-.3, .3)
-        big = p.limb(trunk[-1]-UP*.12, (cos(a), sin(a), rng.uniform(.9, 2.0)), rng.uniform(1.3, 1.9), .5, .2, 6)
-        p.tube(big, np.linspace(.13, .055, len(big)), 12, 1, .8, lambda a, m: 1+.1*np.sin(3*a+5*m))
-        for j in range(5):
-            b = a+rng.uniform(-1.3, 1.3)
-            mid = p.limb(big[round((.5+.5*j/4)*(len(big)-1))], (cos(b), sin(b), rng.uniform(.2, 1.3)), rng.uniform(.8, 1.3), .45, 0, 5)
-            p.tube(mid, np.linspace(.05, .014, len(mid)), 6, 1, .8)
-            ends.append(mid[1:])
-    n, grow = p.few(1350)
+    ends = p.fork(trunk[-1]-UP*.12, 4, (.9, 2.0), (1.3, 1.9), (.13, .055), 1.3, 5, (.2, 1.3), (.8, 1.3), (.05, .014))
     heart = np.array([*trunk[-1][:2], 3.05])
-    lobes = [e[-1]-(e[-1]-heart)*.2 for e in ends]
-    rng = p.fine
-    for _ in range(n):
-        lobe = lobes[rng.integers(len(lobes))]
-        way = p.sphere()
-        root = lobe+way*rng.uniform(.3, 1)**.5*(.62, .62, .52)
-        out = unit(root-heart+way*.6)
-        depth = np.clip(np.linalg.norm((root-heart)/(2.2, 2.2, 1.9)), .3, 1)
-        k = rng.integers(4)
-        size = rng.uniform(.4, .6)*grow
-        face = unit(out+rng.normal(0, .6, 3))
-        cell = ((k % 2)*.5+.003, (k % 2)*.5+.497, (k//2)*.5+.002, (k//2)*.5+.498)
-        p.card(root, unit(out*.7+rng.normal(0, .6, 3)), face, size, size, cell, .5, unit(out+UP*.25), rng.uniform(.85, 1.12)*(.38+.66*depth), 1)
+    p.tufts([e[-1]-(e[-1]-heart)*.2 for e in ends], 1350, (.62, .62, .52), (.4, .6), heart, (2.2, 2.2, 1.9))
     return bark(21, '#2c2520', '#7d7263', '#8f8876', (4, 2)), twig_sheet(3, ['#69754e', '#77835d', '#5b6743', '#838c68'], '#a9b096', '#6d6248', .062, .0125, 9)
 
 
@@ -581,80 +367,17 @@ def cactus(p):
     return (np.repeat(colour, 2, 0), np.repeat(height, 2, 0)), cactus_sheet()
 
 
-PLANTS = {'molle-tree': (molle, 7), 'canary-palm': (palm, 3), 'olive-tree': (olive, 5), 'carrizo-cane': (cane, 4),
-          'maize-row': (maize, 6), 'candelabro-cactus': (cactus, 9)}
-
-
-def save(path, name, p, wood, leaf):
-    """Write a binary glTF file. Leaves are seen from both sides."""
-    blob, views, accessors, prims = bytearray(), [], [], []
-
-    def view(data, **more):
-        blob.extend(b'\0'*(-len(blob) % 4))
-        views.append(dict(buffer=0, byteOffset=len(blob), byteLength=len(data), **more))
-        blob.extend(data)
-        return len(views)-1
-
-    def accessor(a, kind, code, **more):
-        target = 34963 if kind == 'SCALAR' else 34962
-        accessors.append(dict(bufferView=view(a.tobytes(), target=target), componentType=code, count=len(a), type=kind, **more))
-        return len(accessors)-1
-
-    def picture(image, form):
-        out = io.BytesIO()
-        image.save(out, form, **(dict(quality=90) if form == 'JPEG' else dict(optimize=True)))
-        return dict(bufferView=view(out.getvalue()), mimeType='image/'+form.lower())
-    count = 0
-    for m, kind in enumerate(('wood', 'leaf')):
-        if not p.parts[kind]:
-            continue
-        first, sets, faces = 0, [], []
-        for part in p.parts[kind]:
-            sets.append(part[:4])
-            faces.append(part[4]+first)
-            first += len(part[0])
-        at, normal, uv, shade = (np.concatenate(c) for c in zip(*sets))
-        faces = np.concatenate(faces)
-        used = np.unique(faces)
-        new = np.zeros(len(at), int)
-        new[used] = np.arange(len(used))
-        at, normal, uv, shade, faces = at[used], normal[used], uv[used], shade[used], new[faces]
-        turn = lambda v: np.stack([v[:, 0], v[:, 2], -v[:, 1]], 1).astype('<f4')
-        # A colour over 1 is not allowed, so the picture is a bit brighter instead.
-        shade = np.c_[np.clip(shade/1.25, 0, 1), np.ones(len(shade))]
-        at = turn(at)
-        prims.append(dict(attributes=dict(
-            POSITION=accessor(at, 'VEC3', 5126, min=at.min(0).tolist(), max=at.max(0).tolist()),
-            NORMAL=accessor(turn(unit(normal)), 'VEC3', 5126), TEXCOORD_0=accessor(uv.astype('<f4'), 'VEC2', 5126),
-            COLOR_0=accessor(np.uint16(shade*65535), 'VEC4', 5123, normalized=True)),
-            indices=accessor(faces.ravel().astype('<u4'), 'SCALAR', 5125), material=m))
-        count += len(faces)
-    colour, height = wood
-    small = lambda im: im.resize([s >> p.level for s in im.size], Image.LANCZOS) if p.level else im
-    bright = np.array(leaf).astype(float)
-    bright[..., :3] = np.clip(bright[..., :3]*1.11, 0, 255)  # 1.25 in light is about 1.11 in the numbers of the picture
-    images = [picture(small(Image.fromarray(np.uint8(np.clip(colour*1.11, 0, 255)))), 'JPEG'), picture(small(relief(height, 5)), 'JPEG'),
-              picture(small(Image.fromarray(np.uint8(bright))), 'PNG')]
-    wood_look = dict(name='wood', normalTexture=dict(index=1), pbrMetallicRoughness=dict(baseColorTexture=dict(index=0), metallicFactor=0, roughnessFactor=.92))
-    leaf_look = dict(name='leaf', alphaMode='MASK', alphaCutoff=.4, doubleSided=True,
-                     pbrMetallicRoughness=dict(baseColorTexture=dict(index=2), metallicFactor=0, roughnessFactor=.72))
-    doc = dict(asset=dict(version='2.0', generator='scene-cli plant kit'), scene=0, scenes=[dict(nodes=[0])], nodes=[dict(mesh=0, name=name)],
-               meshes=[dict(name=name, primitives=prims)], materials=[wood_look, leaf_look], samplers=[dict(magFilter=9729, minFilter=9987)],
-               textures=[dict(source=i, sampler=0) for i in range(3)], images=images, accessors=accessors, bufferViews=views)
-    blob.extend(b'\0'*(-len(blob) % 4))
-    doc['buffers'] = [dict(byteLength=len(blob))]
-    text = json.dumps(doc, separators=(',', ':')).encode()
-    text += b' '*(-len(text) % 4)
-    path.write_bytes(struct.pack('<4sIIII', b'glTF', 2, 28+len(text)+len(blob), len(text), 0x4e4f534a)+text+struct.pack('<II', len(blob), 0x4e4942)+blob)
-    everything = np.concatenate([q[0] for k in p.parts.values() for q in k])
-    return count, everything.max(0)-everything.min(0)
+FIRST = {'molle-tree': (molle, 7), 'canary-palm': (palm, 3), 'olive-tree': (olive, 5), 'carrizo-cane': (cane, 4),
+         'maize-row': (maize, 6), 'candelabro-cactus': (cactus, 9)}
 
 
 def main():
-    out, names = Path(sys.argv[1]), sys.argv[2:] or list(PLANTS)
+    import fields, town, wild  # they borrow from this file
+    plants = {**FIRST, **fields.PLANTS, **town.PLANTS, **wild.PLANTS}
+    out, names = Path(sys.argv[1]), sys.argv[2:] or list(plants)
     out.mkdir(parents=True, exist_ok=True)
     for name in names:
-        make, seed = PLANTS[name]
+        make, seed = plants[name]
         looks = None
         for level in range(LEVELS):
             p = Plant(seed, level)

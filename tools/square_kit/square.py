@@ -458,6 +458,14 @@ def cobble_street():
     for a, c, k in ((-3, -.3, 'cobble'), (-.3, .3, 'slab'), (.3, 3, 'cobble')):
         q = xs[(xs >= a-.01) & (xs <= c+.01)]
         b.land(np.unique(np.r_[a, q, c]), ys, f, k)
+    b.box((-3, 3), (-3, 3), (-.2, .03), 'pebble')  # no gap where two pieces meet
+    for e, along in ((xs, lambda u, s: (u, s*3)), (ys, lambda u, s: (s*3, u))):  # its four sides
+        for s in (-1, 1):
+            p = np.array([along(u, s) for u in e])
+            top = np.c_[p, [float(f(*q)) for q in p]]
+            low = top*(1, 1, 0)-(0, 0, .1)
+            g = np.stack([low, top])
+            b.sheet(g if (s < 0) == (e is xs) else g[:, ::-1], 'pebble', whole=True)
     return b
 
 

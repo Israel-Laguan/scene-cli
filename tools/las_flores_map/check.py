@@ -160,7 +160,7 @@ for s in data['sectors']:
 
 # ---- Places.
 print('Places')
-check(len(places) == len(data['places']) == 86, f'{len(places)} places')
+check(len(places) == len(data['places']) == 87, f'{len(places)} places')
 farms = [p for p in places.values() if p.get('invented')]
 check(8 <= len(farms) <= 12 and all(p['district'] == 'south' for p in farms), f'{len(farms)} of them are ranches, farms and hamlets that are invented')
 kinds = {'landmark', 'neighbourhood', 'transport', 'nature', 'industry', 'commerce', 'culture', 'government', 'education', 'leisure'}

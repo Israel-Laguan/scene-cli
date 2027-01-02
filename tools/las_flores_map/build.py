@@ -801,6 +801,9 @@ def patch(scene, height, ground, streams, roads):
         level(grid, h, flat['x']+93, flat['z']+93, 100, 97, flat['height'], 10)
         hill = mound(x, z, plan.OLD_HILL)
         h = np.maximum(h, np.where(z < flat['z']-18, flat['height']+hill, h))
+    if scene[0] in ('terminal_vieja_las_flores', 'plaza_mayor', 'vieja_las_flores'):
+        flat = plan.PLAZA
+        level(grid, h, flat['x'], flat['z'], flat['rx'], flat['rz'], flat['height'], 8)
     return grid, h
 
 
@@ -932,6 +935,12 @@ def main(out):
         p = r['line']
         off = np.hypot(*(np.maximum(0, abs(p[:, :2]-(flat['x']+half, flat['z']+half))-half-15)).T)
         p[:, 2] += (flat['height']-p[:, 2])*(1-smooth(off, 0, 30))
+    pad = plan.PLAZA
+    level(MAP, height, pad['x'], pad['z'], pad['rx'], pad['rz'], pad['height'], 15)
+    for r in roads:
+        p = r['line']
+        off = np.hypot(np.maximum(0, abs(p[:, 0]-pad['x'])-pad['rx']), np.maximum(0, abs(p[:, 1]-pad['z'])-pad['rz']))
+        p[:, 2] += (pad['height']-p[:, 2])*(1-smooth(off, 0, 12))
     height += mound(x, z, plan.OLD_HILL)*(z < flat['z']-10)  # Last, because the valley and the streets would flatten it.
     height, _ = beds(height, lines)
     height = np.where((shore > 0) & ~water, np.maximum(height, .4), height)
@@ -1038,6 +1047,7 @@ def main(out):
     for s in data['scenes']:
         s.update({'kit': kit for kit, ids in plan.KITS.items() if s['id'] in ids})
     data['scenes'][0].update(station='Terminal Vieja Las Flores', market=[plan.OLD_SCENE['x']+66, plan.OLD_SCENE['z']+93], stage='target/usd_city_stage', note='Scene (sx, sy, sz) is map (x + sx, height + sy, z + sz). Nothing is turned.')
+    next(s for s in data['scenes'] if s['id'] == 'plaza_mayor').update(stage='target/plaza_stage', note='The stage has the axes of terminal_vieja_las_flores: stage (sx, sy, sz) is map (22507 + sx, 33 + sy, -7510 + sz). Nothing is turned.')
     rows = [f'{json.dumps(k)}: '+('[\n  '+',\n  '.join(json.dumps(v, ensure_ascii=False) for v in value)+'\n]' if isinstance(value, list) and value and isinstance(value[0], dict) else json.dumps(value, ensure_ascii=False)) for k, value in data.items()]
     (out/'map.json').write_text('{\n'+',\n'.join(rows)+'\n}\n')
     draw.main(out)

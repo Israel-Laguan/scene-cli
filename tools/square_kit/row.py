@@ -191,6 +191,17 @@ def new_hall():
     for x in (-3.6, -1.2):
         b.box((x-.45, x+.45), (lean(6.3)-.45, lean(6.3)+.1), (6.0, 6.6), 'galv')
     b.box((-7.5, 7.5), (9.5, 11.02), (8, 8.02), K)
+    b.quads([(-7.3, 1.0, 9.33), (7.3, 1.0, 9.33), (7.3, 10.8, 8.05), (-7.3, 10.8, 8.05)], 'rubber', shade=1.5)  # tar, patches and what stands on the roof
+    for x, y, w in ((-5.5, 4, 2.6), (1.5, 7.5, 1.8)):
+        z = 9.35-(y-1.0)*.131
+        b.quads([(x, y, z), (x+w, y, z), (x+w, y+1.6, z-.21), (x, y+1.6, z-.21)], 'concrete')
+    for x in (-5.5, -3.9):
+        b.box((x, x+1.2), (7.6, 8.7), (8.3, 9.4), 'galv')
+    b.at(1.2, 9.6, 8.1).lathe([(.55, 0), (.55, 1.2), (.2, 1.5), (.01, 1.5)], 'rubber', 16)
+    b.at()
+    for i in range(4):
+        with place(b, -1.5+i*1.15, 4.2, 9.0, tip=.25):
+            b.box((0, 1.05), (0, 1.7), (.1, .14), 'solar')
     M = (5.2, 8.2)
     for i in range(3):
         a = i*2*pi/3
@@ -691,6 +702,24 @@ def cable_knot():
     return b
 
 
-PIECES = {'town-hall': town_hall, 'town-hall-new': new_hall, 'arcade-stone': arcade_stone, 'arcade-timber': arcade_timber, 'balcony-house': balcony_house, 'mud-house': mud_house, 'three-shops-house': three_shops,
+def bridge():
+    """One arch of the Puente Viejo, 12 m along x and 9 m wide: cut stone that floods have stained, a pier with a sharp edge against the water, and a parapet to sit on. Its road is at 0 and its foot at -8."""
+    b = Build(1213)
+    with place(b, 0, -4.5):
+        wall(b, -6, 6, -8, -.1, 'stone_cut', ((0, -8, 9.4, 7.0, 'arch'),), 9.0, 'red_stone', 2.6, back=True)
+    for s in (-1, 1):
+        b.box((-6, 6), sorted((s*4.1, s*4.62)), (-.35, .9), 'stone_cut')
+        b.box((-6, 6), sorted((s*4.04, s*4.7)), (.9, 1.05), 'slab')
+        for x in (-6, 6):  # half of a pier at each end
+            i = -1 if x > 0 else 1
+            b.extrude([(x, s*4.4), (x+i*1.3, s*4.4), (x, s*6.0)], -8, -2.6, 'red_stone', axis='z')
+            b.add([((x, s*6.0, -2.6), (x+i*1.3, s*4.4, -2.6), (x, s*4.4, -1.2))[::s*i]], 'stone_cut')
+    b.box((-6, 6), (-4.1, 4.1), (-.3, .02), 'cobble')
+    b.box((-6, 6), (-3.0, 3.0), (-.2, .05), 'concrete')
+    leaves(b, [(x, s*4.72, z) for x, s, z in ((-3, -1, -1.0), (4.6, 1, -2.2), (5.4, -1, -3.4))], 150, .18, .25, .5)
+    return b
+
+
+PIECES = {'old-bridge': bridge, 'town-hall': town_hall, 'town-hall-new': new_hall, 'arcade-stone': arcade_stone, 'arcade-timber': arcade_timber, 'balcony-house': balcony_house, 'mud-house': mud_house, 'three-shops-house': three_shops,
           'corner-shop': corner_shop, 'broken-house': broken_house, 'brick-block': brick_block, 'old-theatre': theatre, 'cable-knot': cable_knot}
-COARSE.update({'town-hall': 1.0, 'town-hall-new': 1.0, 'cable-knot': .25, 'old-theatre': 1.3, 'brick-block': .9, 'broken-house': 1.2, 'arcade-stone': .9, 'arcade-timber': .8, 'balcony-house': .9, 'corner-shop': .9})
+COARSE.update({'old-bridge': 2, 'town-hall': 1.0, 'town-hall-new': 1.0, 'cable-knot': .25, 'old-theatre': 1.3, 'brick-block': .9, 'broken-house': 1.2, 'arcade-stone': .9, 'arcade-timber': .8, 'balcony-house': .9, 'corner-shop': .9})

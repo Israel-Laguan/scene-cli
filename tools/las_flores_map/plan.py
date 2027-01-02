@@ -31,6 +31,8 @@ HILLS = [  # name, x, z, radius in x, radius in z, metres high
     ('Lomas Secas', 20500, 2300, 3300, 1500, 130)]
 # The scene that exists: corner, size and height of its level ground, and the hill of houses behind it.
 OLD_SCENE = dict(x=22507, z=-7510, size=186, height=33)
+# The main square of the old town, its blocks and its streets: the middle, half of the size, and the height of its level ground.
+PLAZA = dict(x=22763, z=-7435, rx=74, rz=75, height=33)
 OLD_HILL = ('Loma Vieja', 22600, -7692, 260, 157, 41)
 PEAKS = [('Las Tres Montañas, oeste', 19420, -30230, 420), ('Las Tres Montañas, centro', 19880, -30410, 570), ('Las Tres Montañas, este', 20340, -30230, 285)]
 
@@ -180,6 +182,7 @@ PLACES = {
         ('agricultural_valley', 11000, -1950, 'nature', 'east', 'Valle Agrícola'),
         ('community_center_south', 22330, -6850, 'culture', 'north', 'Centro Comunitario Sur'),
         ('old_las_flores', 23130, -7480, 'landmark', 'west', 'Vieja Las Flores'),
+        ('plaza_mayor', 22763, -7435, 'landmark', 'south', 'Plaza Mayor'),
         ('san_miguel_dam', 24750, -7100, 'industry', 'west', 'Represa San Miguel'),
         ('south_las_flores', 22100, -8350, 'neighbourhood', 'east', 'Sur Las Flores'),
         ('van_der_meer_southern_mine', 24330, -5970, 'industry', 'west', 'Mina Sur Van der Meer')],
@@ -269,6 +272,11 @@ TERMINAL = [(20900, -6560), (21500, -6740), (22150, -6930), (22460, -7050), (225
 ROADS.append(('avenida_de_la_terminal', 'Avenida de la Terminal', 'artery', False, [(20900, -6950), (21060, -6700)]+TERMINAL[1:]))
 for k, (name, z) in enumerate((('Primera', 3), ('Segunda', 39), ('Tercera', 75), ('Cuarta', 183)), 1):
     ROADS.append((f'calle_{k}', f'Calle {name}', 'street', False, [(OLD_SCENE['x']-217, OLD_SCENE['z']+z), (OLD_SCENE['x']-7, OLD_SCENE['z']+z), (OLD_SCENE['x']+253, OLD_SCENE['z']+z)]))
+# The square lies between the terminal and the river. Calle Tercera comes from the station and ends at it.
+ROADS = [r if r[0] not in ('calle_1', 'calle_2', 'calle_3') else (*r[:4], r[4][:2]+[({'calle_1': PLAZA['x']+72, 'calle_2': PLAZA['x']-34.5, 'calle_3': PLAZA['x']-34.5}[r[0]], r[4][2][1])]) for r in ROADS]
+ROADS += [(i, n, 'street', False, [(PLAZA['x']+a, PLAZA['z']+b), (PLAZA['x']+(a+c)/2, PLAZA['z']+(b+d)/2), (PLAZA['x']+c, PLAZA['z']+d)]) for i, n, a, b, c, d in (
+    ('calle_de_la_iglesia', 'Calle de la Iglesia', -34.5, -24, 72, -24), ('calle_de_los_portales', 'Calle de los Portales', -34.5, 24, 72, 24),
+    ('calle_del_bazar', 'Calle del Bazar', -34.5, -72, -34.5, 72), ('calle_del_cabildo', 'Calle del Cabildo', 34.5, -72, 34.5, 72), ('malecon_viejo', 'Malecón Viejo', 72, -72, 72, 72))]
 for k, (name, x) in enumerate((('Primero', 3), ('Segundo', 45), ('Tercero', 141), ('Cuarto', 183)), 1):
     ROADS.append((f'pasaje_{k}', f'Pasaje {name}', 'street', False, [(OLD_SCENE['x']+x, OLD_SCENE['z']-15), (OLD_SCENE['x']+x, OLD_SCENE['z']+110), (OLD_SCENE['x']+x, OLD_SCENE['z']+260)]))
 TRAIL = [(22050, -29230), (21200, -29560), (20420, -29510), (19880, -29940), (19880, -30210)]
@@ -337,7 +345,8 @@ SCENES = [
     ('terminal_vieja_las_flores', 'Terminal Vieja Las Flores', 'old_las_flores', (22507, -7510), (186, 186), 'urban', 'It exists: target/usd_city_stage, with the last stop of Línea 1 over the avenue, the street market and the first hill of houses.'),
     ('mercado_central', 'Mercado Central', 'mercado_central', (-10560, -5990), (320, 300), 'urban', 'A market with a front of glass and steel under Línea 1, and the first street to build with the new kit.'),
     ('centro_financiero', 'Plaza de la Constitución', 'plaza_de_la_constitucion', (-11800, -9890), (800, 620), 'urban', 'The towers, the palace and the square where the three metro lines meet show the new city at its richest.'),
-    ('vieja_las_flores', 'Puente Viejo', 'old_las_flores', (22780, -7630), (480, 480), 'urban', 'Adobe houses on both banks of the river are the oldest place of the story and the opposite of the centre.'),
+    ('vieja_las_flores', 'Puente Viejo', 'old_las_flores', (22842, -7630), (420, 480), 'urban', 'Adobe houses on both banks of the river are the oldest place of the story and the opposite of the centre.'),
+    ('plaza_mayor', 'Plaza Mayor de Vieja Las Flores', 'plaza_mayor', (22694, -7510), (148, 150), 'urban', 'It exists: target/plaza_stage. Church, town hall, market and fiesta in the middle of the old town, 130 m from the last stop of Línea 1 and 40 m from the river.'),
     ('muelles', 'Muelles del puerto', 'puerto_de_las_flores', (-450, -350), (900, 1000), 'ocean', 'Ships, cranes and containers at the end of the central axis, with the sea on three sides.'),
     ('terminal_aerea', 'Terminal del aeropuerto', 'aeropuerto_internacional_de_las_flores', (-450, -6300), (900, 800), 'urban', 'Terminal and runway with the whole wall of the Andes behind them: the first view of every visitor.'),
     ('bahia', 'Paseo de la Bahía de las Olas', 'bahia_de_las_olas', (-15400, -7300), (700, 560), 'beach', 'Surf, food stalls and the coast road around a round bay, for daylight and for a warm night.'),
@@ -396,4 +405,4 @@ LORE_NAMES = {
 }
 
 # The street kit of a scene in town. A scene in nature or in the fields has none.
-KITS = dict(vieja=('terminal_vieja_las_flores', 'vieja_las_flores', 'muelles', 'bahia', 'fabricas', 'san_pedro', 'parador'), nueva=('mercado_central', 'centro_financiero', 'terminal_aerea'))
+KITS = dict(vieja=('plaza_mayor', 'terminal_vieja_las_flores', 'vieja_las_flores', 'muelles', 'bahia', 'fabricas', 'san_pedro', 'parador'), nueva=('mercado_central', 'centro_financiero', 'terminal_aerea'))

@@ -49,7 +49,7 @@ The picture needs the fonts Inter, DejaVu Serif and Liberation Serif in `/usr/sh
 
 1. Add a line to `PLACES` in `plan.py`, under its district: id, x, z, kind, the way its front looks, and the Spanish name.
 2. If its name in the lore is another one, add that to `LORE_NAMES`.
-3. Run `build.py`, then `check.py`. The check counts 86 places, so change that number too.
+3. Run `build.py`, then `check.py`. The check counts 87 places, so change that number too.
 4. Look at `map.png`. `build.py` prints the names that found no room. A name can get a place by hand in `SHIFT` of `draw.py`.
 
 A ranch, farm or hamlet goes into `FARMS` instead. It gets `invented: true`.
@@ -91,6 +91,10 @@ On the plains, `pastures` has the blocks with their animals. Only the ground `pa
 To move it, change `OLD_SCENE`, `OLD_HILL`, `TERMINAL`, the point of the station and the line in `SCENES` of `plan.py` together. `check.py` fails if one of them stays behind.
 
 `kit` in `scenes` is `vieja` for the worn street kit and `nueva` for the kit of the [new city](../city_kit/NEW_CITY.md). Scenes in nature have none.
+
+## The main square
+
+`plaza_mayor` is the square of Vieja Las Flores, between the terminal and the river, and [`tools/plaza`](../plaza/README.md) builds it. Calle Tercera comes from the station and ends at it. `PLAZA` in `plan.py` has its middle and its level ground. The lore speaks of plazas in the old town but names none, so this name and the names of its streets are made up: Calle de la Iglesia, Calle de los Portales, Calle del Bazar, Calle del Cabildo and Malecón Viejo.
 
 ## Names that point the wrong way now
 

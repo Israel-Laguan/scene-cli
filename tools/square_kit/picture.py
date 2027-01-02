@@ -13,6 +13,8 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'new_city_kit'))
 import draw  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import town  # noqa: E402
 from draw import OUT, TOOLS, flat, house, look, person, put, sheet, shoot, start  # noqa: E402,F401
 
 CITY = TOOLS.parent/'target/new_city_kit'
@@ -42,91 +44,12 @@ def alone(name, way=(.62, -1., .36)):
     shoot(middle+Vector(way).normalized()*size*1.75, middle, name, (800, 600), 45)
 
 
-def row(s, names, at, turn, start_, gap=0.):
-    """Houses side by side along a street. `at` gives the place for a distance along the front; each name is (piece, width)."""
-    u = start_
-    for name, wide in names:
-        if name:
-            x, y = at(u+wide/2)
-            put(s[name], x, y, .15, turn)
-        u += wide+gap
-
-
 def square(s, fiesta=False):
-    """The main square of Vieja Las Flores, 63 x 42 m. North is +y: the church. East is the town hall."""
-    rng = np.random.default_rng(12)
+    town.square(lambda name, *at: put(s[name], *at), fiesta)
+    town.blocks(lambda name, *at: put(s[name], *at))
     sheet('ground', [-500, 500], [-400, 500], lambda x, y: -.06, flat('ground', (.30, .26, .21), spots=.4))
-    for x in np.arange(-30, 31, 3.):
-        for y in np.arange(-19.5, 20, 3.):
-            put(s['square-path'], x, y, 0, pi/2 if abs(y) < 4 else 0)
-    put(s['square-centre'], 0, 0, .012)
-    put(s['bandstand'], 0, 0, .15)
-    put(s['lobed-fountain'], -18, 0, .15)
-    put(s['bust'], 17, 0, .15, pi/2)
-    put(s['flagpoles'], 27.5, 0, .15, pi/2)
-    put(s['town-letters'], -14, -19, .15)
-    beds = [(x, y) for x in (-25, -17.5, -10, 10, 17.5, 25) for y in (-10.5, 10.5)]
-    for i, (x, y) in enumerate(beds):
-        if (x, y) in ((-10, 10.5), (17.5, -10.5)):
-            put(s['tree-bed'], x, y, .15, i)
-            put(s['plant:molle-tree'], x, y, .4, i, 0, (.9,)*3)
-            continue
-        put(s['square-bed'], x, y, .1, (i % 4)*pi/2)
-        put(s[('plant:canary-palm', 'plant:olive-tree', 'plant:molle-young')[i % 3]], x+(.8 if i % 2 else -.6), y, .2, i, 0, (.85,)*3)
-    for x in (-25, -17.5, 10, 17.5):
-        put(s['iron-bench'], x, -4.9, .15, pi)
-        put(s['iron-bench'], x+1, 4.9, .15)
-    for x in (-29, -6.5, 6.5, 29):
-        for y in (-5.5, 5.5, -18.5, 18.5):
-            put(s['globe-lamp'], x, y, .15, x+y)
-    # The street round it: 6 m of road, then 3 m of sidewalk before the fronts.
-    for x in np.arange(-69, 70, 6.):
-        put(s['cobble-street'], x, 24, -.05, pi/2)
-        put(s['broken-street' if x in (15, -27) else 'cobble-street'], x, -24, .0 if x in (15, -27) else -.05, pi/2)
-    for y in np.arange(-63, 70, 6.):
-        if abs(y) > 21 and abs(y) < 27:
-            continue
-        for x in (-34.5, 34.5):
-            put(s['cobble-street'], x, y, -.05)
-    for x in np.arange(-69, 70, 3.):
-        if not 31.5 < abs(x) < 37.5:
-            put(s['old:sidewalk'], x, 28.5)
-            put(s['old:sidewalk'], x, -28.5, 0, pi)
-    for y in np.arange(-25.5, 26, 3.):
-        put(s['old:sidewalk'], 39, y, 0, -pi/2)
-        put(s['old:sidewalk'], -39, y, 0, pi/2)
-    north = lambda u: (u, 30)
-    south = lambda u: (u, -30)
-    row(s, (('mud-house', 6), ('brick-block', 6), ('three-shops-house', 9)), north, 0, -31.5)
-    put(s['church-two-towers'], 0, 30.6, .2)
-    row(s, (('balcony-house', 9), ('arcade-timber', 6), ('broken-house', 6)), north, 0, 10.5)
-    row(s, (('old-theatre', 13), ('mud-house', 6), ('balcony-house', 9), ('brick-block', 6)), north, 0, 38)
-    row(s, (('balcony-house', 9), ('mud-house', 6), ('arcade-timber', 6), ('brick-block', 6)), north, 0, -66)
-    row(s, (('arcade-stone', 6), ('arcade-stone', 6), ('arcade-timber', 6), ('brick-block', 6), ('arcade-stone', 6), ('three-shops-house', 9), ('balcony-house', 9), ('town-hall-new', 15)), south, pi, -31.5)
-    row(s, (('arcade-stone', 6), ('town-hall', 21), ('arcade-stone', 6), ('brick-block', 6), ('mud-house', 6)), lambda u: (40.5, u), -pi/2, -18)
-    row(s, (('balcony-house', 9), ('arcade-stone', 6), ('three-shops-house', 9), ('brick-block', 6), ('arcade-timber', 6), ('balcony-house', 9)), lambda u: (-40.5, u), pi/2, -25)
-    for x, y in ((-31.2, 27.6), (31.2, 27.6), (-31.2, -27.6), (31.2, -27.6)):
-        put(s['cable-knot'], x, y, .1)
-    for x in (-54, 54, -12, 13):
-        put(s['cable-knot'], x, 27.6 if abs(x) > 20 else -27.6, .1)
-    for i in range(5):  # what waits at the kerb
-        put(s['extra:mototaxi'], 8+i*3.1, 21.9, .05, pi/2)
-    put(s['minibus'], 32.6, 9, .05)
-    put(s['minibus'], 32.6, 2, .05)
-    put(s['old-jeep'], 32.4, -7, .05, .05)
-    put(s['rack-pickup'], -22, 22.4, .05, pi/2)
-    put(s['rack-pickup'], -32.8, -10, .05, pi)
     hills = lambda x, y: -.1+max(0, y-150)**.9*.55*(1+.35*np.sin(x*.011)+.2*np.sin(x*.027+y*.01))
     sheet('hills', np.linspace(-700, 700, 90), np.linspace(140, 900, 50), hills, flat('hills', (.42, .35, .26), spots=.03))
-    if fiesta:
-        return
-    kinds = ('blanket-market', 'umbrella-stall', 'blanket-market', 'cloth-stall', 'fish-blanket', 'food-table', 'blanket-market', 'beer-tent', 'cloth-stall', 'blanket-market')
-    for i, k in enumerate(kinds):
-        x = -27+i*4.0
-        if abs(x) > 3:
-            put(s[k], x, 17.4, .16, pi*(i % 2 == 0)+rng.normal(0, .05))
-    for x, y, k, t in ((-5, 26.9, 'grill-cart', .3), (6.5, 26.6, 'balloon-seller', 0), (-7.5, 6.8, 'shoeshine-chair', .8), (7.5, -7.5, 'cargo-tricycle', 2.2), (-3.2, -14, 'umbrella-stall', .1), (4.5, -14, 'food-table', -.1), (27, -17, 'beer-tent', .1), (23, -17, 'beer-tent', -.05)):
-        put(s[k], x, y, .16, t)
 
 
 def plaza():
@@ -265,6 +188,14 @@ def iglesia_vieja():
     for x, y in ((-3.6, -7.4), (-2.9, -7.0), (1, 5), (.2, 7), (4.5, -3.2), (-1.5, 1)):
         person(x, y)
     shoot((-11, -12.2, 2.9), (2.6, 14, 8.6), 'iglesia-vieja', (1600, 900), 70)
+
+
+def row(s, names, at, turn, start_):
+    """Houses side by side. `at` gives the place for a distance along the front; each name is (piece, width)."""
+    for name, wide in names:
+        x, y = at(start_+wide/2)
+        put(s[name], x, y, .15, turn)
+        start_ += wide
 
 
 class CityNames(dict):

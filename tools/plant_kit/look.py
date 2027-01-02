@@ -95,12 +95,15 @@ def sheet(name, xs, ys, height, material):
     bpy.context.scene.collection.objects.link(bpy.data.objects.new(name, mesh))
 
 
+FAR = 5000  # metres that the camera sees
+
+
 def shoot(pos, target, name, size, fov):
     scene = bpy.context.scene
     camera = bpy.data.objects.new('camera', bpy.data.cameras.new('camera'))
     camera.location = pos
     camera.rotation_euler = (Vector(target)-Vector(pos)).to_track_quat('-Z', 'Y').to_euler()
-    camera.data.angle, camera.data.clip_end = radians(fov), 5000
+    camera.data.angle, camera.data.clip_end = radians(fov), FAR
     scene.collection.objects.link(camera)
     scene.camera = camera
     scene.render.resolution_x, scene.render.resolution_y = size

@@ -1,253 +1,504 @@
 {
-  "$comment": "Example Ragatta scene manifest demonstrating reusable glTF library placements, box-built furniture (desks and benches sized to the seated poses, a window wall), optical Photo-Mode cameras, and Cuts.",
-  "schemaVersion": 2,
-  "id": "classroom_demo",
-  "name": "Classroom Daylight Study",
-  "fps": 24,
-  "renderWidth": 1672,
-  "renderHeight": 941,
-  "renderPass": "CelOutline",
-  "groups": {
-    "grp_window_wall": { "id": "grp_window_wall", "name": "Window wall", "transform": { "pos": [0, 0, 0], "rot": [0, 0, 0], "scale": [1, 1, 1] } }
+  "animations": [],
+  "metadata": {
+    "generator": "scene-cli",
+    "type": "Object",
+    "version": 4.7
   },
-  "canonicalPoses": {
-    "seated": {
-      "id": "seated",
-      "label": "Seated (assets/poses/seated.json)",
-      "rootTranslationHipUnits": [0, -0.44, 0],
-      "rotations": {
-        "spine": [0.034899, 0.0, 0.0, 0.999391],
-        "chest": [-0.034899, 0.0, 0.0, 0.999391],
-        "upper_arm.L": [0.070132, -0.110085, -0.532703, 0.836176],
-        "forearm.L": [0.0, -0.5373, 0.0, 0.843391],
-        "upper_arm.R": [0.070132, 0.110085, 0.532703, 0.836176],
-        "forearm.R": [0.0, 0.5373, 0.0, 0.843391],
-        "thigh.L": [-0.67559, 0.0, 0.0, 0.737277],
-        "shin.L": [0.67559, 0.0, 0.0, 0.737277],
-        "thigh.R": [-0.67559, 0.0, 0.0, 0.737277],
-        "shin.R": [0.67559, 0.0, 0.0, 0.737277]
+  "object": {
+    "children": [
+      {
+        "name": "Back-Row Observer",
+        "position": [-2.6, 0.0, 3.2],
+        "rotation": [0.0, 0.0, 0.0],
+        "scale": [1.0, 1.0, 1.0],
+        "type": "Object3D",
+        "userData": {
+          "sceneCli": {
+            "placement": {
+              "activeTags": ["face_cross"],
+              "animTimeSec": null,
+              "assetId": "CHAR-CESIUM-MAN",
+              "id": "pl_observer",
+              "materialOverrides": {},
+              "poseOrAnim": "canonical:pose/seated"
+            }
+          }
+        },
+        "uuid": "17374509-ce10-f046-3e8f-2316c94aed06",
+        "visible": true
+      },
+      {
+        "name": "pl_observer bench",
+        "position": [-2.6, 0.0, 3.17],
+        "rotation": [0.0, 0.0, 0.0],
+        "scale": [0.5, 0.37, 0.35],
+        "type": "Object3D",
+        "userData": {
+          "sceneCli": {
+            "placement": {
+              "activeTags": [],
+              "animTimeSec": null,
+              "assetId": "ENV-BOX",
+              "id": "pl_observer_bench",
+              "materialOverrides": {},
+              "poseOrAnim": null
+            }
+          }
+        },
+        "uuid": "a5e9ebcd-7f48-06d4-afcf-06ee8086ebb2",
+        "visible": true
+      },
+      {
+        "name": "pl_observer desk_side_l",
+        "position": [-2.12, 0.0, 3.75],
+        "rotation": [0.0, 0.0, 0.0],
+        "scale": [0.04, 0.76, 0.55],
+        "type": "Object3D",
+        "userData": {
+          "sceneCli": {
+            "placement": {
+              "activeTags": [],
+              "animTimeSec": null,
+              "assetId": "ENV-BOX",
+              "id": "pl_observer_desk_side_l",
+              "materialOverrides": {},
+              "poseOrAnim": null
+            }
+          }
+        },
+        "uuid": "1115314e-f8fc-512d-4d73-a30ad9b33f52",
+        "visible": true
+      },
+      {
+        "name": "pl_observer desk_side_r",
+        "position": [-3.08, 0.0, 3.75],
+        "rotation": [0.0, 0.0, 0.0],
+        "scale": [0.04, 0.76, 0.55],
+        "type": "Object3D",
+        "userData": {
+          "sceneCli": {
+            "placement": {
+              "activeTags": [],
+              "animTimeSec": null,
+              "assetId": "ENV-BOX",
+              "id": "pl_observer_desk_side_r",
+              "materialOverrides": {},
+              "poseOrAnim": null
+            }
+          }
+        },
+        "uuid": "8bbd5429-09ab-11c6-e90d-345d18702bb4",
+        "visible": true
+      },
+      {
+        "name": "pl_observer desk_top",
+        "position": [-2.6, 0.76, 3.75],
+        "rotation": [0.0, 0.0, 0.0],
+        "scale": [1.0, 0.04, 0.55],
+        "type": "Object3D",
+        "userData": {
+          "sceneCli": {
+            "placement": {
+              "activeTags": [],
+              "animTimeSec": null,
+              "assetId": "ENV-BOX",
+              "id": "pl_observer_desk_top",
+              "materialOverrides": {},
+              "poseOrAnim": null
+            }
+          }
+        },
+        "uuid": "2a56a005-0014-3fad-bd4e-d33fdc0590f7",
+        "visible": true
+      },
+      {
+        "name": "Classroom Set (floor + back wall)",
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0],
+        "scale": [1.0, 1.0, 1.0],
+        "type": "Object3D",
+        "userData": {
+          "sceneCli": {
+            "placement": {
+              "activeTags": [],
+              "animTimeSec": null,
+              "assetId": "ENV-CLASSROOM-LOWPOLY",
+              "id": "pl_room",
+              "materialOverrides": {},
+              "poseOrAnim": null
+            }
+          }
+        },
+        "uuid": "707b84fd-b2f1-3dcf-0bd9-e519cd8b1516",
+        "visible": true
+      },
+      {
+        "name": "Window Subject",
+        "position": [-2.6, 0.0, -1.6],
+        "rotation": [0.0, -0.35, 0.0],
+        "scale": [1.0, 1.0, 1.0],
+        "type": "Object3D",
+        "userData": {
+          "sceneCli": {
+            "placement": {
+              "activeTags": ["face_cross", "collar_prop"],
+              "animTimeSec": null,
+              "assetId": "CHAR-WOMAN",
+              "exact": {
+                "rot": [0.0, -0.35, 0.0],
+                "scale": [1.0, 1.0, 1.0]
+              },
+              "id": "pl_subject",
+              "materialOverrides": {},
+              "poseOrAnim": "canonical:pose/seated"
+            }
+          }
+        },
+        "uuid": "d2c1202f-929a-5256-35f1-af9a0ec094d8",
+        "visible": true
+      },
+      {
+        "name": "pl_subject bench",
+        "position": [-2.59, 0.0, -1.628],
+        "rotation": [0.0, -0.35, 0.0],
+        "scale": [0.5, 0.42, 0.35],
+        "type": "Object3D",
+        "userData": {
+          "sceneCli": {
+            "placement": {
+              "activeTags": [],
+              "animTimeSec": null,
+              "assetId": "ENV-BOX",
+              "exact": {
+                "rot": [0.0, -0.35, 0.0],
+                "scale": [0.5, 0.42, 0.35]
+              },
+              "id": "pl_subject_bench",
+              "materialOverrides": {},
+              "poseOrAnim": null
+            }
+          }
+        },
+        "uuid": "6a668f5b-53a7-d2e3-e56e-31ccf7e2fdb3",
+        "visible": true
+      },
+      {
+        "name": "pl_subject desk_side_l",
+        "position": [-2.338, 0.0, -0.919],
+        "rotation": [0.0, -0.35, 0.0],
+        "scale": [0.04, 0.76, 0.55],
+        "type": "Object3D",
+        "userData": {
+          "sceneCli": {
+            "placement": {
+              "activeTags": [],
+              "animTimeSec": null,
+              "assetId": "ENV-BOX",
+              "exact": {
+                "rot": [0.0, -0.35, 0.0],
+                "scale": [0.04, 0.76, 0.55]
+              },
+              "id": "pl_subject_desk_side_l",
+              "materialOverrides": {},
+              "poseOrAnim": null
+            }
+          }
+        },
+        "uuid": "d709b8ed-d2b0-940f-878c-9e018a02324b",
+        "visible": true
+      },
+      {
+        "name": "pl_subject desk_side_r",
+        "position": [-3.239, 0.0, -1.248],
+        "rotation": [0.0, -0.35, 0.0],
+        "scale": [0.04, 0.76, 0.55],
+        "type": "Object3D",
+        "userData": {
+          "sceneCli": {
+            "placement": {
+              "activeTags": [],
+              "animTimeSec": null,
+              "assetId": "ENV-BOX",
+              "exact": {
+                "rot": [0.0, -0.35, 0.0],
+                "scale": [0.04, 0.76, 0.55]
+              },
+              "id": "pl_subject_desk_side_r",
+              "materialOverrides": {},
+              "poseOrAnim": null
+            }
+          }
+        },
+        "uuid": "d7487718-a7c0-0205-0cfc-5207a1371c76",
+        "visible": true
+      },
+      {
+        "name": "pl_subject desk_top",
+        "position": [-2.789, 0.76, -1.083],
+        "rotation": [0.0, -0.35, 0.0],
+        "scale": [1.0, 0.04, 0.55],
+        "type": "Object3D",
+        "userData": {
+          "sceneCli": {
+            "placement": {
+              "activeTags": [],
+              "animTimeSec": null,
+              "assetId": "ENV-BOX",
+              "exact": {
+                "rot": [0.0, -0.35, 0.0],
+                "scale": [1.0, 0.04, 0.55]
+              },
+              "id": "pl_subject_desk_top",
+              "materialOverrides": {},
+              "poseOrAnim": null
+            }
+          }
+        },
+        "uuid": "f2e0246c-e6c8-c824-8014-8be4539449d2",
+        "visible": true
+      },
+      {
+        "children": [
+          {
+            "name": "pl_wall_back_pier",
+            "position": [-4.55, 0.9, -3.95],
+            "rotation": [0.0, 0.0, 0.0],
+            "scale": [0.1, 1.7, 1.1],
+            "type": "Object3D",
+            "userData": {
+              "sceneCli": {
+                "placement": {
+                  "activeTags": [],
+                  "animTimeSec": null,
+                  "assetId": "ENV-BOX",
+                  "id": "pl_wall_back_pier",
+                  "materialOverrides": {},
+                  "poseOrAnim": null
+                }
+              }
+            },
+            "uuid": "4f4839d1-42a9-8632-ae41-916f0752b17f",
+            "visible": true
+          },
+          {
+            "name": "pl_wall_front_pier",
+            "position": [-4.55, 0.9, 2.35],
+            "rotation": [0.0, 0.0, 0.0],
+            "scale": [0.1, 1.7, 4.3],
+            "type": "Object3D",
+            "userData": {
+              "sceneCli": {
+                "placement": {
+                  "activeTags": [],
+                  "animTimeSec": null,
+                  "assetId": "ENV-BOX",
+                  "id": "pl_wall_front_pier",
+                  "materialOverrides": {},
+                  "poseOrAnim": null
+                }
+              }
+            },
+            "uuid": "dd7fb1ed-f78c-0a6d-158f-efd8ff768fed",
+            "visible": true
+          },
+          {
+            "name": "pl_wall_head",
+            "position": [-4.55, 2.6, 0.0],
+            "rotation": [0.0, 0.0, 0.0],
+            "scale": [0.1, 0.4, 9.0],
+            "type": "Object3D",
+            "userData": {
+              "sceneCli": {
+                "placement": {
+                  "activeTags": [],
+                  "animTimeSec": null,
+                  "assetId": "ENV-BOX",
+                  "id": "pl_wall_head",
+                  "materialOverrides": {},
+                  "poseOrAnim": null
+                }
+              }
+            },
+            "uuid": "63bccd82-416d-5cdb-47a8-29a6df5bc908",
+            "visible": true
+          },
+          {
+            "name": "pl_wall_sill",
+            "position": [-4.55, 0.0, 0.0],
+            "rotation": [0.0, 0.0, 0.0],
+            "scale": [0.1, 0.9, 9.0],
+            "type": "Object3D",
+            "userData": {
+              "sceneCli": {
+                "placement": {
+                  "activeTags": [],
+                  "animTimeSec": null,
+                  "assetId": "ENV-BOX",
+                  "id": "pl_wall_sill",
+                  "materialOverrides": {},
+                  "poseOrAnim": null
+                }
+              }
+            },
+            "uuid": "1543f1d6-949f-9e4c-a733-bd99dcfc6fb3",
+            "visible": true
+          }
+        ],
+        "name": "Window wall",
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0],
+        "scale": [1.0, 1.0, 1.0],
+        "type": "Group",
+        "userData": {
+          "sceneCli": {
+            "group": {
+              "id": "grp_window_wall"
+            }
+          }
+        },
+        "uuid": "1c55d397-eafc-6437-1be6-d210c314b738",
+        "visible": true
+      },
+      {
+        "castShadow": true,
+        "color": 15463418,
+        "intensity": 2.4,
+        "name": "sun_key",
+        "position": [-14.0, 7.5, 1.5],
+        "target": "0822f5be-3cf7-74f6-9592-d565011057a1",
+        "type": "DirectionalLight",
+        "userData": {
+          "sceneCli": {
+            "light": {
+              "colorHex": "#EBF3FA",
+              "id": "sun_key"
+            }
+          }
+        },
+        "uuid": "ecf595d5-fde3-7ab9-41ba-9ed106fd1c91"
+      },
+      {
+        "name": "sun_key target",
+        "position": [-1.5, 0.8, -1.6],
+        "type": "Object3D",
+        "uuid": "0822f5be-3cf7-74f6-9592-d565011057a1"
       }
-    }
-  },
-  "placements": {
-    "pl_room": {
-      "id": "pl_room",
-      "assetId": "ENV-CLASSROOM-LOWPOLY",
-      "name": "Classroom Set (floor + back wall)",
-      "transform": { "pos": [0, 0, 0], "rot": [0, 0, 0], "scale": [1, 1, 1] },
-      "visible": true,
-      "materialOverrides": {},
-      "activeTags": []
-    },
-    "pl_observer": {
-      "id": "pl_observer",
-      "assetId": "CHAR-CESIUM-MAN",
-      "name": "Back-Row Observer",
-      "transform": { "pos": [-2.6, 0, 3.2], "rot": [0, 0, 0], "scale": [1, 1, 1] },
-      "poseOrAnim": "canonical:pose/seated",
-      "visible": true,
-      "materialOverrides": {},
-      "activeTags": ["face_cross"]
-    },
-    "pl_subject": {
-      "id": "pl_subject",
-      "assetId": "CHAR-WOMAN",
-      "name": "Window Subject",
-      "transform": { "pos": [-2.6, 0, -1.6], "rot": [0, -0.35, 0], "scale": [1, 1, 1] },
-      "poseOrAnim": "canonical:pose/seated",
-      "visible": true,
-      "materialOverrides": {},
-      "activeTags": ["face_cross", "collar_prop"]
-    }
-,
-    "pl_subject_bench": {
-      "id": "pl_subject_bench",
-      "assetId": "ENV-BOX",
-      "name": "pl_subject bench",
-      "transform": { "pos": [-2.59, 0.0, -1.628], "rot": [0.0, -0.35, 0.0], "scale": [0.5, 0.42, 0.35] },
-      "visible": true,
-      "materialOverrides": {},
-      "activeTags": []
-    },
-    "pl_subject_desk_top": {
-      "id": "pl_subject_desk_top",
-      "assetId": "ENV-BOX",
-      "name": "pl_subject desk_top",
-      "transform": { "pos": [-2.789, 0.76, -1.083], "rot": [0.0, -0.35, 0.0], "scale": [1.0, 0.04, 0.55] },
-      "visible": true,
-      "materialOverrides": {},
-      "activeTags": []
-    },
-    "pl_subject_desk_side_l": {
-      "id": "pl_subject_desk_side_l",
-      "assetId": "ENV-BOX",
-      "name": "pl_subject desk_side_l",
-      "transform": { "pos": [-2.338, 0.0, -0.919], "rot": [0.0, -0.35, 0.0], "scale": [0.04, 0.76, 0.55] },
-      "visible": true,
-      "materialOverrides": {},
-      "activeTags": []
-    },
-    "pl_subject_desk_side_r": {
-      "id": "pl_subject_desk_side_r",
-      "assetId": "ENV-BOX",
-      "name": "pl_subject desk_side_r",
-      "transform": { "pos": [-3.239, 0.0, -1.248], "rot": [0.0, -0.35, 0.0], "scale": [0.04, 0.76, 0.55] },
-      "visible": true,
-      "materialOverrides": {},
-      "activeTags": []
-    },
-    "pl_observer_bench": {
-      "id": "pl_observer_bench",
-      "assetId": "ENV-BOX",
-      "name": "pl_observer bench",
-      "transform": { "pos": [-2.6, 0.0, 3.17], "rot": [0.0, 0.0, 0.0], "scale": [0.5, 0.37, 0.35] },
-      "visible": true,
-      "materialOverrides": {},
-      "activeTags": []
-    },
-    "pl_observer_desk_top": {
-      "id": "pl_observer_desk_top",
-      "assetId": "ENV-BOX",
-      "name": "pl_observer desk_top",
-      "transform": { "pos": [-2.6, 0.76, 3.75], "rot": [0.0, 0.0, 0.0], "scale": [1.0, 0.04, 0.55] },
-      "visible": true,
-      "materialOverrides": {},
-      "activeTags": []
-    },
-    "pl_observer_desk_side_l": {
-      "id": "pl_observer_desk_side_l",
-      "assetId": "ENV-BOX",
-      "name": "pl_observer desk_side_l",
-      "transform": { "pos": [-2.12, 0.0, 3.75], "rot": [0.0, 0.0, 0.0], "scale": [0.04, 0.76, 0.55] },
-      "visible": true,
-      "materialOverrides": {},
-      "activeTags": []
-    },
-    "pl_observer_desk_side_r": {
-      "id": "pl_observer_desk_side_r",
-      "assetId": "ENV-BOX",
-      "name": "pl_observer desk_side_r",
-      "transform": { "pos": [-3.08, 0.0, 3.75], "rot": [0.0, 0.0, 0.0], "scale": [0.04, 0.76, 0.55] },
-      "visible": true,
-      "materialOverrides": {},
-      "activeTags": []
-    },
-    "pl_wall_sill": {
-      "id": "pl_wall_sill",
-      "group": "grp_window_wall",
-      "assetId": "ENV-BOX",
-      "name": "pl_wall_sill",
-      "transform": { "pos": [-4.55, 0.0, 0.0], "rot": [0, 0, 0], "scale": [0.1, 0.9, 9.0] },
-      "visible": true,
-      "materialOverrides": {},
-      "activeTags": []
-    },
-    "pl_wall_head": {
-      "id": "pl_wall_head",
-      "group": "grp_window_wall",
-      "assetId": "ENV-BOX",
-      "name": "pl_wall_head",
-      "transform": { "pos": [-4.55, 2.6, 0.0], "rot": [0, 0, 0], "scale": [0.1, 0.4, 9.0] },
-      "visible": true,
-      "materialOverrides": {},
-      "activeTags": []
-    },
-    "pl_wall_back_pier": {
-      "id": "pl_wall_back_pier",
-      "group": "grp_window_wall",
-      "assetId": "ENV-BOX",
-      "name": "pl_wall_back_pier",
-      "transform": { "pos": [-4.55, 0.9, -3.95], "rot": [0, 0, 0], "scale": [0.1, 1.7, 1.1] },
-      "visible": true,
-      "materialOverrides": {},
-      "activeTags": []
-    },
-    "pl_wall_front_pier": {
-      "id": "pl_wall_front_pier",
-      "group": "grp_window_wall",
-      "assetId": "ENV-BOX",
-      "name": "pl_wall_front_pier",
-      "transform": { "pos": [-4.55, 0.9, 2.35], "rot": [0, 0, 0], "scale": [0.1, 1.7, 4.3] },
-      "visible": true,
-      "materialOverrides": {},
-      "activeTags": []
-    }
-  },
-  "lights": {
-    "sun_key": {
-      "id": "sun_key",
-      "kind": "directional",
-      "colorHex": "#EBF3FA",
-      "intensity": 2.4,
-      "pos": [-14.0, 7.5, 1.5],
-      "target": [-1.5, 0.8, -1.6],
-      "castShadow": true
-    }
-  },
-  "cuts": [
-    {
-      "id": "CUT-01",
-      "order": 1,
-      "name": "35mm Back-Row Establishing",
-      "durationFrames": 120,
-      "deterministicSeed": 1001,
-      "start": {
-        "camera": {
-          "id": "cam_cut01",
-          "name": "Back-Row 35mm",
-          "pos": [-2.55, 1.24, 3.05],
-          "target": [-1.8, 1.12, -2.5],
-          "rollDeg": 0,
-          "focalLengthMm": 35,
-          "sensorHeightMm": 24
+    ],
+    "name": "Classroom Daylight Study",
+    "type": "Scene",
+    "userData": {
+      "sceneCli": {
+        "$comment": "Example Ragatta scene manifest demonstrating reusable glTF library placements, box-built furniture (desks and benches sized to the seated poses, a window wall), optical Photo-Mode cameras, and Cuts.",
+        "canonicalPoses": {
+          "seated": {
+            "id": "seated",
+            "label": "Seated (assets/poses/seated.json)",
+            "rootTranslationHipUnits": [0.0, -0.44, 0.0],
+            "rotations": {
+              "chest": [-0.034899, 0.0, 0.0, 0.999391],
+              "forearm.L": [0.0, -0.5373, 0.0, 0.843391],
+              "forearm.R": [0.0, 0.5373, 0.0, 0.843391],
+              "shin.L": [0.67559, 0.0, 0.0, 0.737277],
+              "shin.R": [0.67559, 0.0, 0.0, 0.737277],
+              "spine": [0.034899, 0.0, 0.0, 0.999391],
+              "thigh.L": [-0.67559, 0.0, 0.0, 0.737277],
+              "thigh.R": [-0.67559, 0.0, 0.0, 0.737277],
+              "upper_arm.L": [0.070132, -0.110085, -0.532703, 0.836176],
+              "upper_arm.R": [0.070132, 0.110085, 0.532703, 0.836176]
+            }
+          }
         },
-        "placements": { "pl_observer": { "visible": false } }
-      },
-      "end": {
-        "camera": {
-          "id": "cam_cut01",
-          "name": "Back-Row 35mm",
-          "pos": [-2.55, 1.24, 3.05],
-          "target": [-1.8, 1.12, -2.5],
-          "rollDeg": 0,
-          "focalLengthMm": 35,
-          "sensorHeightMm": 24
-        },
-        "placements": { "pl_observer": { "visible": false } }
-      },
-      "beats": []
+        "cuts": [
+          {
+            "beats": [],
+            "deterministicSeed": 1001,
+            "durationFrames": 120,
+            "end": {
+              "camera": {
+                "focalLengthMm": 35.0,
+                "id": "cam_cut01",
+                "name": "Back-Row 35mm",
+                "pos": [-2.55, 1.24, 3.05],
+                "rollDeg": 0.0,
+                "sensorHeightMm": 24.0,
+                "target": [-1.8, 1.12, -2.5]
+              },
+              "placements": {
+                "pl_observer": {
+                  "visible": false
+                }
+              }
+            },
+            "id": "CUT-01",
+            "name": "35mm Back-Row Establishing",
+            "order": 1,
+            "start": {
+              "camera": {
+                "focalLengthMm": 35.0,
+                "id": "cam_cut01",
+                "name": "Back-Row 35mm",
+                "pos": [-2.55, 1.24, 3.05],
+                "rollDeg": 0.0,
+                "sensorHeightMm": 24.0,
+                "target": [-1.8, 1.12, -2.5]
+              },
+              "placements": {
+                "pl_observer": {
+                  "visible": false
+                }
+              }
+            }
+          },
+          {
+            "beats": [],
+            "deterministicSeed": 1002,
+            "durationFrames": 144,
+            "end": {
+              "camera": {
+                "focalLengthMm": 135.0,
+                "id": "cam_cut02",
+                "name": "Subject 135mm",
+                "pos": [-2.42, 1.24, 3.05],
+                "rollDeg": 0.0,
+                "sensorHeightMm": 24.0,
+                "target": [-2.6, 1.21, -1.6]
+              },
+              "placements": {
+                "pl_observer": {
+                  "visible": false
+                }
+              }
+            },
+            "id": "CUT-02",
+            "name": "135mm Telephoto Subject Close",
+            "order": 2,
+            "start": {
+              "camera": {
+                "focalLengthMm": 135.0,
+                "id": "cam_cut02",
+                "name": "Subject 135mm",
+                "pos": [-2.42, 1.24, 3.05],
+                "rollDeg": 0.0,
+                "sensorHeightMm": 24.0,
+                "target": [-2.6, 1.21, -1.6]
+              },
+              "placements": {
+                "pl_observer": {
+                  "visible": false
+                }
+              }
+            }
+          }
+        ],
+        "fps": 24,
+        "id": "classroom_demo",
+        "renderHeight": 941,
+        "renderPass": "CelOutline",
+        "renderWidth": 1672,
+        "schemaVersion": 2
+      }
     },
-    {
-      "id": "CUT-02",
-      "order": 2,
-      "name": "135mm Telephoto Subject Close",
-      "durationFrames": 144,
-      "deterministicSeed": 1002,
-      "start": {
-        "camera": {
-          "id": "cam_cut02",
-          "name": "Subject 135mm",
-          "pos": [-2.42, 1.24, 3.05],
-          "target": [-2.6, 1.21, -1.6],
-          "rollDeg": 0,
-          "focalLengthMm": 135,
-          "sensorHeightMm": 24
-        },
-        "placements": { "pl_observer": { "visible": false } }
-      },
-      "end": {
-        "camera": {
-          "id": "cam_cut02",
-          "name": "Subject 135mm",
-          "pos": [-2.42, 1.24, 3.05],
-          "target": [-2.6, 1.21, -1.6],
-          "rollDeg": 0,
-          "focalLengthMm": 135,
-          "sensorHeightMm": 24
-        },
-        "placements": { "pl_observer": { "visible": false } }
-      },
-      "beats": []
-    }
-  ]
+    "uuid": "023b76db-6e9d-9f6b-b3df-a7028a8deda3"
+  }
 }

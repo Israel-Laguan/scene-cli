@@ -330,7 +330,7 @@ fn a_take_comes_back_without_what_is_gone_or_taken() {
 /// A finish of the scene belongs to the picture of a take, and a cut keeps the one it had.
 #[test]
 fn a_take_brings_its_finish_back() {
-    let scene: SceneDoc = serde_json::from_str(include_str!("../../../docs/schemas/storyboard.example.json")).unwrap();
+    let scene = ragatta_core::three::parse(include_bytes!("../../../docs/schemas/storyboard.example.json")).unwrap();
     let state = reconcile(&AppState::default(), Diff::LoadScene { scene }).unwrap().0;
     let id = state.active_scene_id.clone().unwrap();
     let with = |s: &AppState, preset: Option<&str>| {

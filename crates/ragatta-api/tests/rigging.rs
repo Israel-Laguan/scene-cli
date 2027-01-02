@@ -25,7 +25,7 @@ fn service() -> (Service, tempfile::TempDir) {
                 .unwrap();
         svc.dispatch(Diff::ImportAsset { asset }).unwrap();
     }
-    let scene: Value = serde_json::from_str(include_str!("../../../docs/schemas/storyboard.example.json")).unwrap();
+    let scene: Value = serde_json::to_value(ragatta_core::three::parse(include_bytes!("../../../docs/schemas/storyboard.example.json")).unwrap()).unwrap();
     svc.load_scene(LoadSceneReq { path: None, scene: Some(scene) }).unwrap();
     svc.add_placement(serde_json::from_value(json!({ "id": "gun", "asset_id": "BOX" })).unwrap()).unwrap();
     (svc, d)

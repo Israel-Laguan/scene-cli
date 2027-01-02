@@ -70,7 +70,7 @@ impl Stage {
             std::fs::write(&model, MODEL).unwrap();
             svc.dispatch(Diff::ImportAsset { asset: req(json!({"id": id, "name": id, "sourceUri": model})) }).unwrap();
         }
-        let scene: Value = serde_json::from_str(include_str!("../../../docs/schemas/storyboard.example.json")).unwrap();
+        let scene: Value = serde_json::to_value(ragatta_core::three::parse(include_bytes!("../../../docs/schemas/storyboard.example.json")).unwrap()).unwrap();
         svc.load_scene(LoadSceneReq { path: None, scene: Some(scene) }).unwrap();
         std::fs::create_dir(dir.path().join("scenes")).unwrap();
         svc.save_scene(SaveSceneReq { path: Some(dir.path().join("scenes/shot.json").display().to_string()) }).unwrap();

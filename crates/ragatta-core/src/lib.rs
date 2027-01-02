@@ -14,6 +14,7 @@ pub mod keys;
 pub mod notes;
 pub mod otio;
 pub mod take;
+pub mod three;
 pub use character::{CharacterDef, CharacterId, Proportions};
 pub mod diff;
 pub mod gaze;
@@ -74,15 +75,11 @@ pub enum LoadError {
     DuplicateAsset { id: String, first: String, second: String },
 }
 
-fn read_json<T: serde::de::DeserializeOwned>(path: &std::path::Path) -> Result<T, LoadError> {
-    let p = path.display().to_string();
-    let text = std::fs::read_to_string(path).map_err(|source| LoadError::Io { path: p.clone(), source })?;
-    serde_json::from_str(&text).map_err(|source| LoadError::Json { path: p, source })
-}
-
-/// Load a `scene.json` manifest.
+/// Load a scene file, see [`three`].
 pub fn load_scene_file(path: &std::path::Path) -> Result<SceneDoc, LoadError> {
-    read_json(path)
+    let p = path.display().to_string();
+    let bytes = std::fs::read(path).map_err(|source| LoadError::Io { path: p.clone(), source })?;
+    three::parse(&bytes).map_err(|source| LoadError::Json { path: p, source })
 }
 
 /// One "Third-party assets" line per distinct source URL, for NOTICE; assets without attribution are skipped.

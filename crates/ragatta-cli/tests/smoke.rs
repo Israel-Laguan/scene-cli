@@ -89,7 +89,8 @@ fn batch_matches_single_photos() {
 
 /// Example manifest with CUT-02's end camera moved, so start and end differ (and `id` replaceable).
 fn manifest_with_distinct_end(dir: &Path, cut2_id: &str) -> String {
-    let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(format!("{ROOT}/docs/schemas/scene-manifest.example.json")).unwrap()).unwrap();
+    let mut m: serde_json::Value =
+        serde_json::to_value(ragatta_core::load_scene_file(format!("{ROOT}/docs/schemas/scene-manifest.example.json").as_ref()).unwrap()).unwrap();
     m["cuts"][1]["id"] = cut2_id.into();
     m["cuts"][1]["end"]["camera"]["pos"] = serde_json::json!([-1.0, 1.6, 2.5]);
     let p = dir.join("scene.json");
@@ -191,7 +192,8 @@ fn cuts_rejects_duplicate_cut_ids_before_rendering() {
 
 /// Example manifest with the subject's face set to `value` (absolute or relative texture path, or `#hex`).
 fn manifest_with_skin(dir: &Path, name: &str, value: &str) -> String {
-    let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(format!("{ROOT}/docs/schemas/scene-manifest.example.json")).unwrap()).unwrap();
+    let mut m: serde_json::Value =
+        serde_json::to_value(ragatta_core::load_scene_file(format!("{ROOT}/docs/schemas/scene-manifest.example.json").as_ref()).unwrap()).unwrap();
     m["placements"]["pl_subject"]["materialOverrides"] = serde_json::json!({ "f001_head": value });
     let p = dir.join(name);
     std::fs::write(&p, m.to_string()).unwrap();
@@ -307,7 +309,7 @@ fn fixture_cel_pass_is_deterministic_and_outlined() {
 #[test]
 fn fixture_mapped_pose_changes_the_render() {
     let d = tempfile::tempdir().unwrap();
-    let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(Path::new(ROOT).join("assets/test/scene.json")).unwrap()).unwrap();
+    let mut m: serde_json::Value = serde_json::to_value(ragatta_core::load_scene_file(&Path::new(ROOT).join("assets/test/scene.json")).unwrap()).unwrap();
     m["placements"]["pl_fig"].as_object_mut().unwrap().remove("poseOrAnim");
     let rest = d.path().join("rest.json");
     std::fs::write(&rest, m.to_string()).unwrap();
@@ -335,7 +337,7 @@ fn fixture_model_path_with_a_hash_is_not_parsed_as_a_label() {
     std::fs::copy(Path::new(ROOT).join("assets/test/RiggedFigure.glb"), &model).unwrap();
     let lib = serde_json::json!([{ "id": "CHAR-HASH", "kind": "Character", "name": "hash", "sourceUri": model }]);
     std::fs::write(d.path().join("library.json"), lib.to_string()).unwrap();
-    let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(Path::new(ROOT).join("assets/test/scene.json")).unwrap()).unwrap();
+    let mut m: serde_json::Value = serde_json::to_value(ragatta_core::load_scene_file(&Path::new(ROOT).join("assets/test/scene.json")).unwrap()).unwrap();
     m["placements"] =
         serde_json::json!({ "c": { "id": "c", "assetId": "CHAR-HASH", "transform": { "pos": [0, 0, 0], "rot": [0, 0, 0], "scale": [1, 1, 1] } } });
     std::fs::write(d.path().join("scene.json"), m.to_string()).unwrap();
@@ -361,7 +363,7 @@ fn fixture_model_path_with_a_hash_is_not_parsed_as_a_label() {
 #[test]
 fn depth_value_matches_the_documented_encoding() {
     let d = tempfile::tempdir().unwrap();
-    let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(Path::new(ROOT).join("assets/test/scene.json")).unwrap()).unwrap();
+    let mut m: serde_json::Value = serde_json::to_value(ragatta_core::load_scene_file(&Path::new(ROOT).join("assets/test/scene.json")).unwrap()).unwrap();
     m["placements"] = serde_json::json!({ "room": { "id": "room", "assetId": "ENV-CLASSROOM-LOWPOLY", "transform": { "pos": [0, 0, 0], "rot": [0, 0, 0], "scale": [1, 1, 1] } } });
     let scene = d.path().join("room.json");
     std::fs::write(&scene, m.to_string()).unwrap();

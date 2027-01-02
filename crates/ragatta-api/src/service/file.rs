@@ -45,7 +45,7 @@ fn hash(bytes: &[u8]) -> String {
 
 fn read(path: &Path) -> Result<(SceneDoc, String), ApiError> {
     let bytes = std::fs::read(path).map_err(|e| io(path, e))?;
-    let scene = serde_json::from_slice(&bytes).map_err(|e| ApiError::bad(format!("{}: {e}", path.display())))?;
+    let scene = ragatta_core::three::parse(&bytes).map_err(|e| ApiError::bad(format!("{}: {e}", path.display())))?;
     Ok((scene, hash(&bytes)))
 }
 
@@ -176,8 +176,7 @@ impl Service {
         let mut guard = self.file.lock().unwrap();
         detach_if_undone(&mut guard);
         let scene = self.active_scene()?;
-        let mut bytes = serde_json::to_vec_pretty(&scene).map_err(|e| ApiError::new(500, "internal", e.to_string()))?;
-        bytes.push(b'\n');
+        let bytes = ragatta_core::three::to_bytes(&scene).map_err(|e| ApiError::new(500, "internal", e.to_string()))?;
         let target = r.path.map(PathBuf::from).map(|p| p.canonicalize().unwrap_or(p));
         match guard.as_mut().filter(|f| target.as_ref().is_none_or(|t| *t == f.path)) {
             Some(file) => {

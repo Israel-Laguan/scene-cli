@@ -33,7 +33,7 @@ fn start(d: &Path) -> Service {
 fn service() -> (Service, tempfile::TempDir) {
     let d = tempfile::tempdir().unwrap();
     let svc = start(d.path());
-    let scene: Value = serde_json::from_str(include_str!("../../../docs/schemas/storyboard.example.json")).unwrap();
+    let scene: Value = serde_json::to_value(ragatta_core::three::parse(include_bytes!("../../../docs/schemas/storyboard.example.json")).unwrap()).unwrap();
     svc.load_scene(LoadSceneReq { path: None, scene: Some(scene) }).unwrap();
     (svc, d)
 }
@@ -278,7 +278,7 @@ fn ranges_that_render_at_the_same_time_share_a_record() {
     }
     let (d, other) = (tempfile::tempdir().unwrap(), Meanwhile::default());
     let svc = Service::new(other.clone(), d.path().join("out"), d.path().join("blobs")).unwrap();
-    let scene: Value = serde_json::from_str(include_str!("../../../docs/schemas/storyboard.example.json")).unwrap();
+    let scene: Value = serde_json::to_value(ragatta_core::three::parse(include_bytes!("../../../docs/schemas/storyboard.example.json")).unwrap()).unwrap();
     svc.load_scene(LoadSceneReq { path: None, scene: Some(scene) }).unwrap();
     let render = |from: u32| {
         let r = json!({"cut_id": "wide", "from": from, "to": from + 11, "passes": ["pbr"], "width": 16, "height": 16, "record": true});

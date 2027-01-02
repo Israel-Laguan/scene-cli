@@ -57,7 +57,8 @@ fn reports_only_visible_dependencies_in_the_evaluated_frame() {
         let asset = serde_json::from_value(json!({"id":id,"name":id,"sourceUri":uri})).unwrap();
         svc.dispatch(Diff::ImportAsset { asset }).unwrap();
     }
-    let mut scene: Value = serde_json::from_str(include_str!("../../../../docs/schemas/storyboard.example.json")).unwrap();
+    let mut scene: Value =
+        serde_json::to_value(ragatta_core::three::parse(include_bytes!("../../../../docs/schemas/storyboard.example.json")).unwrap()).unwrap();
     scene["placements"]["actor"]["assetId"] = json!("gone");
     scene["placements"]["room"] = json!({"id":"room","assetId":"room"});
     scene["placements"]["box"] = json!({"id":"box","assetId":"box"});
@@ -84,7 +85,7 @@ fn reports_only_visible_dependencies_in_the_evaluated_frame() {
 #[test]
 fn failed_capture_keeps_the_diagnostics_and_live_state() {
     let (svc, _d) = service(Fake { fail_with_unsupported: true, ..Default::default() });
-    let scene = serde_json::from_str(include_str!("../../../../docs/schemas/storyboard.example.json")).unwrap();
+    let scene = serde_json::to_value(ragatta_core::three::parse(include_bytes!("../../../../docs/schemas/storyboard.example.json")).unwrap()).unwrap();
     svc.load_scene(LoadSceneReq { path: None, scene: Some(scene) }).unwrap();
     let before = svc.bus.state();
     let error = still(&svc, json!({"cut_id":"close","frame":12})).unwrap_err();

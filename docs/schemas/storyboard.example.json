@@ -1,22 +1,213 @@
 {
-  "schemaVersion": 2, "id":"duet", "name":"Rehearsal",
-  "groups":{"stage":{"id":"stage","transform":{"pos":[1,0,0],"rot":[0,0,0],"scale":[1,1,1]}}},
-  "placements":{
-    "actor":{"id":"actor","assetId":"TEST-RIGGEDFIGURE","group":"stage","poseOrAnim":"clip0"},
-    "partner":{"id":"partner","assetId":"TEST-CESIUMMAN","group":"stage","transform":{"pos":[1,0,0],"rot":[0,0,0],"scale":[1,1,1]}}
+  "animations": [],
+  "metadata": {
+    "generator": "scene-cli",
+    "type": "Object",
+    "version": 4.7
   },
-  "lights":{"key":{"id":"key","kind":"directional","pos":[3,5,2],"colorHex":"#ffffff","intensity":2}},
-  "cuts":[
-    {
-      "id":"wide","order":1,"name":"Duet","durationFrames":24,"deterministicSeed":1,
-      "start":{"camera":{"pos":[1.5,1,5],"target":[1.5,1,0],"focalLengthMm":35}},
-      "end":{"camera":{"pos":[1.5,1,5],"target":[1.5,1,0],"focalLengthMm":35}}
+  "object": {
+    "children": [
+      {
+        "children": [
+          {
+            "name": "",
+            "position": [0.0, 0.0, 0.0],
+            "rotation": [0.0, 0.0, 0.0],
+            "scale": [1.0, 1.0, 1.0],
+            "type": "Object3D",
+            "userData": {
+              "sceneCli": {
+                "placement": {
+                  "activeTags": [],
+                  "animTimeSec": null,
+                  "assetId": "TEST-RIGGEDFIGURE",
+                  "id": "actor",
+                  "materialOverrides": {},
+                  "poseOrAnim": "clip0"
+                }
+              }
+            },
+            "uuid": "2332d453-f75a-082f-629e-a1f012939eb0",
+            "visible": true
+          },
+          {
+            "name": "",
+            "position": [1.0, 0.0, 0.0],
+            "rotation": [0.0, 0.0, 0.0],
+            "scale": [1.0, 1.0, 1.0],
+            "type": "Object3D",
+            "userData": {
+              "sceneCli": {
+                "placement": {
+                  "activeTags": [],
+                  "animTimeSec": null,
+                  "assetId": "TEST-CESIUMMAN",
+                  "id": "partner",
+                  "materialOverrides": {},
+                  "poseOrAnim": null
+                }
+              }
+            },
+            "uuid": "411b5e37-0ad9-f9ad-0093-c9428558affc",
+            "visible": true
+          }
+        ],
+        "name": "",
+        "position": [1.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0],
+        "scale": [1.0, 1.0, 1.0],
+        "type": "Group",
+        "userData": {
+          "sceneCli": {
+            "group": {
+              "id": "stage"
+            }
+          }
+        },
+        "uuid": "da2d3ccd-41f1-8eb9-6a33-68dcf2526c7c",
+        "visible": true
+      },
+      {
+        "castShadow": false,
+        "color": 16777215,
+        "intensity": 2.0,
+        "name": "key",
+        "position": [3.0, 5.0, 2.0],
+        "target": "2969e5c7-0604-02d7-1521-437fb3caa4d7",
+        "type": "DirectionalLight",
+        "userData": {
+          "sceneCli": {
+            "light": {
+              "id": "key"
+            }
+          }
+        },
+        "uuid": "bd3661e8-9e73-f066-98fa-a7189a241d60"
+      },
+      {
+        "name": "key target",
+        "position": [0.0, 0.0, 0.0],
+        "type": "Object3D",
+        "uuid": "2969e5c7-0604-02d7-1521-437fb3caa4d7"
+      }
+    ],
+    "name": "Rehearsal",
+    "type": "Scene",
+    "userData": {
+      "sceneCli": {
+        "cuts": [
+          {
+            "beats": [],
+            "deterministicSeed": 1,
+            "durationFrames": 24,
+            "end": {
+              "camera": {
+                "focalLengthMm": 35.0,
+                "id": "",
+                "name": "",
+                "pos": [1.5, 1.0, 5.0],
+                "rollDeg": 0.0,
+                "sensorHeightMm": 24.0,
+                "target": [1.5, 1.0, 0.0]
+              },
+              "placements": {}
+            },
+            "id": "wide",
+            "name": "Duet",
+            "order": 1,
+            "start": {
+              "camera": {
+                "focalLengthMm": 35.0,
+                "id": "",
+                "name": "",
+                "pos": [1.5, 1.0, 5.0],
+                "rollDeg": 0.0,
+                "sensorHeightMm": 24.0,
+                "target": [1.5, 1.0, 0.0]
+              },
+              "placements": {}
+            }
+          },
+          {
+            "beats": [
+              {
+                "endFrame": 15,
+                "id": "dim",
+                "intensity": [0.5, 0.5],
+                "kind": "light",
+                "lightId": "key",
+                "startFrame": 8
+              }
+            ],
+            "deterministicSeed": 2,
+            "durationFrames": 24,
+            "end": {
+              "camera": {
+                "focalLengthMm": 55.0,
+                "id": "",
+                "name": "",
+                "pos": [1.5, 1.0, 3.0],
+                "rollDeg": 0.0,
+                "sensorHeightMm": 24.0,
+                "target": [1.5, 0.8, 0.0]
+              },
+              "lights": {
+                "key": {
+                  "colorHex": "#ffd8b0",
+                  "intensity": 1.0
+                }
+              },
+              "placements": {
+                "actor": {
+                  "poseOrAnim": "seated",
+                  "transform": {
+                    "pos": [0.5, 0.0, 0.0],
+                    "rot": [0.0, 0.0, 0.0],
+                    "scale": [1.0, 1.0, 1.0]
+                  }
+                }
+              }
+            },
+            "id": "close",
+            "name": "Rest",
+            "order": 2,
+            "start": {
+              "camera": {
+                "focalLengthMm": 55.0,
+                "id": "",
+                "name": "",
+                "pos": [1.5, 1.0, 3.0],
+                "rollDeg": 0.0,
+                "sensorHeightMm": 24.0,
+                "target": [1.5, 0.8, 0.0]
+              },
+              "lights": {
+                "key": {
+                  "colorHex": "#ffd8b0",
+                  "intensity": 1.0
+                }
+              },
+              "placements": {
+                "actor": {
+                  "poseOrAnim": "seated",
+                  "transform": {
+                    "pos": [0.5, 0.0, 0.0],
+                    "rot": [0.0, 0.0, 0.0],
+                    "scale": [1.0, 1.0, 1.0]
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "fps": 24,
+        "id": "duet",
+        "renderHeight": 720,
+        "renderPass": "PbrLit",
+        "renderWidth": 1280,
+        "schemaVersion": 2
+      }
     },
-    {
-      "id":"close","order":2,"name":"Rest","durationFrames":24,"deterministicSeed":2,
-      "start":{"camera":{"pos":[1.5,1,3],"target":[1.5,0.8,0],"focalLengthMm":55},"lights":{"key":{"intensity":1,"colorHex":"#ffd8b0"}},"placements":{"actor":{"poseOrAnim":"seated","transform":{"pos":[0.5,0,0],"rot":[0,0,0],"scale":[1,1,1]}}}},
-      "end":{"camera":{"pos":[1.5,1,3],"target":[1.5,0.8,0],"focalLengthMm":55},"lights":{"key":{"intensity":1,"colorHex":"#ffd8b0"}},"placements":{"actor":{"poseOrAnim":"seated","transform":{"pos":[0.5,0,0],"rot":[0,0,0],"scale":[1,1,1]}}}},
-      "beats":[{"kind":"light","id":"dim","lightId":"key","startFrame":8,"endFrame":15,"intensity":[0.5,0.5]}]
-    }
-  ]
+    "uuid": "de165946-6654-c399-198d-deb8bd3f4bd5"
+  }
 }

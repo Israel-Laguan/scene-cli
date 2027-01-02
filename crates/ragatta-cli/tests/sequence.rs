@@ -7,7 +7,7 @@ const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
 /// assets/test/scene.json with CUT-01 moving: 5 frames, the camera slides 2 m sideways and the observer figure walks.
 fn moving_scene(dir: &Path) -> String {
-    let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(Path::new(ROOT).join("assets/test/scene.json")).unwrap()).unwrap();
+    let mut m: serde_json::Value = serde_json::to_value(ragatta_core::load_scene_file(&Path::new(ROOT).join("assets/test/scene.json")).unwrap()).unwrap();
     m["cuts"][0]["durationFrames"] = 5.into();
     m["cuts"][0]["end"]["camera"]["pos"] = serde_json::json!([2.0, 1.0, 4.0]);
     m["cuts"][0]["end"]["placements"] = serde_json::json!({ "pl_man": { "transform": { "pos": [0.2, 0, 0], "rot": [0, 0, 0], "scale": [1, 1, 1] } } });
@@ -123,7 +123,7 @@ fn sequence_rejects_bad_requests_before_rendering() {
 #[test]
 fn sequence_plays_a_baked_clip_over_the_frames() {
     let d = tempfile::tempdir().unwrap();
-    let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(Path::new(ROOT).join("assets/test/scene.json")).unwrap()).unwrap();
+    let mut m: serde_json::Value = serde_json::to_value(ragatta_core::load_scene_file(&Path::new(ROOT).join("assets/test/scene.json")).unwrap()).unwrap();
     m["cuts"][0]["durationFrames"] = 9.into(); // 0..=8 at 4 fps = 0.0..=2.0 s, wrapping the 2 s clip back to frame 0
     m["fps"] = 4.into(); // 0.25 s per frame: big enough steps to change pixels at 160x90
     m["placements"]["pl_man"]["poseOrAnim"] = "clip0".into();
@@ -141,7 +141,7 @@ fn sequence_plays_a_baked_clip_over_the_frames() {
 #[test]
 fn sequence_holds_a_clip_at_equal_anchor_samples() {
     let d = tempfile::tempdir().unwrap();
-    let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(Path::new(ROOT).join("assets/test/scene.json")).unwrap()).unwrap();
+    let mut m: serde_json::Value = serde_json::to_value(ragatta_core::load_scene_file(&Path::new(ROOT).join("assets/test/scene.json")).unwrap()).unwrap();
     m["cuts"][0]["durationFrames"] = 3.into();
     m["fps"] = 4.into();
     m["placements"]["pl_man"]["poseOrAnim"] = "clip0".into();

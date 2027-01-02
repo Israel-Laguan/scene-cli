@@ -11,7 +11,7 @@ mod capture;
 mod timeline;
 
 fn run(mut call: impl FnMut(&str, &str, &str, Value, u16) -> Value, file: &str) {
-    let scene: Value = serde_json::from_str(include_str!("../../../../docs/schemas/storyboard.example.json")).unwrap();
+    let scene: Value = serde_json::to_value(ragatta_core::three::parse(include_bytes!("../../../../docs/schemas/storyboard.example.json")).unwrap()).unwrap();
     call("load_scene", "POST", "scene/load", json!({"scene":scene}), 200);
     let character = json!({"id":"guest","assetId":"TEST-CESIUMMAN"});
     call("upsert_character", "PUT", "characters", character, 200);

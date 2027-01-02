@@ -106,7 +106,9 @@ impl Service {
                 library.push(portable);
             }
 
-            write_new(&destination.join("scene.json"), &ragatta_core::SceneDoc { assembly_overrides: Default::default(), ..scene.clone() })?;
+            let scene = ragatta_core::SceneDoc { assembly_overrides: Default::default(), ..scene.clone() };
+            let bytes = ragatta_core::three::to_bytes(&scene).map_err(|e| ApiError::new(500, "serialization", e.to_string()))?;
+            write_bytes_new(&destination.join("scene.json"), &bytes)?;
             let attribution = ragatta_core::attribution_notice(&library);
             write_new(&destination.join("library.json"), &LibraryDoc { schema_version: SCHEMA_VERSION, assets: library, characters })?;
             write_text_new(&destination.join("ATTRIBUTION.md"), &format!("# Third-party assets\n\n{attribution}"))?;

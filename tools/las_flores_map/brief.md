@@ -91,3 +91,24 @@ From Israel, 1 January 2027: the map becomes broader, the coast more diagonal, a
 **Checks.** All of the above, in `check.py`. Turn off only what this change makes wrong, and list those lines in the report. The table of distances with the lore stays, and gets a column for what the lore gives in minutes.
 
 **Picture.** Landscape, at least 4800 px wide, with the whole land in one view and two insets: the centre, and Vieja Las Flores with its terminal. Show the fields as fields, not as one flat green.
+
+## Change 3: what one sees on the way, in this order
+
+From Israel, 2 January 2027. Where this differs from the text above, this wins. Size, coast, Andes, forest, desert, the axis and the distance to Vieja Las Flores stay as they are.
+
+Along the main road and the train from west to east:
+
+1. **The new city** (Distrito Ciudad and Central) with **three suburbs around it**: Distrito Norte, Distrito Noreste and Costa Pacífica. Each reads as a suburb of its own, with a little green between it and the centre.
+2. **Empty land**: at least 5 km with only the main road and the train. No district grid, no factories, no houses, no fields. Dry scrub and sand.
+3. **The airport and the port** on the axis, with the road between them. The land around that road is not industrial: open ground, with the few places of the lore that belong to the airport or the port. **One small industrial zone right by the port**, at most 4 km².
+4. **Plains with livestock**: at least 10 km in one piece along the road. Large pastures, dry grass, fences, corrals, water tanks, some ranches, few trees. They replace the crops there. Crops stay on the irrigated strip along the river and around Vieja Las Flores.
+5. **Suburbs of Vieja Las Flores**, which begin slowly: single houses, then hamlets, then streets, over about 3 km.
+6. **A large industrial centre at Vieja Las Flores**, with the factories and areas of the Zona Industrial of the lore (Electra and the others). It stands between the suburbs and the old town or beside it, north of the road if that fits, not inside the scene that exists.
+
+**Autopista de Circunvalación Exterior**: it does not cross the Río de las Flores. It ends on the north side of Vieja Las Flores, west of the river, where it meets a street into the town. San Pedro and the east are reached by the roads that start in Vieja Las Flores.
+
+Rename or move invented farms so that they fit: ranches (estancias) on the plains. The scenes `campos` and `parador` move with the change, the first one to the plains with livestock, and the scene of the factories moves with the factories. `drives` shows the six parts in order, as `part` for every step.
+
+**Checks**: the order and the lengths of the six parts, the area of the zone at the port, no industry near the road from airport to port except that zone, and the end of the Circunvalación.
+
+One sentence of Israel's message was cut off ("the city should"). More about the city may come later.

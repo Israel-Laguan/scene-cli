@@ -356,6 +356,7 @@ MATERIALS = dict(
     solar=(plain(65, '#1b2740', .1, .02), 2, .2, .2), orange=(plain(66, '#a86823', .3, .5), 3, .5, 0),
     concrete=(concrete(27), 4, .93, 0), masonry=(masonry(28), 2.8, .95, 0), panel=(panels(29), 1, .7, .1), crust=(crust(30), 4, .9, 0),
     green_lamp=(plain(31, '#58d27a', 0), 1, .4, 0), lamp=(plain(32, '#f2e8cf', 0), 1, .3, 0), red=(painted(33, '#9c2f2a', .92, .3), 2, .7, 0), dark=(plain(34, '#1c1917', .3), 2, .98, 0))
+SHINES = set()  # materials whose picture itself gives the light
 PICTURES = {}  # drawn once for all versions of a piece
 GLOW = {'green_lamp': (.25, .9, .4), 'lamp': (.25, .23, .18)}
 
@@ -438,10 +439,17 @@ def save(path, name, b, dusty=('yellow', 'steel', 'blue', 'oxide')):
         look = dict(name=kind, normalTexture=texture(relief(height, 6)), pbrMetallicRoughness=dict(
             baseColorTexture=texture(Image.fromarray(np.uint8(np.clip(colour*1.11, 0, 255)))), metallicFactor=metal, roughnessFactor=rough))
         if kind in GLOW:
-            look['emissiveFactor'] = GLOW[kind]
+            strong = max(1, *GLOW[kind])
+            if kind in SHINES:
+                look['emissiveTexture'] = dict(look['pbrMetallicRoughness']['baseColorTexture'])
+            look['emissiveFactor'] = [c/strong for c in GLOW[kind]]
+            if strong > 1:
+                look['extensions'] = {'KHR_materials_emissive_strength': dict(emissiveStrength=strong)}
         looks.append(look)
     doc = dict(asset=dict(version='2.0', generator='scene-cli mine kit'), scene=0, scenes=[dict(nodes=[0])], nodes=[dict(mesh=0, name=name)], meshes=[dict(name=name, primitives=prims)],
                materials=looks, samplers=[dict(magFilter=9729, minFilter=9987)], textures=textures, images=images, accessors=accessors, bufferViews=views)
+    if any('extensions' in m for m in looks):
+        doc['extensionsUsed'] = ['KHR_materials_emissive_strength']
     blob.extend(b'\0'*(-len(blob) % 4))
     doc['buffers'] = [dict(byteLength=len(blob))]
     text = json.dumps(doc, separators=(',', ':')).encode()

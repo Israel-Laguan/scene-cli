@@ -278,7 +278,7 @@ def twig_sheet(seed, tones, back, stem, long, wide, pairs, size=2048, flowers=No
     return s.image()
 
 
-def save(path, name, p, wood, leaf):
+def save(path, name, p, wood, leaf, glow=None):
     """Write a binary glTF file. Leaves are seen from both sides."""
     blob, views, accessors, prims = bytearray(), [], [], []
 
@@ -335,9 +335,13 @@ def save(path, name, p, wood, leaf):
             bright[..., :3] = np.clip(bright[..., :3]*1.11, 0, 255)  # 1.25 in light is about 1.11 in the numbers of the picture
             looks.append(dict(name='leaf', alphaMode='MASK', alphaCutoff=.4, doubleSided=True, pbrMetallicRoughness=dict(
                 baseColorTexture=texture(small(Image.fromarray(np.uint8(bright))), 'PNG'), metallicFactor=0, roughnessFactor=.72)))
+            if glow:  # a picture of what shines, and how strongly
+                looks[-1].update(emissiveTexture=texture(small(glow[0]), 'JPEG'), emissiveFactor=[1, 1, 1], extensions={'KHR_materials_emissive_strength': dict(emissiveStrength=glow[1])})
     doc = dict(asset=dict(version='2.0', generator='scene-cli plant kit'), scene=0, scenes=[dict(nodes=[0])], nodes=[dict(mesh=0, name=name)],
                meshes=[dict(name=name, primitives=prims)], materials=looks, samplers=[dict(magFilter=9729, minFilter=9987)],
                textures=textures, images=images, accessors=accessors, bufferViews=views)
+    if glow:
+        doc['extensionsUsed'] = ['KHR_materials_emissive_strength']
     blob.extend(b'\0'*(-len(blob) % 4))
     doc['buffers'] = [dict(byteLength=len(blob))]
     text = json.dumps(doc, separators=(',', ':')).encode()

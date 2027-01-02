@@ -186,7 +186,95 @@ def station():
     shoot((-15, -35, 5.2), (14, -2, 9.2), 'station', (1600, 900), 62)
 
 
+def high_rise(s, x, y, nx, ny, floors, style, top=True):
+    """A tower of the new kit. `floors` is a list from the ground up: l lobby, w wall, f fins, g garden, s sky garden. `style` picks the ground floor."""
+    hx, hy = nx*1.5+3, ny*1.5+3
+    for k in range(4):
+        n, half, deep = (nx, hx, hy) if k % 2 == 0 else (ny, hy, hx)
+        turn = k*pi/2
+        c, t = np.cos(turn), np.sin(turn)
+        spot = lambda u, v: (x+u*c-v*t, y+u*t+v*c)
+        z = 0
+        for i, kind in enumerate(floors):
+            high = 8 if kind in 'ls' else 4
+            put(s[{'l': 'tower-lobby-corner', 's': 'sky-garden-corner'}.get(kind, 'tower-corner')], *spot(half-1.5, -deep+1.5), z, turn)
+            skip = ()
+            if kind == 'l' and k == 0:
+                mid = (n-2)//2
+                put(s['tower-entrance'], *spot((mid+1-n/2)*3, -deep), z, turn)
+                skip = (mid, mid+1)
+            for j in range(n):
+                if j in skip:
+                    continue
+                name = {'l': 'tower-boutique' if style == 'shops' else 'tower-lobby', 's': 'sky-garden', 'f': 'tower-wall-fins', 'g': 'tower-wall-garden' if (j+i+k) % 2 else 'tower-wall'}.get(kind, 'tower-wall-lit' if (j*7+i*13+k*5+nx*ny) % 11 in (0, 4) else 'tower-wall')
+                put(s[name], *spot((j+.5-n/2)*3, -deep), z, turn)
+            z += high
+        if top:
+            put(s['tower-crown-corner'], *spot(half-1.5, -deep+1.5), z, turn)
+            for j in range(n):
+                put(s['tower-crown'], *spot((j+.5-n/2)*3, -deep), z, turn)
+    return z
+
+
+def district():
+    """Three towers round the plaza of the kinetic floor, with a walkway from one to the other."""
+    s, rng = Shelf(), np.random.default_rng(9)
+    sheet('ground', [-500, 500], [-400, 500], lambda x, y: -.03, flat('ground', (.20, .20, .20), spots=.4))
+    high_rise(s, -24, 30, 4, 4, 'l'+'www'+'g'+'wwww'+'s'+'wwwwww'+'g'+'wwww', 'lobby')
+    high_rise(s, 24, 36, 6, 4, 'l'+'ffffffff'+'s'+'ffffffffff', 'shops')
+    high_rise(s, 2, 84, 4, 4, 'l'+'w'*12+'s'+'w'*16, 'lobby')
+    high_rise(s, -70, 70, 5, 4, 'l'+'f'*9+'s'+'w'*8, 'shops')
+    high_rise(s, 78, 74, 4, 5, 'l'+'w'*8+'s'+'g'+'w'*7, 'shops')
+    for i in range(20):
+        for j in range(10):
+            x, y = -28.5+i*3, -13.5+j*3
+            if i == 10:
+                put(s['water-channel'], x, y, 0, pi/2)
+            else:
+                put(s['kinetic-floor'], x, y)
+    for x in np.arange(-73.5, 90, 3):
+        put(s['pale-sidewalk'], x, -16.5)
+    for x in np.arange(-72, 90, 6):
+        put(s['old:road-straight'], x, -21, 0, pi/2)
+        put(s['old:road-straight'], x, -27, 0, pi/2)
+    for x, y in ((-20, -9), (-11, -9), (9, -9), (18, -9), (27, -9), (-20, 3), (-11, 3), (9, 5), (18, 5)):
+        put(s['glow-tree'], x, y, .15, x+y)
+    for x in np.arange(-26, 34, 15):
+        put(s['sensor-pole'], x, -13.2, .15)
+    for x in np.arange(-61, 80, 12):
+        put(s['light-banner'], x, -15.2, .15, .0)
+    for i in range(4):
+        put(s['raised-walkway'], -9+i*6, 31)
+    put(s['walkway-leg'], -3, 31)
+    put(s['walkway-leg'], 9, 31)
+    put(s['bus-shelter'], -34, -15.6, .15, pi)
+    for x, y in ((-5, -6), (-3.8, -6.4), (4.5, 2), (13, 0), (14, .6), (-16, 6), (22, 9), (-30, -15.4), (6, -11), (-24, 13)):
+        person(x, y)
+    return s
+
+
+def plaza():
+    start(20)
+    district()
+    shoot((-6.5, -24.5, 2.6), (3.5, 22, 15.5), 'plaza', (1600, 900), 72)
+
+
+def plaza_night():
+    """The same place after dark: only the lights of the pieces themselves, and a little blue from the sky."""
+    scene = start(64)
+    scene.cycles.max_bounces = 5
+    back = scene.world.node_tree.nodes['Background']
+    back.inputs[1].default_value = .035
+    bpy.data.objects['sun'].data.energy = .03
+    district()
+    scene.view_settings.exposure = 1.1
+    scene.render.threads = 4
+    for m in bpy.data.materials:  # so many small lights are only found by chance, which is much faster
+        m.cycles.emission_sampling = 'NONE'
+    shoot((-6.5, -24.5, 2.6), (3.5, 22, 15.5), 'plaza-night', (1440, 810), 72)
+
+
 if __name__ == '__main__':
     OUT.mkdir(parents=True, exist_ok=True)
     for what in sys.argv[3:]:
-        dict(avenue=avenue, roofs=roofs, station=station).get(what, lambda: alone(what))()
+        {'avenue': avenue, 'roofs': roofs, 'station': station, 'plaza': plaza, 'plaza-night': plaza_night}.get(what, lambda: alone(what))()

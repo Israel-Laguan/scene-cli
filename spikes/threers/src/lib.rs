@@ -8,6 +8,7 @@ mod cel;
 mod model;
 mod pose;
 pub mod scene;
+mod tone;
 
 use pose::{Posed, Poser};
 use ragatta_capture::{CaptureRequest, CaptureResult, Capturer, RuntimeError, blob::sha256_hex, frame::mask_rgb, publish};
@@ -19,7 +20,7 @@ use std::sync::{Arc, Mutex};
 use threers::core::{Object3D, ObjectKind};
 use threers::loaders::gltf_parser::sanitize_node_name;
 use threers::prelude::*;
-use threers::{ToneMapping, wgpu};
+use threers::wgpu;
 
 /// The same as in `ragatta-runtime`.
 const DEPTH_FAR_M: f32 = 30.0;
@@ -34,12 +35,15 @@ struct Studio {
     poser: Poser,
     models: HashMap<String, model::Model>,
     renderer: Option<HeadlessRenderer>,
+    /// The same with a float target, for lit pictures.
+    light: Option<HeadlessRenderer>,
+    tone: tone::Tone,
 }
 
 impl ThreersEngine {
     #[allow(clippy::new_without_default)]
     pub fn new() -> Self {
-        Self(Mutex::new(Some(Studio { poser: Poser::new(), models: HashMap::new(), renderer: None })))
+        Self(Mutex::new(Some(Studio { poser: Poser::new(), models: HashMap::new(), renderer: None, light: None, tone: tone::Tone::new() })))
     }
 
     /// What threers could not read in the models drawn so far.
@@ -117,21 +121,27 @@ impl Studio {
     }
 
     /// threers fixes the size of the target when the renderer is made.
-    fn renderer(&mut self, width: u32, height: u32) -> Result<&mut HeadlessRenderer, RuntimeError> {
-        if self.renderer.as_ref().is_none_or(|r| r.render_size() != (width, height)) {
-            self.renderer = None;
-            self.renderer = Some(HeadlessRenderer::builder().size(width, height).lazy(true).build().map_err(RuntimeError::EngineUnavailable)?);
+    fn renderer(&mut self, width: u32, height: u32, light: bool) -> Result<&mut HeadlessRenderer, RuntimeError> {
+        let slot = if light { &mut self.light } else { &mut self.renderer };
+        if slot.as_ref().is_none_or(|r| r.render_size() != (width, height)) {
+            *slot = None;
+            let format = if light { wgpu::TextureFormat::Rgba16Float } else { wgpu::TextureFormat::Rgba8UnormSrgb };
+            let made = HeadlessRenderer::builder().size(width, height).color_format(format).lazy(true).build();
+            *slot = Some(made.map_err(RuntimeError::EngineUnavailable)?);
         }
-        Ok(self.renderer.as_mut().unwrap())
+        Ok(slot.as_mut().unwrap())
     }
 
     fn colour(&mut self, state: &AppState, posed: &HashMap<String, Posed>, req: &CaptureRequest, flat: bool) -> Result<image::RgbImage, RuntimeError> {
         let (mut scene, camera) = self.scene(state, posed, req, flat)?;
-        let renderer = self.renderer(req.width, req.height)?;
-        // Bevy's default curve, TonyMcMapface, is not in threers. AgX is the nearest it has.
-        renderer.renderer().set_tone_mapping(if flat { ToneMapping::None } else { ToneMapping::AgX }, 1.0);
-        let rgba = renderer.render_to_rgba(&mut scene, &camera);
-        let rgb = rgba.as_chunks::<4>().0.iter().flat_map(|p| [p[0], p[1], p[2]]).collect();
+        let renderer = self.renderer(req.width, req.height, !flat)?;
+        let rgb = if flat {
+            renderer.render_to_rgba(&mut scene, &camera).as_chunks::<4>().0.iter().flat_map(|p| [p[0], p[1], p[2]]).collect()
+        } else {
+            renderer.render(&mut scene, &camera);
+            let light = read_back(renderer, &renderer.target().color_texture, wgpu::TextureAspect::All, req.width, req.height, 8);
+            self.tone.picture(&light)
+        };
         Ok(image::RgbImage::from_raw(req.width, req.height, rgb).expect("the target has the size asked for"))
     }
 
@@ -143,7 +153,7 @@ impl Studio {
         req: &CaptureRequest,
     ) -> Result<image::ImageBuffer<image::Luma<u16>, Vec<u16>>, RuntimeError> {
         let (mut scene, camera) = self.scene(state, posed, req, true)?;
-        let renderer = self.renderer(req.width, req.height)?;
+        let renderer = self.renderer(req.width, req.height, false)?;
         renderer.render(&mut scene, &camera);
         let z = read_depth(renderer, req.width, req.height);
         let (w, h) = (req.width as f32, req.height as f32);
@@ -254,15 +264,38 @@ impl Studio {
             for (name, i) in names {
                 influences[*i] = at.weights.get(name).copied().unwrap_or(0.0);
             }
+            if let ObjectKind::SkinnedMesh(mesh) = &mut node.kind
+                && mesh.morph_influences.len() > 64
+            {
+                only_used_shapes(mesh);
+            }
         }
         Ok(())
     }
 }
 
+/// threers blends the first 64 shapes of a mesh and ignores the rest, so it gets a mesh that has only the shapes in use.
+fn only_used_shapes(mesh: &mut threers::core::SkinnedMesh) {
+    let used: Vec<_> = (0..mesh.morph_influences.len()).filter(|i| mesh.morph_influences[*i] != 0.0).collect();
+    let mut geometry = (*mesh.geometry).clone();
+    for targets in geometry.morph_attributes.values_mut() {
+        *targets = used.iter().map(|i| targets[*i].clone()).collect();
+    }
+    geometry.morph_attributes.retain(|_, targets| !targets.is_empty());
+    geometry.bump_version();
+    mesh.morph_influences = used.iter().map(|i| mesh.morph_influences[*i]).collect();
+    mesh.geometry = Arc::new(geometry);
+}
+
 /// The depth buffer of the last picture, row by row. threers has no call for it.
 fn read_depth(renderer: &HeadlessRenderer, width: u32, height: u32) -> Vec<f32> {
+    let bytes = read_back(renderer, &renderer.target().depth_texture, wgpu::TextureAspect::DepthOnly, width, height, 4);
+    bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect()
+}
+
+fn read_back(renderer: &HeadlessRenderer, texture: &wgpu::Texture, aspect: wgpu::TextureAspect, width: u32, height: u32, size: u32) -> Vec<u8> {
     let (device, queue) = (renderer.device(), renderer.queue());
-    let row = (width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+    let row = (width * size).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
     let buffer = device.create_buffer(&wgpu::BufferDescriptor {
         label: None,
         size: u64::from(row * height),
@@ -271,18 +304,13 @@ fn read_depth(renderer: &HeadlessRenderer, width: u32, height: u32) -> Vec<f32> 
     });
     let mut encoder = device.create_command_encoder(&Default::default());
     encoder.copy_texture_to_buffer(
-        wgpu::TexelCopyTextureInfo {
-            texture: &renderer.target().depth_texture,
-            mip_level: 0,
-            origin: wgpu::Origin3d::ZERO,
-            aspect: wgpu::TextureAspect::DepthOnly,
-        },
+        wgpu::TexelCopyTextureInfo { texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect },
         wgpu::TexelCopyBufferInfo { buffer: &buffer, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: None } },
         wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
     );
     queue.submit([encoder.finish()]);
-    buffer.slice(..).map_async(wgpu::MapMode::Read, |r| r.expect("the depth buffer can be read"));
+    buffer.slice(..).map_async(wgpu::MapMode::Read, |r| r.expect("the texture can be read"));
     device.poll(wgpu::PollType::wait_indefinitely()).expect("the device answers");
     let bytes = buffer.slice(..).get_mapped_range().expect("it is mapped");
-    bytes.chunks(row as usize).flat_map(|r| r[..width as usize * 4].as_chunks::<4>().0).map(|b| f32::from_le_bytes(*b)).collect()
+    bytes.chunks(row as usize).flat_map(|r| &r[..(width * size) as usize]).copied().collect()
 }

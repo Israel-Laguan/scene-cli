@@ -27,15 +27,17 @@ fn a_picture_is_the_same_whatever_was_drawn_before() {
     assert_eq!(different.len(), all.len());
 }
 
-/// threers blends at most 64 face shapes and drops the rest without a word. The avatar has 67.
+/// threers blends at most 64 face shapes and drops the rest without a word. The avatar has 67, so the spike sends only those in use.
 #[test]
-fn the_last_face_shapes_of_the_avatar_are_lost() {
+fn the_last_face_shapes_of_the_avatar_work() {
     let engine = ThreersEngine::new();
-    let face = |shape: &str| shot(&engine, scene::close_up(scene::walkers(0.5, &[(shape, 1.0)])), RenderPassMode::PbrLit);
-    let still = shot(&engine, scene::close_up(scene::walkers(0.5, &[])), RenderPassMode::PbrLit);
-    assert_ne!(face("AK_25_JawOpen"), still);
-    assert_ne!(face("AK_49_MouthUpperUpRight"), still, "number 63");
-    for lost in ["AK_50_NoseSneerLeft", "AK_51_NoseSneerRight", "AK_52_TongueOut"] {
-        assert_eq!(face(lost), still, "{lost}");
+    let face = |weights: &[(&str, f32)]| shot(&engine, scene::close_up(scene::walkers(0.5, weights)), RenderPassMode::PbrLit);
+    let still = face(&[]);
+    // The tongue only shows in an open mouth.
+    let open = ("AK_25_JawOpen", 1.0);
+    assert_ne!(face(&[open]), still);
+    assert_ne!(face(&[open, ("AK_52_TongueOut", 1.0)]), face(&[open]));
+    for shape in ["AK_49_MouthUpperUpRight", "AK_50_NoseSneerLeft", "AK_51_NoseSneerRight"] {
+        assert_ne!(face(&[(shape, 1.0)]), still, "{shape}");
     }
 }

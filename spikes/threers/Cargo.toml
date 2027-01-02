@@ -19,6 +19,7 @@ tempfile = "3"
 
 [profile.dev]
 debug = false
+opt-level = 2
 strip = "debuginfo"
 
 [profile.dev.package."*"]

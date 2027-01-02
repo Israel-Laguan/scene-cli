@@ -11,4 +11,6 @@ cargo test
 
 It writes the four passes and a close-up, and prints hashes, times and memory. [The pictures side by side](../../docs/spikes/threers.png).
 
+Lit pictures go through Bevy's tone curve, on the CPU. Its table, `src/tony_mc_mapface.ktx2`, is a copy from Bevy, made by [Tomasz Stachowiak](https://github.com/h3r2tic/tony-mc-mapface) (MIT or Apache-2.0).
+
 Poses still come from `ragatta-runtime`, which needs Bevy for them. Not here: material overrides of models, sprites, garments, particles, bone tags, sheens, the finish of a cut, motion blur and `observe`.

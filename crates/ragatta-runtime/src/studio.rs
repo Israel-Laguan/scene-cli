@@ -28,14 +28,13 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 mod assembly;
-mod bind;
 mod cel;
-mod clip;
 mod draw_order;
 mod effects;
 mod files;
 mod gltf_apply;
 mod grip;
+mod models;
 mod motion;
 pub use effects::apply_effects;
 mod particles;

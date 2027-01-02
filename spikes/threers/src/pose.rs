@@ -35,7 +35,6 @@ impl Poser {
             bevy::world_serialization::WorldSerializationPlugin,
             bevy::mesh::MeshPlugin,
             bevy::image::ImagePlugin::default(),
-            bevy::animation::AnimationPlugin,
             bevy::gltf::GltfPlugin::default(),
         ))
         .init_resource::<Assets<StandardMaterial>>();

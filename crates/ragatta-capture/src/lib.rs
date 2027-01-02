@@ -12,6 +12,7 @@ pub mod package;
 pub mod publish;
 pub mod rebake;
 pub mod sheet;
+pub mod tree;
 
 use ragatta_core::{AppState, RenderPassMode};
 use serde::{Deserialize, Serialize};

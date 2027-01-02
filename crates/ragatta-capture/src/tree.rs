@@ -1,0 +1,469 @@
+//! The nodes of a model and how they stand: names, places, skins, face weights and clips, read from glTF without a renderer.
+//! A [`Model`] is what the file says. A [`Tree`] is one placement of it, which a clip or the bind pose moves.
+
+use crate::canonical::{keys_at, load_gltf_with_buffers};
+use crate::ingest::animation_names;
+use glam::{Mat4, Quat, Vec3, Vec4};
+use gltf::animation::{Interpolation, util::ReadOutputs};
+use std::collections::HashSet;
+use std::path::Path;
+use std::sync::Arc;
+
+/// Where a node is in its parent.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Place {
+    pub translation: Vec3,
+    pub rotation: Quat,
+    pub scale: Vec3,
+}
+
+impl Place {
+    pub const IDENTITY: Self = Self { translation: Vec3::ZERO, rotation: Quat::IDENTITY, scale: Vec3::ONE };
+
+    pub fn from_matrix(m: Mat4) -> Self {
+        let (scale, rotation, translation) = m.to_scale_rotation_translation();
+        Self { translation, rotation, scale }
+    }
+
+    pub fn matrix(&self) -> Mat4 {
+        Mat4::from_scale_rotation_translation(self.scale, self.rotation, self.translation)
+    }
+}
+
+#[derive(Debug)]
+pub struct Node {
+    pub name: String,
+    /// None for the root, which stands for the placement and is no node of the file.
+    pub parent: Option<usize>,
+    /// In the order of the file.
+    pub children: Vec<usize>,
+    pub rest: Place,
+    pub weights: Vec<f32>,
+    /// What the face shapes behind `weights` are called. Shorter, or with empty names, where the file does not say.
+    pub shapes: Vec<String>,
+    skin: Option<usize>,
+}
+
+#[derive(Debug)]
+struct Skin {
+    /// Each joint with its inverse bind matrix.
+    joints: Vec<(usize, Mat4)>,
+}
+
+#[derive(Debug)]
+pub struct Clip {
+    name: String,
+    pub duration_sec: f32,
+    tracks: Vec<Track>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Part {
+    Translation,
+    Rotation,
+    Scale,
+    Weights,
+}
+
+#[derive(Debug)]
+struct Track {
+    node: usize,
+    part: Part,
+    by: Interpolation,
+    times: Vec<f32>,
+    /// `width` numbers for each key, and three times as many for a cubic spline.
+    values: Vec<f32>,
+    width: usize,
+}
+
+/// The first scene of a file. A parent comes before its children, and the last child before the others: where two nodes have
+/// one name, the first in this order is the one that the name means.
+#[derive(Debug)]
+pub struct Model {
+    pub nodes: Vec<Node>,
+    skins: Vec<Skin>,
+    clips: Result<Vec<Clip>, String>,
+}
+
+impl Model {
+    pub fn read(path: &Path) -> Result<Self, String> {
+        let (doc, buffers) = load_gltf_with_buffers(path)?;
+        let scene = doc.scenes().next().ok_or_else(|| format!("{} has no scene", path.display()))?;
+        let root = Node { name: String::new(), parent: None, children: vec![], rest: Place::IDENTITY, weights: vec![], shapes: vec![], skin: None };
+        let mut nodes = vec![root];
+        let mut of_file = vec![None; doc.nodes().len()];
+        let mut open: Vec<_> = scene.nodes().map(|n| (n, 0)).collect();
+        while let Some((node, parent)) = open.pop() {
+            let i = nodes.len();
+            if of_file[node.index()].replace(i).is_some() {
+                return Err(format!("{}: node {} has two parents", path.display(), node.index()));
+            }
+            open.extend(node.children().map(|c| (c, i)));
+            nodes[parent].children.insert(0, i);
+            nodes.push(read_node(&node, parent));
+        }
+        let skins = doc.skins().map(|skin| {
+            let binds: Option<Vec<_>> = skin
+                .reader(|b| buffers.get(b.index()).map(Vec::as_slice))
+                .read_inverse_bind_matrices()
+                .map(|all| all.map(|m| Mat4::from_cols_array_2d(&m)).collect());
+            let bind = |i: usize| binds.as_ref().map_or(Some(Mat4::IDENTITY), |all| all.get(i).copied());
+            Skin { joints: skin.joints().enumerate().filter_map(|(i, j)| Some((of_file[j.index()]?, bind(i)?))).collect() }
+        });
+        let skins = skins.collect();
+        // A model whose clips share a name can stand still, but not play.
+        let clips = animation_names(&doc).map_err(|e| e.to_string()).map(|names| {
+            let clip = |(animation, name): (gltf::Animation, String)| {
+                let tracks: Vec<_> = animation.channels().filter_map(|channel| read_track(&channel, &of_file, &buffers)).collect();
+                let duration_sec = tracks.iter().filter(|t| t.times.len() > 1).filter_map(|t| t.times.last()).copied().fold(0., f32::max);
+                Clip { name, duration_sec, tracks }
+            };
+            doc.animations().zip(names).map(clip).collect()
+        });
+        Ok(Self { nodes, skins, clips })
+    }
+
+    /// The node that a name means.
+    pub fn find(&self, name: &str) -> Option<usize> {
+        self.nodes.iter().position(|n| n.parent.is_some() && n.name == name)
+    }
+
+    /// A clip by its name in the file, never another one: the library's list of clips can disagree with the model.
+    pub fn clip(&self, name: &str) -> Result<&Clip, String> {
+        let clips = self.clips.as_ref().map_err(String::clone)?;
+        clips.iter().find(|c| c.name == name).ok_or_else(|| {
+            let names: Vec<_> = clips.iter().map(|c| c.name.as_str()).collect();
+            format!("clip `{name}` is not an animation of the model (it has: {})", names.join(", "))
+        })
+    }
+}
+
+fn read_node(node: &gltf::Node, parent: usize) -> Node {
+    let rest = match node.transform() {
+        gltf::scene::Transform::Matrix { matrix } => Place::from_matrix(Mat4::from_cols_array_2d(&matrix)),
+        gltf::scene::Transform::Decomposed { translation, rotation, scale } => {
+            Place { translation: translation.into(), rotation: Quat::from_array(rotation), scale: scale.into() }
+        }
+    };
+    let (mut weights, mut shapes) = (vec![], vec![]);
+    if let Some(mesh) = node.mesh() {
+        let count = mesh.primitives().map(|p| p.morph_targets().len()).max().unwrap_or(0);
+        weights = mesh.weights().unwrap_or_default().to_vec();
+        weights.resize(weights.len().max(count), 0.);
+        let extras = mesh.extras().as_ref().and_then(|e| serde_json::from_str::<serde_json::Value>(e.get()).ok());
+        shapes = extras.and_then(|e| serde_json::from_value(e.get("targetNames")?.clone()).ok()).unwrap_or_default();
+    }
+    Node {
+        name: node.name().map_or_else(|| format!("GltfNode{}", node.index()), str::to_owned),
+        parent: Some(parent),
+        children: vec![],
+        rest,
+        weights,
+        shapes,
+        skin: node.mesh().and(node.skin()).map(|s| s.index()),
+    }
+}
+
+/// None for a track without a node in the scene, or whose keys make no sense.
+fn read_track(channel: &gltf::animation::Channel, of_file: &[Option<usize>], buffers: &[Vec<u8>]) -> Option<Track> {
+    let node = of_file[channel.target().node().index()]?;
+    let by = channel.sampler().interpolation();
+    let reader = channel.reader(|b| buffers.get(b.index()).map(Vec::as_slice));
+    let times: Vec<f32> = reader.read_inputs()?.collect();
+    let (part, width, values) = match reader.read_outputs()? {
+        ReadOutputs::Translations(all) => (Part::Translation, 3, all.flatten().collect::<Vec<_>>()),
+        ReadOutputs::Rotations(all) => (Part::Rotation, 4, all.into_f32().flatten().collect()),
+        ReadOutputs::Scales(all) => (Part::Scale, 3, all.flatten().collect()),
+        ReadOutputs::MorphTargetWeights(all) => {
+            let values: Vec<f32> = all.into_f32().collect();
+            (Part::Weights, values.len() / (times.len() * parts(by)).max(1), values)
+        }
+    };
+    let fits = !times.is_empty() && width > 0 && values.len() == times.len() * width * parts(by);
+    (fits && times.is_sorted() && times.iter().all(|t| t.is_finite())).then_some(Track { node, part, by, times, values, width })
+}
+
+/// How many values a key has.
+fn parts(by: Interpolation) -> usize {
+    if by == Interpolation::CubicSpline { 3 } else { 1 }
+}
+
+impl Track {
+    fn at(&self, seconds: f32) -> Vec<f32> {
+        let (from, to, part) = keys_at(&self.times, seconds, self.by);
+        let key = |key: usize, of: usize| {
+            let start = (key * parts(self.by) + of) * self.width;
+            &self.values[start..start + self.width]
+        };
+        let own = parts(self.by) / 2;
+        let (a, b) = (key(from, own), key(to, own));
+        if part == 0. {
+            return a.to_vec();
+        }
+        if self.by == Interpolation::CubicSpline {
+            // The curve of glTF: each key has the slope before it, itself and the slope after it.
+            let (leave, arrive, step) = (key(from, 2), key(to, 0), self.times[to] - self.times[from]);
+            let c = (Vec4::new(2., 1., -2., 1.) * part + Vec4::new(-3., -2., 3., -1.)) * part;
+            let curve = |i: usize| a[i] * (c.x * part + 1.) + leave[i] * step * part * (c.y + 1.) + b[i] * part * c.z + arrive[i] * step * part * c.w;
+            return (0..self.width).map(curve).collect();
+        }
+        if self.part == Part::Rotation {
+            return Quat::from_slice(a).slerp(Quat::from_slice(b), part).to_array().to_vec();
+        }
+        a.iter().zip(b).map(|(a, b)| a * (1. - part) + b * part).collect()
+    }
+}
+
+/// How one placement of a model stands.
+#[derive(Debug, Clone)]
+pub struct Tree {
+    pub model: Arc<Model>,
+    /// By the index of the node in the model.
+    pub places: Vec<Place>,
+    pub weights: Vec<Vec<f32>>,
+}
+
+impl Tree {
+    /// The model at rest, with its root at `root`.
+    pub fn new(model: Arc<Model>, root: Place) -> Self {
+        let mut places: Vec<_> = model.nodes.iter().map(|n| n.rest).collect();
+        places[0] = root;
+        let weights = model.nodes.iter().map(|n| n.weights.clone()).collect();
+        Self { model, places, weights }
+    }
+
+    /// The place of a node in the scene.
+    pub fn world(&self, node: usize) -> Mat4 {
+        self.world_with(node, &[])
+    }
+
+    /// The same, where some nodes are known to be elsewhere.
+    fn world_with(&self, node: usize, known: &[Option<Mat4>]) -> Mat4 {
+        if let Some(Some(m)) = known.get(node) {
+            return *m;
+        }
+        let local = self.places[node].matrix();
+        self.model.nodes[node].parent.map_or(local, |p| self.world_with(p, known) * local)
+    }
+
+    fn above(&self, node: usize, known: &[Option<Mat4>]) -> Mat4 {
+        self.model.nodes[node].parent.map_or(Mat4::IDENTITY, |p| self.world_with(p, known))
+    }
+
+    /// Puts every joint where the skins were bound. Many exports leave the joints in a frame of an animation, so a pose on top of
+    /// them would start from the wrong place.
+    ///
+    /// A joint was bound at `frame * inverse(bind matrix)`. The frame is the parent of the topmost joint, and the node of the mesh
+    /// plays no part. Each topmost joint has its own frame. shortcut: a skeleton under a joint of another skin is right only if that
+    /// skin comes first; this has not been needed yet.
+    pub fn reset_to_bind(&mut self) {
+        let model = self.model.clone();
+        let mut known = vec![None; self.places.len()];
+        for skin in model.nodes.iter().filter_map(|n| model.skins.get(n.skin?)) {
+            let joints: HashSet<usize> = skin.joints.iter().map(|j| j.0).collect();
+            // A plain node may be between joints, so every ancestor counts.
+            let top = |joint: usize| std::iter::successors(Some(joint), |&n| model.nodes[n].parent).filter(|n| joints.contains(n)).last().unwrap_or(joint);
+            let bound: Vec<_> = skin.joints.iter().map(|&(joint, bind)| (joint, self.above(top(joint), &known) * bind.inverse())).collect();
+            for (joint, at) in bound {
+                known[joint] = Some(at);
+            }
+        }
+        let places: Vec<_> = known.iter().enumerate().filter_map(|(i, at)| Some((i, Place::from_matrix(self.above(i, &known).inverse() * (*at)?)))).collect();
+        for (i, place) in places {
+            self.places[i] = place;
+        }
+    }
+
+    /// Shows a clip at a moment. Time wraps at the end of the clip, so a walk goes on through a long sequence. What the clip does
+    /// not name stays as it is.
+    pub fn play(&mut self, clip: &str, seconds: f32) -> Result<(), String> {
+        if !seconds.is_finite() {
+            return Err(format!("animTimeSec must be finite, got {seconds}"));
+        }
+        let model = self.model.clone();
+        let clip = model.clip(clip)?;
+        let seconds = if clip.duration_sec > 0. { seconds.rem_euclid(clip.duration_sec) } else { 0. };
+        for track in &clip.tracks {
+            let (value, place) = (track.at(seconds), &mut self.places[track.node]);
+            match track.part {
+                Part::Translation => place.translation = Vec3::from_slice(&value),
+                Part::Rotation => {
+                    let turn = Quat::from_slice(&value);
+                    place.rotation = if track.by == Interpolation::CubicSpline { turn.normalize() } else { turn };
+                }
+                Part::Scale => place.scale = Vec3::from_slice(&value),
+                Part::Weights => self.weights[track.node].iter_mut().zip(value).for_each(|(slot, w)| *slot = w),
+            }
+        }
+        Ok(())
+    }
+
+    /// Turns every node that `turns` names, on top of how it stands.
+    pub fn turn(&mut self, turns: &std::collections::BTreeMap<String, Quat>) {
+        for (node, place) in self.model.nodes.iter().zip(&mut self.places).skip(1) {
+            if let Some(by) = turns.get(&node.name) {
+                place.rotation *= *by;
+            }
+        }
+    }
+
+    /// Offers every weight to `edit`, as [`edit_weights`] does.
+    pub fn edit_weights(&mut self, mut edit: impl FnMut(&str, &mut f32) -> bool) {
+        for (node, weights) in self.model.nodes.iter().zip(&mut self.weights) {
+            edit_weights(weights, &node.shapes, &mut edit);
+        }
+    }
+}
+
+/// Offers each weight to `edit` by the name of its shape, then as `target<index>` unless the name was taken.
+pub fn edit_weights(weights: &mut [f32], shapes: &[String], mut edit: impl FnMut(&str, &mut f32) -> bool) {
+    for (i, slot) in weights.iter_mut().enumerate() {
+        let name = shapes.get(i).filter(|n| !n.is_empty());
+        if !name.is_some_and(|n| edit(n, slot)) {
+            edit(&format!("target{i}"), slot);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    const STALE: Place = Place { translation: Vec3::new(5., 5., 5.), rotation: Quat::from_xyzw(0., 0., 0.479_425_5, 0.877_582_6), scale: Vec3::ONE };
+
+    fn up(y: f32) -> Mat4 {
+        Mat4::from_translation(Vec3::Y * y)
+    }
+
+    fn at(x: f32, y: f32) -> Place {
+        Place { translation: Vec3::new(x, y, 0.), ..Place::IDENTITY }
+    }
+
+    /// Nodes with their parents and places. One skin of a mesh on the last node puts each joint at a height in its frame.
+    fn bound(nodes: &[(usize, Place)], skin: &[(usize, f32)]) -> Tree {
+        let node = |parent, rest| Node { name: String::new(), parent, children: vec![], rest, weights: vec![], shapes: vec![], skin: None };
+        let mut nodes: Vec<_> = std::iter::once(node(None, Place::IDENTITY)).chain(nodes.iter().map(|&(p, at)| node(Some(p), at))).collect();
+        nodes.push(Node { skin: Some(0), ..node(Some(0), at(5., 0.)) });
+        let skins = vec![Skin { joints: skin.iter().map(|&(joint, y)| (joint, up(y).inverse())).collect() }];
+        let mut tree = Tree::new(Arc::new(Model { nodes, skins, clips: Ok(vec![]) }), at(0., 9.));
+        tree.reset_to_bind();
+        tree
+    }
+
+    fn is(tree: &Tree, node: usize, y: f32) {
+        let p = tree.places[node];
+        assert!(p.translation.abs_diff_eq(Vec3::Y * y, 1e-4) && p.rotation.abs_diff_eq(Quat::IDENTITY, 1e-4), "{p:?}, not {y}");
+    }
+
+    #[test]
+    fn joints_go_to_the_bind_pose_wherever_the_mesh_and_the_placement_are() {
+        let tree = bound(&[(0, STALE), (1, STALE)], &[(1, 1.), (2, 2.)]);
+        is(&tree, 1, 1.);
+        is(&tree, 2, 1.);
+        assert_eq!((tree.places[0], tree.places[3]), (at(0., 9.), at(5., 0.)), "only joints move");
+    }
+
+    #[test]
+    fn a_plain_node_between_joints_stays() {
+        // The plain node is 1 above the first joint, which is at 1, so the second joint at 3 is 1 above it.
+        let tree = bound(&[(0, STALE), (1, at(0., 1.)), (2, STALE)], &[(1, 1.), (3, 3.)]);
+        is(&tree, 1, 1.);
+        is(&tree, 2, 1.);
+        is(&tree, 3, 1.);
+    }
+
+    #[test]
+    fn each_topmost_joint_has_the_frame_of_its_own_parent() {
+        let tree = bound(&[(0, Place { scale: Vec3::splat(2.), ..at(10., 0.) }), (0, at(-10., 0.)), (1, STALE), (2, STALE)], &[(3, 1.), (4, 1.)]);
+        is(&tree, 3, 1.);
+        is(&tree, 4, 1.);
+    }
+
+    /// A model of two nodes of one name, a face, and tracks of every kind, all with keys at 1 s and 3 s.
+    fn model(more: serde_json::Value) -> Result<Model, String> {
+        use base64::prelude::*;
+        let numbers: [&[f32]; 6] = [
+            &[1., 3.],
+            &[0., 0., 0., 2., 4., 6.],
+            // Two turns that are half a turn apart.
+            &[0., 0., 0., 1., 0., 1., 0., 0.],
+            &[0.2, 0.4, 0.6, 0.8],
+            // A cubic spline: slope, value, slope.
+            &[9., 9., 9., 0., 0., 0., 1., 0., 0., 0., 0., 0., 2., 0., 0., 9., 9., 9.],
+            &[1., 0., 0., 0., 1., 0., 0., 0., 1.],
+        ];
+        let (mut bytes, mut views, mut accessors) = (vec![], vec![], vec![]);
+        for (i, (all, (kind, width))) in numbers.iter().zip([("SCALAR", 1), ("VEC3", 3), ("VEC4", 4), ("SCALAR", 1), ("VEC3", 3), ("VEC3", 3)]).enumerate() {
+            views.push(json!({"buffer": 0, "byteOffset": bytes.len(), "byteLength": all.len() * 4}));
+            accessors.push(
+                json!({"bufferView": i, "componentType": 5126, "type": kind, "count": all.len() / width, "min": vec![0.; width], "max": vec![9.; width]}),
+            );
+            bytes.extend(all.iter().flat_map(|v| v.to_le_bytes()));
+        }
+        let sampler = |output: usize, by: &str| json!({"input": 0, "output": output, "interpolation": by});
+        let channel = |sampler: usize, path: &str| json!({"sampler": sampler, "target": {"node": 1, "path": path}});
+        let clip = |name: &str, output: usize, by: &str, path: &str| json!({"name": name, "samplers": [sampler(output, by)], "channels": [channel(0, path)]});
+        let mut doc = json!({
+            "asset": {"version": "2.0"}, "scenes": [{"nodes": [0]}],
+            "nodes": [{"name": "a", "children": [1, 2]}, {"name": "twin", "mesh": 0}, {"name": "twin"}],
+            "meshes": [{"primitives": [{"attributes": {"POSITION": 5}, "targets": [{"POSITION": 5}, {"POSITION": 5}]}], "weights": [0.5],
+                "extras": {"targetNames": ["smile"]}}],
+            "buffers": [{"byteLength": bytes.len(), "uri": format!("data:application/octet-stream;base64,{}", BASE64_STANDARD.encode(&bytes))}],
+            "bufferViews": views, "accessors": accessors,
+            "animations": [clip("move", 1, "LINEAR", "translation"), clip("turn", 2, "LINEAR", "rotation"), clip("step", 1, "STEP", "scale"),
+                clip("face", 3, "LINEAR", "weights"), clip("curve", 4, "CUBICSPLINE", "translation")]});
+        doc.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("m.gltf");
+        std::fs::write(&path, doc.to_string()).unwrap();
+        Model::read(&path)
+    }
+
+    #[test]
+    fn a_clip_moves_what_it_names() {
+        let model = Arc::new(model(json!({})).unwrap());
+        let node = model.nodes.iter().position(|n| !n.weights.is_empty()).unwrap();
+        let play = |clip: &str, seconds: f32| {
+            let mut tree = Tree::new(model.clone(), Place::IDENTITY);
+            tree.play(clip, seconds).unwrap();
+            (tree.places[node], tree.weights[node].clone())
+        };
+        let moved = |x: f32, y: f32, z: f32| (Place { translation: Vec3::new(x, y, z), ..Place::IDENTITY }, vec![0.5, 0.]);
+        assert_eq!(play("move", 2.), moved(1., 2., 3.), "what the clip does not name stays");
+        assert_eq!([play("move", 0.5), play("move", 1.)], [moved(0., 0., 0.), moved(0., 0., 0.)], "before the first key and on it");
+        assert_eq!(play("move", 5.), play("move", 2.), "a clip of 3 s starts again");
+        assert_eq!(play("move", -1.), play("move", 2.));
+        let (turned, _) = play("turn", 2.);
+        assert!(turned.rotation.abs_diff_eq(Quat::from_rotation_y(std::f32::consts::FRAC_PI_2), 1e-6), "{turned:?}");
+        assert_eq!(play("step", 2.9).0.scale, Vec3::ZERO);
+        let (_, face) = play("face", 2.);
+        assert!((face[0] - 0.4).abs() < 1e-6 && (face[1] - 0.6).abs() < 1e-6, "{face:?}");
+        // Half way: half the way, and an eighth of the first slope times 2 s.
+        assert_eq!(play("curve", 2.), moved(1.25, 0., 0.));
+    }
+
+    #[test]
+    fn a_name_means_one_node_or_one_clip() {
+        let found = model(json!({})).unwrap();
+        assert_eq!(found.nodes[found.find("twin").unwrap()].weights.len(), 0, "the last of two children");
+        assert_eq!(found.nodes[1].children.iter().map(|&i| found.nodes[i].weights.len()).collect::<Vec<_>>(), [2, 0], "children are in the order of the file");
+        assert!(found.find("").is_none());
+        assert!(found.clip("jump").unwrap_err().contains("it has: move, turn, step, face, curve"));
+        assert!(Tree::new(Arc::new(found), Place::IDENTITY).play("move", f32::NAN).is_err());
+        let still = json!({"samplers": [], "channels": []});
+        assert_eq!(model(json!({"animations": [still]})).unwrap().clip("clip0").unwrap().duration_sec, 0., "a clip without a name has its number");
+        let twice = model(json!({"animations": [{"name": "walk", "samplers": [], "channels": []}, {"name": "walk", "samplers": [], "channels": []}]}));
+        assert!(twice.unwrap().clip("walk").unwrap_err().contains("two glTF animations are named `walk`"), "such a model can still stand");
+    }
+
+    #[test]
+    fn weights_are_set_by_name_or_by_number() {
+        let mut weights = [0., 0., 0.2];
+        edit_weights(&mut weights, &["wide".into(), String::new(), "strong".into()], |name, slot| {
+            let new = [("wide", 0.75), ("target1", 0.4), ("unused", 1.)].into_iter().find(|(n, _)| *n == name);
+            new.inspect(|(_, w)| *slot = *w).is_some()
+        });
+        assert_eq!(weights, [0.75, 0.4, 0.2]);
+    }
+}

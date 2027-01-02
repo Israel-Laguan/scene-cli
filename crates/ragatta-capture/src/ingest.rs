@@ -442,22 +442,13 @@ fn translate_bounds(bounds: &Bounds3, offset: [f32; 3]) -> Bounds3 {
 
 /// Animation names in glTF index order; an unnamed animation is `clip<index>`.
 /// Two animations with one name are an error: a clip id could only ever reach the first.
-fn animation_names(doc: &gltf::Gltf) -> Result<Vec<String>, IngestError> {
+pub(crate) fn animation_names(doc: &gltf::Gltf) -> Result<Vec<String>, IngestError> {
     let names: Vec<String> = doc.animations().map(|a| a.name().map_or_else(|| format!("clip{}", a.index()), str::to_owned)).collect();
     let mut seen = std::collections::HashSet::new();
     match names.iter().find(|n| !seen.insert(n.as_str())) {
         Some(dup) => Err(IngestError::Invalid(format!("two glTF animations are named `{dup}`; rename one in the model"))),
         None => Ok(names),
     }
-}
-
-/// The animation names of the `.glb`/`.gltf` at `path`, in glTF index order: a clip id in `AssetDef.clips` is looked up here
-/// (B-014), so the library's list may be partial or reordered. shortcut: reads the whole file, so call it once per file.
-pub fn read_animations(path: &Path) -> Result<Vec<(String, f32)>, IngestError> {
-    let bytes = std::fs::read(path).map_err(|e| IngestError::Invalid(format!("cannot read {}: {e}", path.display())))?;
-    let doc = parse_gltf(&bytes).map_err(|e| IngestError::Invalid(format!("not a valid glTF: {e}")))?;
-    let names = animation_names(&doc)?;
-    Ok(names.into_iter().zip(doc.animations().map(|a| animation_duration(&a).unwrap_or(0.0))).collect())
 }
 
 fn animation_duration(animation: &gltf::Animation) -> Option<f32> {
@@ -516,22 +507,6 @@ mod tests {
         assert!(a.clip_durations_sec.get("clip0").is_some_and(|duration| *duration > 0.0), "{:?}", a.clip_durations_sec);
         assert!(a.bounds.is_some() && !a.nodes.is_empty());
         assert!(matches!(asset_from_gltf(Path::new("x.obj"), &blobs), Err(IngestError::Invalid(_))));
-    }
-
-    #[test]
-    fn animation_names_come_from_the_file() {
-        let clips = read_animations(Path::new(FIXTURE)).unwrap();
-        assert!(clips.len() == 1 && clips[0].0 == "clip0" && clips[0].1 > 0.0, "an unnamed animation is clip<index>: {clips:?}");
-        assert!(read_animations(Path::new("/no/such.glb")).is_err());
-    }
-
-    #[test]
-    fn duplicate_animation_names_are_rejected() {
-        let d = tempfile::tempdir().unwrap();
-        let anim = r#"{"name":"walk","samplers":[],"channels":[]}"#;
-        std::fs::write(d.path().join("m.gltf"), format!(r#"{{"asset":{{"version":"2.0"}},"animations":[{anim},{anim}]}}"#)).unwrap();
-        let e = read_animations(&d.path().join("m.gltf")).unwrap_err().to_string();
-        assert!(e.contains("two glTF animations are named `walk`"), "{e}");
     }
 
     #[test]

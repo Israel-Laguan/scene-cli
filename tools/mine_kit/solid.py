@@ -261,11 +261,11 @@ def corrugated(seed, low, high, waves=16, hold=.3):
         y, x = np.mgrid[:1024, :1024]/1024
         wave = .5+.5*np.cos(2*pi*waves*x)
         cloud, grain, streak = noise(rng, 1024, 1.5, 1, 30), noise(rng, 1024, .5, 30, 500), noise(rng, 1024, 1., 5, 200, 1, 14)
-        sheet = rng.uniform(0, 1, 4)[np.floor(x*4).astype(int)]
+        sheet = rng.uniform(0, 1, waves//12)[np.minimum(x*(waves//12), waves//12-1).astype(int)]
         colour = blend(np.broadcast_to(rgb(low), (1024, 1024, 3)), rgb(high), .5*cloud+.3*streak+.2*sheet)
         zinc = 1-step(cloud+.3*(streak-.5)+.25*(sheet-.5), hold-.08, hold+.08)
         colour = blend(colour, tint(rgb('#9a9c98'), .85+.25*streak), zinc)
-        lap = (np.mod(y*2, 1) < .012)*1.
+        lap = (np.mod(y*2, 1) < .006)*1.
         colour = tint(colour, (.72+.34*wave)*(1-.45*lap)*(.9+.2*grain))
         return blend(colour, DUST, .28*(1-wave)), .9*wave+.05*grain-.3*lap
     return make
@@ -343,15 +343,15 @@ MATERIALS = dict(
     bare=(painted(13, '#8a8580', .8, .45, '#6e5a4c'), 3, .55, .35), steel=(painted(14, '#6d6c68', .86, .3), 2.5, .6, .2), steel_dust=(painted(15, '#6d6c68', .9, .8), 2.5, .85, 0),
     blue=(painted(16, '#3d6682', .88, .3), 3, .65, 0), blue_dust=(painted(17, '#3d6682', .92, .8), 3, .85, 0),
     oxide=(painted(18, '#7d4434', .84, .2), 2.5, .7, 0), oxide_dust=(painted(19, '#7d4434', .9, .65), 2.5, .85, 0),
-    iron=(painted(20, '#4b3129', .8, .22, '#6b3d2a'), 2, .85, .1), zinc=(corrugated(21, '#6b4636', '#8a5f49', 16, .8), 1.22, .7, .1),
-    rust_sheet=(corrugated(22, '#5f3a2c', '#8f6350', 16, .12), 1.22, .9, 0), tyre=(plain(23, '#6c675f', .35, .3), 1.5, .95, 0),
+    iron=(painted(20, '#4b3129', .8, .22, '#6b3d2a'), 2, .85, .1), zinc=(corrugated(21, '#6b4636', '#8a5f49', 64, .8), 4.88, .7, .1),
+    rust_sheet=(corrugated(22, '#5f3a2c', '#8f6350', 64, .12), 4.88, .9, 0), tyre=(plain(23, '#6c675f', .35, .3), 1.5, .95, 0),
     belt=(plain(24, '#33302d', .2), 1, .9, 0), glass=(plain(25, '#1f2a2c', .3, .02), 2, .2, 0), wood=(painted(26, '#8b8070', .9, .3, '#5d5347'), 1.5, .95, 0),
     tailings=(gravel(50, '#a9a69d', '#cfccc2', 1500), 9, .9, 0), liner=(plain(51, '#3a3b3d', .35, .5), 6, .55, 0),
     sea=(plain(52, '#57a49f', .12, .15), 8, .12, 0), deep=(plain(53, '#0c1d35', .2, .15), 8, .1, 0), murky=(plain(54, '#7d8f7c', .15, .15), 8, .15, 0),
     salt=(broken(55, '#b9b3a8', '#eeebe2', ((300, 1.), (3000, .6)), .15), 3, .85, 0), snow=(plain(56, '#dcdde0', .1, .4), 3, .7, 0),
     adobe=(gravel(57, '#8a6f52', '#ac9170', 3000), 2, .97, 0), brick=(masonry(58, '#8a5542', '#a86f57', 24, 8, False), 2, .95, 0),
     plaster=(painted(59, '#829677', .88, .12, '#9a8a72'), 4, .95, 0), plaster_red=(painted(60, '#8d503f', .88, .12, '#a08a74'), 4, .95, 0),
-    blue_sheet=(corrugated(61, '#3f6186', '#547aa0', 16, -1), 1.22, .7, 0), white=(painted(62, '#c9c4b6', .9, .25), 2.5, .8, 0),
+    blue_sheet=(corrugated(61, '#3f6186', '#547aa0', 64, -1), 4.88, .7, 0), white=(painted(62, '#c9c4b6', .9, .25), 2.5, .8, 0),
     strata=(broken(63, '#8d8580', '#b5aca4', ((400, 1.), (3000, .6)), .2), 9, .97, 0), wet_ore=(plain(64, '#6f7048', .3, .5), 4, .8, 0),
     solar=(plain(65, '#1b2740', .1, .02), 2, .2, .2), orange=(plain(66, '#a86823', .3, .5), 3, .5, 0),
     concrete=(concrete(27), 4, .93, 0), masonry=(masonry(28), 2.8, .95, 0), panel=(panels(29), 1, .7, .1), crust=(crust(30), 4, .9, 0),

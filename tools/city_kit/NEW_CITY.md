@@ -27,6 +27,8 @@ Shared with the first kit: roads, sidewalks, metro track, train and station, rob
 | 4 | Works (8) | cable-stayed bridge, its pylon, curved ramp, spiral footbridge, hillside escalator, public lift, river channel, sea wall with promenade | deck 14.8 m, footbridge 2.4 m wide and 5 m clear |
 | 4 | Port, airport and edge (7) | terminal roof bay, bus terminal fold, solar row, mirror, solar tower, wind turbine, water tanks | roof 26 to 37 m high, tower 250 m, turbine 79 m |
 
+Step 1 is made, in `tools/new_city_kit`.
+
 61 pieces. The far towers of the skyline are plain boxes and need no kit.
 
 ## Rules

@@ -279,7 +279,7 @@ def gallery(b, x0=-6., x1=6.):
     for i, (x, w) in enumerate(zip(bays, bays[1:])):
         if i != 3:
             rows = [[(x if q else w, -cos(a)*1.25, 1.05+sin(a)*1.25) for a in t] for q in (0, 1)]
-            uv = [[(q*(w-x)/1.22, a*1.25/1.22) for a in t] for q in (0, 1)]
+            uv = [[(q*(w-x)/4.88, a*1.25/4.88) for a in t] for q in (0, 1)]
             b.sheet(rows, 'zinc', uv=uv)
             b.sheet([r[::-1] for r in rows], 'zinc', uv=[u[::-1] for u in uv], shade=.6)
         b.pipe([(x, -cos(a)*1.27, 1.05+sin(a)*1.27) for a in t], .03, 'steel', 5)
@@ -567,14 +567,14 @@ def pieces():
     return {**FIRST, **mine_pit.PIECES, **mine_plant.PIECES, **mine_old.PIECES}
 
 
-def main():
-    made = pieces()
+def run(made, coarse):
+    """Write the named pieces, or all of them, with their versions for a distance."""
     out, names = Path(sys.argv[1]), sys.argv[2:] or list(made)
     out.mkdir(parents=True, exist_ok=True)
     for name in names:
         last = 1e9
         for level in range(3):
-            Build.level, Build.coarse = level, COARSE.get(name, 1.)
+            Build.level, Build.coarse = level, coarse.get(name, 1.)
             file = out/f"{name}{f'-lod{level}' if level else ''}.glb"
             count, size = save(file, name, made[name]())
             first = count if not level else first
@@ -586,4 +586,4 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    run(pieces(), COARSE)

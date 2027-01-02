@@ -313,3 +313,45 @@ fn a_character_with_its_own_proportions_keeps_what_the_tag_says() {
     let head = stage.node("a", "head");
     assert!((stage.matrix(head).w_axis.y - 1.92).abs() < 0.01, "{}", stage.matrix(head).w_axis);
 }
+
+#[test]
+fn a_broken_file_is_reported_while_another_model_waits_for_good() {
+    let w = Wardrobe::new();
+    let mut lacks = asset("A", &w.write("A", body()));
+    lacks.source_node = Some("nobody".into());
+    let file = w.write("B", body());
+    let broken = asset("B", &file);
+    std::fs::remove_file(&file).unwrap();
+    let mut stage = Stage::new();
+    stage.project(&state([lacks, broken], json!({"placements": {"a": {"id": "a", "assetId": "A"}, "b": {"id": "b", "assetId": "B"}}})));
+    let error = stage.settle().unwrap_err().to_string();
+    assert!(error.contains("B.gltf"), "{error}");
+    assert!(!stage.step().unwrap(), "the other one still waits");
+}
+
+#[test]
+fn a_sprite_faces_the_live_camera_after_another_model_is_loaded_again() {
+    let w = Wardrobe::new();
+    let sprite: AssetDef = serde_json::from_value(json!({"id": "FX", "name": "fx", "sourceUri": "builtin:sprite", "pivot": [0, -0.3, 0]})).unwrap();
+    let s = state([asset("B", &w.write("B", body())), sprite], json!({"placements": {"a": {"id": "a", "assetId": "B"}, "fx": {"id": "fx", "assetId": "FX"}}}));
+    let mut stage = Stage::new();
+    stage.show(&s);
+    let camera = ragatta_core::CameraDef { pos: [3., 2., 1.], ..s.active_camera.clone() };
+    let faced = |stage: &mut Stage| {
+        ragatta_runtime::live::face_sprites(stage.app.world_mut(), &camera);
+        let fx = stage.root("fx");
+        stage.matrix(fx)
+    };
+    let before = faced(&mut stage);
+    for _ in 0..5 {
+        stage.app.update();
+    }
+    let root = stage.root("a");
+    let id = stage.app.world().get::<bevy::world_serialization::WorldAssetRoot>(root).unwrap().0.id();
+    stage.app.world_mut().resource_mut::<Assets<bevy::world_serialization::WorldAsset>>().get_mut(id).unwrap().into_inner();
+    for _ in 0..5 {
+        stage.app.update();
+    }
+    stage.settle().unwrap();
+    assert!(faced(&mut stage).abs_diff_eq(before, 1e-5));
+}

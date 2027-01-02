@@ -191,7 +191,7 @@ fn complete(world: &mut World, shown: &mut Shown) -> Result<bool, RuntimeError> 
     let picture = &shown.picture;
     let mut error = None;
     // T-069: the scenes of garments that an earlier call spawned.
-    let mut done = shown.waits.is_empty() & wear(world, picture, &mut error);
+    let mut done = wear(world, picture, &mut error);
     let waiting: Vec<(Entity, String)> = world.query_filtered::<(Entity, &Placed), With<Waits>>().iter(world).map(|(e, p)| (e, p.id.clone())).collect();
     for (root, id) in waiting {
         let Some(thing) = picture.things.iter().find(|t| t.id == id) else { continue };
@@ -210,7 +210,8 @@ fn complete(world: &mut World, shown: &mut Shown) -> Result<bool, RuntimeError> 
     if !done || put_back(world, picture) {
         return Ok(false);
     }
-    shown.error.take().map_or(Ok(true), Err)
+    // What waits for a node that its file lacks waits for good, so an error goes first.
+    shown.error.take().map_or(Ok(shown.waits.is_empty()), Err)
 }
 
 /// False while its files are not there.
@@ -337,6 +338,10 @@ fn put_back(world: &mut World, picture: &Picture) -> bool {
         if let Some(thing) = picture.things.iter().find(|t| t.id == id) {
             let nodes = world.get::<Nodes>(root).map_or_else(|| vec![root], |n| n.0.clone());
             write(world, &thing.tree, &nodes);
+            // The live camera may have turned it since.
+            if let Some(mut b) = world.get_mut::<sprite::Billboard>(root) {
+                b.turn = thing.tree.places[0].rotation;
+            }
         }
     }
     true

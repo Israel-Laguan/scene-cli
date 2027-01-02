@@ -103,16 +103,16 @@ class Build:
             out = np.cos(t)[:, None]*side+np.sin(t)[:, None]*np.cross(w, side)
             rings.append(p+out*q)
             outs.append(out)
-        self.sheet(rings, kind, normals=outs, shade=shade)
+        self.sheet(rings, kind, normals=outs, shade=shade, whole=True)
         if ends:
             for p, ring, w in ((path[0], rings[0][::-1], -way[0]), (path[-1], rings[-1], way[-1])):
                 self.add([(p, a, b) for a, b in zip(ring, ring[1:])], kind, normals=w, shade=shade)
 
-    def sheet(self, grid, kind, normals=None, shade=1., uv=None, smooth=True):
+    def sheet(self, grid, kind, normals=None, shade=1., uv=None, smooth=True, whole=False):
         """A skin through rows of points. Its front is where the columns run to the right when the rows run up."""
         g = np.asarray(grid, float)
         rows, cols = g.shape[:2]
-        if self.level and max(rows, cols) > 4:
+        if self.level and max(rows, cols) > 4 and not whole:
             keep = np.ix_(self.fewer(rows), self.fewer(cols))
             pick = lambda a: a if a is None or np.ndim(a) < 2 else np.broadcast_to(a, (rows, cols)+np.shape(a)[2:])[keep]
             g, normals, shade, uv = g[keep], pick(normals if normals is None else np.asarray(normals, float)), pick(shade), pick(uv if uv is None else np.asarray(uv, float))
@@ -136,7 +136,7 @@ class Build:
             n = unit(np.array([w-z, r-q]))
             rows = [np.stack([a*np.cos(t), a*np.sin(t), np.full_like(t, h)], 1) for a, h in ((r, z), (q, w))]
             normal = np.stack([n[0]*np.cos(t), n[0]*np.sin(t), np.full_like(t, n[1])], 1)
-            self.sheet(rows, kind, normals=[normal, normal], shade=shade)
+            self.sheet(rows, kind, normals=[normal, normal], shade=shade, whole=True)
 
     def extrude(self, ring, lo, hi, kind, axis='x', shade=1.):
         """A convex outline drawn out along an axis. For x the outline is (y, z), for y it is (x, z), for z it is (x, y)."""
